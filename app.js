@@ -783,6 +783,8 @@
   }
 
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => { });
+  // a new version took over (sw.js skipWaiting + claim): reload once so the new app.js/styles.css are used straight away
+  if ("serviceWorker" in navigator && navigator.serviceWorker.controller) { let reloaded = false; navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloaded) { reloaded = true; location.reload(); } }); }
   window.addEventListener("online", () => { loadLive(); loadRates(); render(); });
   window.addEventListener("offline", render);
   render();
