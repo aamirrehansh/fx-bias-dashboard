@@ -78,7 +78,7 @@
     const key = (n) => (n.date + "|" + n.ccy + "|" + String(n.event || "").toLowerCase().replace(/\s+/g, " ").slice(0, 40));
     const m = {}; upd.forEach((n) => (m[key(n)] = n));
     return base.map((n) => { const u = m[key(n)]; if (!u) return n; const rel = isNum(u.actual);
-      const r = Object.assign({}, n, { actual: rel ? u.actual : n.actual, forecast: rel && isNum(u.forecast) ? u.forecast : n.forecast, liveScore: isNum(u.score) ? u.score : null }); if (r.liveScore === null && isNum(u.score) && u.score !== n.score) r.liveScore = u.score; return r; });
+      const r = Object.assign({}, n, { actual: rel ? u.actual : n.actual, forecast: rel && isNum(u.forecast) ? u.forecast : n.forecast, liveScore: isNum(u.score) ? u.score : null, fcSrc: rel && u.src ? u.src : n.fcSrc }); if (r.liveScore === null && isNum(u.score) && u.score !== n.score) r.liveScore = u.score; return r; });
   }
 
   /* ---------- alerts ---------- */
@@ -683,7 +683,7 @@
       <h3 style="font-size:14px;margin:18px 0 8px">1 · The release</h3>
       <div class="kv">
         <span>Actual</span><span class="b ${cls(good)}">${f(n.actual, dp)}</span>
-        <span>Forecast</span><span>${f(n.forecast, dp)}${isNum(n.planForecast) && n.planForecast !== n.forecast ? ` <span class="mut">(plan ${f(n.planForecast, dp)})</span>` : ""}</span>
+        <span>Forecast</span><span>${f(n.forecast, dp)}${n.fcSrc ? ` <span class="tag">${esc(n.fcSrc)}</span>` : ""}${isNum(n.planForecast) && Math.abs(n.planForecast - n.forecast) > 1e-9 ? ` <span class="mut">plan (Forex Factory) ${f(n.planForecast, dp)}</span>` : ""}</span>
         <span>Previous</span><span>${f(n.previous, dp)}</span>
         <span>Surprise</span><span class="${cls(good)}">${isNum(sur) ? sg(sur, dp) + (isNum(surPct) ? ` (${sg(surPct, 0)}% of forecast)` : "") : "–"}</span>
         <span>vs previous</span><span>${isNum(vsPrev) ? sg(vsPrev, dp) : "–"}</span>
@@ -691,7 +691,7 @@
         <span>Outcome</span><span>${verdict}</span>
         <span>Event score</span><span><span class="${cls(pre)}">${sg(pre, 2)}</span> <span class="mut">before (forecast vs previous)</span> → <b class="${cls(post)}">${sg(post, 2)}</b> <span class="mut">after (actual vs forecast) · weight ${f(n.weight, 2)}</span></span>
       </div>
-      ${mismatch ? `<p class="note" style="margin:4px 0 0">The MT5 monitor scored this ${sg(n.liveScore, 2)}, which disagrees with actual vs the plan forecast. The monitor compares against the MT5 calendar's own forecast when the broker has one, and that forecast can differ from Forex Factory's.</p>` : ""}
+      ${mismatch ? `<p class="note" style="margin:4px 0 0">The MT5 monitor scored this ${sg(n.liveScore, 2)}, which disagrees with actual vs the forecast shown. ${n.fcSrc ? `Its source was ${esc(n.fcSrc)}.` : "This monitor version doesn't send the forecast it used (V1.10 does). It compares against the MT5 calendar's own forecast when the broker has one, and that can differ from Forex Factory's."}</p>` : ""}
       <h3 style="font-size:14px;margin:18px 0 8px">2 · Impact on ${esc(c)} in the model</h3>
       <div class="tw"><table><thead><tr><th></th><th class="r">Before</th><th class="r">After</th><th class="r">Δ</th></tr></thead><tbody>
         <tr><td>News factor <span class="mut">(−1…+1)</span></td><td class="r">${sg(fBefore, 3)}</td><td class="r b">${sg(fAfter, 3)}</td><td class="r ${cls(dF)}">${sg(dF, 3)}</td></tr>
