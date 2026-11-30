@@ -436,28 +436,93 @@
     const empty = !now && !hist ? `<div class="mut" style="font-size:13px">The scanner checks every shortlisted pair, plus any pair with a live |score| ≥ 25, at each H1 close. New setups and bias flips will appear here first${L.at ? " · last update " + new Date(L.at).toLocaleTimeString() : ""}.</div>` : "";
     return `<section class="keybox ${n ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🎯 New setups &amp; bias flips</span><span class="mut" style="font-weight:500">${head}</span></div>${now}${hist}${empty}</section>`;
   }
-  // Fib ladder of the leg the gate measures (0 = latest HH/LL, 100 = last HL/LH): 38.2 / 50 / 61.8 prices,
-  // with the pending HL/LH and the current price slotted in by price
+  // Fib in the BIAS direction (Aamir 30-Nov): BUY = swing low -> high, retracement measured down from the high;
+  // SELL = swing high -> low, measured up from the low. Leg from MT5 monitor 1.13 (r.d1Leg / r.h1Leg = [lo, hi, loT, hiT]).
   const FIBP = [0, 23.6, 38.2, 50, 61.8, 100];
+  function biasLeg(r, tf) {
+    const g = r[tf + "Leg"]; if (!Array.isArray(g) || !isNum(g[0]) || !isNum(g[1]) || g[1] <= g[0]) return null;
+    const buy = r.bias === "BUY", lo = g[0], hi = g[1], now = isNum(r.bid) ? r.bid : r.close;
+    const lvl = (p) => (buy ? hi - (hi - lo) * p / 100 : lo + (hi - lo) * p / 100);
+    const ret = isNum(now) ? (buy ? (hi - now) / (hi - lo) : (now - lo) / (hi - lo)) * 100 : null;
+    return { buy, lo, hi, loT: g[2], hiT: g[3], now, lvl, ret };
+  }
+  const zoneOf = (p) => (!isNum(p) ? "" : p < 0 ? "beyond 0 (new extreme)" : p < 23.6 ? "0–23.6" : p < 38.2 ? "23.6–38.2" : p < 50 ? "38.2–50" : p <= 61.8 ? "50–61.8" : p <= 100 ? "61.8–100" : "beyond 100 (leg broken)");
   function fibCell(r, tf) {
-    const lv = r[tf + "Fib"], dp = r.pair.endsWith("JPY") ? 3 : 5;
-    if (!Array.isArray(lv) || !lv.some(isNum)) { const p = r[tf + "Pct"]; return isNum(p) && p ? f(p, 0) + "%" : "–"; }
-    const up = (r[tf + "Trend"] || "UP") === "UP";
-    const rows = [2, 3, 4].filter((k) => isNum(lv[k])).map((k) => ({ px: lv[k], o: 1, t: `<span class="mut">${FIBP[k]}</span> ${lv[k].toFixed(dp)}` }));
-    const pend = r[tf + "Pend"];
-    if (isNum(pend) && pend) rows.push({ px: pend, o: 0, cls: "pend", t: `${up ? "HL" : "LH"} ${pend.toFixed(dp)}` });
-    if (tf === "h1" && isNum(r.close)) rows.push({ px: r.close, o: 2, cls: "now", t: `now ${r.close.toFixed(dp)}` });
+    const L = biasLeg(r, tf), dp = r.pair.endsWith("JPY") ? 3 : 5;
+    if (!L) { const p = r[tf + "Pct"]; return isNum(p) && p ? f(p, 0) + "%" : "–"; }
+    const rows = [2, 3, 4].map((k) => ({ px: L.lvl(FIBP[k]), o: 1, t: `<span class="mut">${FIBP[k]}</span> ${L.lvl(FIBP[k]).toFixed(dp)}` }));
+    if (isNum(L.now)) rows.push({ px: L.now, o: 0, cls: "now", t: `now ${L.now.toFixed(dp)}` });
     rows.sort((a, b) => (b.px - a.px) || (a.o - b.o));
-    return `<div class="fib">${rows.map((x) => `<div${x.cls ? ` class="${x.cls}"` : ""}>${x.t}</div>`).join("")}</div>`;
+    const good = isNum(L.ret) && L.ret >= 50 && L.ret <= 61.8;
+    return `<div class="fib"><div class="b ${good ? "up" : ""}" title="${L.buy ? "Pullback from the swing high toward the swing low" : "Pullback from the swing low toward the swing high"}">retraced ${isNum(L.ret) ? f(L.ret, 1) + "%" : "–"}</div><div class="mut" style="font-size:10.5px">${zoneOf(L.ret)}</div>${rows.map((x) => `<div${x.cls ? ` class="${x.cls}"` : ""}>${x.t}</div>`).join("")}</div>`;
+  }
+
+  /* ---------- setup chart: candles + bias-direction Fib as of the last monitor update ---------- */
+  function openChart(pair, tf) {
+    const L0 = state.live; if (!L0 || !Array.isArray(L0.setups)) return;
+    const r = L0.setups.find((x) => x.pair === pair); if (!r || !r.bars) return;
+    tf = tf || state.chartTf || "h1"; state.chartTf = tf;
+    const bars = (r.bars[tf] || []).filter((b) => Array.isArray(b) && b.length >= 5);
+    const dp = pair.endsWith("JPY") ? 3 : 5, L = biasLeg(r, tf), off = isNum(r.srvOff) ? r.srvOff : 0;
+    const W = 860, H = 460, padL = 8, padR = 92, padT = 14, padB = 26;
+    let svg = `<p class="mut">No ${tf.toUpperCase()} bars in the last update.</p>`;
+    if (bars.length) {
+      let lo = Math.min(...bars.map((b) => b[3])), hi = Math.max(...bars.map((b) => b[2]));
+      const extra = [];
+      if (L) extra.push(L.lo, L.hi);
+      const fail = r[tf + "Fail"]; if (isNum(fail)) extra.push(fail);
+      extra.filter(isNum).forEach((v) => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
+      const m = (hi - lo) * 0.04 || 1e-4; lo -= m; hi += m;
+      const n = bars.length, cw = (W - padL - padR) / n;
+      const X = (i) => padL + cw * (i + 0.5), Y = (v) => padT + (hi - v) / (hi - lo) * (H - padT - padB);
+      const idxOf = (t) => { if (!t) return -1; let k = -1; for (let i = 0; i < n; i++) if (bars[i][0] <= t) k = i; return k; };
+      let g = "";
+      // Fib levels in the bias direction
+      if (L) {
+        const i0 = Math.max(0, Math.min(idxOf(L.loT), idxOf(L.hiT)));
+        const zA = Y(L.lvl(50)), zB = Y(L.lvl(61.8));
+        g += `<rect x="${X(i0)}" y="${Math.min(zA, zB)}" width="${W - padR - X(i0)}" height="${Math.abs(zB - zA)}" fill="var(--upbg)"/>`;
+        FIBP.forEach((p) => { const y = Y(L.lvl(p)); const key = p === 50 || p === 61.8;
+          g += `<line x1="${X(i0)}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${p === 0 || p === 100 ? "var(--ink2)" : key ? "var(--up)" : "var(--faint)"}" stroke-width="${key ? 1.2 : 0.8}" ${p === 0 || p === 100 ? "" : 'stroke-dasharray="4 3"'}/>`;
+          g += `<text x="${W - padR + 4}" y="${y + 3.5}" font-size="10.5" fill="var(--ink2)">${p} · ${L.lvl(p).toFixed(dp)}</text>`; });
+        const iL = idxOf(L.loT), iH = idxOf(L.hiT);
+        if (iL >= 0 && iH >= 0) g += `<line x1="${X(iL)}" y1="${Y(L.lo)}" x2="${X(iH)}" y2="${Y(L.hi)}" stroke="var(--gold)" stroke-width="1.4" stroke-dasharray="2 3"/>`;
+      }
+      // candles
+      bars.forEach((b, i) => { const up = b[4] >= b[1], c = up ? "var(--up)" : "var(--dn)", x = X(i), w = Math.max(1, cw * 0.62);
+        g += `<line x1="${x}" x2="${x}" y1="${Y(b[2])}" y2="${Y(b[3])}" stroke="${c}" stroke-width="1"/><rect x="${x - w / 2}" y="${Math.min(Y(b[1]), Y(b[4]))}" width="${w}" height="${Math.max(1, Math.abs(Y(b[1]) - Y(b[4])))}" fill="${c}"/>`; });
+      // fail level (structure fails / SL beyond) and pending HL/LH
+      if (isNum(fail)) { const y = Y(fail); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--dn)" stroke-width="1" stroke-dasharray="6 4"/><text x="${padL + 4}" y="${y - 4}" font-size="10.5" fill="var(--dn)">${tf.toUpperCase()} trend fails ${fail.toFixed(dp)}</text>`; }
+      const pend = r[tf + "Pend"], ip = idxOf(r[tf + "PendT"]);
+      if (isNum(pend) && pend && ip >= 0) g += `<circle cx="${X(ip)}" cy="${Y(pend)}" r="4.5" fill="none" stroke="var(--gold)" stroke-width="2"/><text x="${X(ip) + 7}" y="${Y(pend) + 4}" font-size="10.5" fill="var(--gold)">pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"}</text>`;
+      const now = isNum(r.bid) ? r.bid : r.close;
+      if (isNum(now)) { const y = Y(now); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--info)" stroke-width="1"/><rect x="${W - padR + 1}" y="${y - 8}" width="${padR - 2}" height="16" rx="3" fill="var(--info)"/><text x="${W - padR + 5}" y="${y + 4}" font-size="10.5" fill="#06101f" font-weight="700">${now.toFixed(dp)}</text>`; }
+      // x labels (bar times are broker server time; shown in PKT)
+      const step = Math.ceil(n / 7);
+      for (let i = 0; i < n; i += step) { const d = new Date((bars[i][0] - off) * 1000);
+        g += `<text x="${X(i)}" y="${H - 8}" font-size="10" fill="var(--muted)" text-anchor="middle">${d.toLocaleString("en-GB", tf === "d1" ? { timeZone: "Asia/Karachi", day: "numeric", month: "short" } : { timeZone: "Asia/Karachi", day: "numeric", hour: "2-digit", minute: "2-digit" })}</text>`; }
+      svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;background:var(--bg);border:1px solid var(--line);border-radius:12px">${g}</svg>`;
+    }
+    const seg = `<div class="seg" style="display:inline-flex">${["d1", "h1"].map((k) => `<button class="${k === tf ? "on" : ""}" data-chart="${esc(pair)}" data-ctf="${k}">${k.toUpperCase()}</button>`).join("")}</div>`;
+    const at = new Date(L0.at).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    $("#drawer .panel").classList.add("wide");
+    $("#drawer .panel").innerHTML = `<button class="iconbtn close" data-close>Close</button>
+      <h2 style="margin:0">${esc(pair)} <span class="${r.bias === "BUY" ? "up" : "dn"}">${r.bias}</span> <span class="mut" style="font-size:13px">score ${sg(r.score)}</span></h2>
+      <p class="mut" style="margin:6px 0 12px">As of the last MT5 update, ${esc(at)} PKT · ${esc(r.status || "")}</p>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${seg}
+        ${L ? `<span>${tf.toUpperCase()} retraced <b class="${L.ret >= 50 && L.ret <= 61.8 ? "up" : ""}">${f(L.ret, 1)}%</b> <span class="mut">(${zoneOf(L.ret)})</span></span>` : `<span class="mut">No ${tf.toUpperCase()} swing in the bias direction yet.</span>`}</div>
+      ${svg}
+      <p class="mut" style="font-size:12px;margin:10px 0 0">Fib drawn in the bias direction: ${r.bias === "BUY" ? "swing low → swing high, so 0 = the high and 100 = the low" : "swing high → swing low, so 0 = the low and 100 = the high"}. Green band = 50–61.8 entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update.</p>`;
+    $("#drawer").classList.add("on");
   }
   function vSetups(w) {
     const L = state.live;
     if (!L || L.week !== w.id || !Array.isArray(L.setups)) return "";
     const rows = L.setups.slice().sort((a, b) => (b.entry - a.entry) || (b.ready - a.ready) || Math.abs(b.score) - Math.abs(a.score));
     const tag = (r) => r.entry && r.conv === false ? '<span class="tag warn">entry · low score</span>' : r.entry ? '<span class="tag up">ENTRY</span>' : r.ready ? '<span class="tag gold">ready</span>' : '<span class="tag">wait</span>';
-    const body = rows.length ? `<div class="tw"><table><thead><tr><th></th><th>Pair</th><th>Bias</th><th class="r">Score</th><th>D1</th><th class="r">D1 Fib</th><th>H1</th><th class="r">H1 Fib</th><th class="r">SL beyond (H1)</th><th class="wrap">Status</th></tr></thead><tbody>${rows.map((r) => `<tr class="click" data-pair="${esc(r.pair)}"><td>${tag(r)}</td><td class="ccy">${esc(r.pair)}</td><td class="${r.bias === "BUY" ? "up" : "dn"} b">${r.bias}</td><td class="r b ${cls(r.score)}">${sg(r.score)}</td><td class="${r.d1Trend === (r.bias === "BUY" ? "UP" : "DOWN") ? "up" : "dn"}">${esc(r.d1Trend)}</td><td class="r">${fibCell(r, "d1")}</td><td class="${r.h1Trend === (r.bias === "BUY" ? "UP" : "DOWN") ? "up" : "dn"}">${esc(r.h1Trend)}</td><td class="r">${fibCell(r, "h1")}</td><td class="r mut">${isNum(r.h1Fail) ? r.h1Fail : "–"}</td><td class="wrap" style="white-space:normal">${esc(r.status)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mut">No shortlisted pair or pair with live |score| ≥ 25 right now.</p>`;
+    const body = rows.length ? `<div class="tw"><table><thead><tr><th></th><th>Pair</th><th>Bias</th><th class="r">Score</th><th>D1</th><th class="r">D1 Fib</th><th>H1</th><th class="r">H1 Fib</th><th class="r">SL beyond (H1)</th><th class="wrap">Status</th></tr></thead><tbody>${rows.map((r) => `<tr class="click" data-pair="${esc(r.pair)}"><td>${tag(r)}${r.bars ? `<div><button class="tag info relbtn" data-chart="${esc(r.pair)}" title="Chart with Fib marking as of the last update">chart ›</button></div>` : ""}</td><td class="ccy">${esc(r.pair)}</td><td class="${r.bias === "BUY" ? "up" : "dn"} b">${r.bias}</td><td class="r b ${cls(r.score)}">${sg(r.score)}</td><td class="${r.d1Trend === (r.bias === "BUY" ? "UP" : "DOWN") ? "up" : "dn"}">${esc(r.d1Trend)}</td><td class="r">${fibCell(r, "d1")}</td><td class="${r.h1Trend === (r.bias === "BUY" ? "UP" : "DOWN") ? "up" : "dn"}">${esc(r.h1Trend)}</td><td class="r">${fibCell(r, "h1")}</td><td class="r mut">${isNum(r.h1Fail) ? r.h1Fail : "–"}</td><td class="wrap" style="white-space:normal">${esc(r.status)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mut">No shortlisted pair or pair with live |score| ≥ 25 right now.</p>`;
     const n = rows.filter((r) => r.entry && r.conv !== false).length;
-    return `<div style="margin-top:16px">${card("Live setups", `Scanner · ${n} entry setup${n === 1 ? "" : "s"} · every H1 close · Dow Fib D1 + H1`, body, "Every shortlisted pair, plus any pair with a live |score| ≥ 25, runs the Sunday gate (bias = sign of the live score). A shortlisted pair at entry with |score| < 25 shows as low score and does not push: D1 Dow trend = bias, D1 pending HL/LH at or beyond the 50 level (FULL) or between 38.2 and 50 with H1 aligned (LOW). ENTRY = H1 pending HL/LH between the H1 50 and 61.8 levels with H1 aligned, or an H1 close beyond the H1 fail level. Fib columns: 38.2 / 50 / 61.8 prices of the leg from the latest HH/LL back to the last HL/LH, with the pending HL/LH (gold) and the current price (blue) placed by price. Check the chart before entering.")}</div>`;
+    return `<div style="margin-top:16px">${card("Live setups", `Scanner · ${n} entry setup${n === 1 ? "" : "s"} · every H1 close · Dow Fib D1 + H1`, body, "Every shortlisted pair, plus any pair with a live |score| ≥ 25, runs the Sunday gate (bias = sign of the live score). A shortlisted pair at entry with |score| < 25 shows as low score and does not push: D1 Dow trend = bias, D1 pullback ≥ 50% (FULL) or 38.2–50% with H1 aligned (LOW). ENTRY = H1 pullback 50–61.8% with H1 aligned, or an H1 close beyond the H1 fail level. Fib columns are drawn in the bias direction (BUY: swing low → high, SELL: high → low): how far price has retraced, and the 38.2 / 50 / 61.8 prices with “now” placed by price. Tap chart › for the candles with the marking. Check the chart before entering.")}</div>`;
   }
   function stateTag(s) { if (!s || s === "n/a") return `<span class="mut">–</span>`; return `<span class="tag ${s === "CONFIRM" ? "up" : s === "OPPOSE" ? "dn" : ""}">${esc(s.toLowerCase())}</span>`; }
 
@@ -608,6 +673,7 @@
 
   /* ---------- pair drawer ---------- */
   function openPair(pair) {
+    $("#drawer .panel").classList.remove("wide");
     const w = week(), s = snapshot(w), p = s.pairs[pair]; if (!p) return;
     const t = p.tech || {};
     const r = pairResult(w, p);
@@ -656,6 +722,7 @@
     return sum / Math.max(sw, (w.weights && w.weights.newsMinW) || 2);
   }
   function openNews(idx) {
+    $("#drawer .panel").classList.remove("wide");
     const w = week(), s = snapshot(w), n = s.news[idx]; if (!n) return;
     const wt = (w.weights && w.weights.news) || 0;
     const c = n.ccy, cur = s.ccy[c] || {};
@@ -753,7 +820,7 @@
   window.addEventListener("resize", () => { clearTimeout(fitTables._t); fitTables._t = setTimeout(fitTables, 150); });
 
   document.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#drawer");
+    const t = e.target.closest("[data-chart],[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#drawer");
     if (!t) return;
     if (t.id === "drawer" && e.target === t) return t.classList.remove("on");
     if (t.dataset.close !== undefined) return $("#drawer").classList.remove("on");
@@ -761,6 +828,7 @@
     if (t.id === "btnRefresh") { loadLive(); loadRates(true); return; }
     if (t.dataset.tab) { state.tab = t.dataset.tab; LS.set("fx_tab", state.tab); render(); window.scrollTo(0, 0); }
     else if (t.dataset.go) { state.tab = t.dataset.go; LS.set("fx_tab", state.tab); render(); }
+    else if (t.dataset.chart) openChart(t.dataset.chart, t.dataset.ctf);
     else if (t.dataset.news !== undefined) openNews(+t.dataset.news);
     else if (t.dataset.pair) openPair(t.dataset.pair);
     else if (t.dataset.pf) { state.pairFilter = t.dataset.pf; LS.set("fx_pf", state.pairFilter); render(); }

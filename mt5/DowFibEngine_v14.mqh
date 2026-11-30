@@ -336,6 +336,10 @@ public:
    double   FailLevel()   const { return (m_pendSweep && m_hasPend) ? m_pend : (m_trend == 1 ? m_legLow : m_legHigh); }   // table "Last HL / LH (fails beyond)"
    bool     PendingIsSweep() const { return m_pendSweep && m_hasPend; }
    double   Extreme()     const { return m_trend == 1 ? m_legHigh : m_legLow; }   // Latest HH / LL
+   // read-only bar times of the swing points (added 30-Nov-2026 for the dashboard chart; logic unchanged)
+   datetime ExtremeTime() const { int k = (m_trend == 1 ? m_legHighIdx : m_legLowIdx); if(k < 0 || k >= m_n) return 0; return m_trend == 1 ? m_hts[k] : m_lts[k]; }
+   datetime FailTime()    const { int k = ((m_pendSweep && m_hasPend) ? m_pendIdx : (m_trend == 1 ? m_legLowIdx : m_legHighIdx)); if(k < 0 || k >= m_n) return 0; return m_trend == 1 ? m_lts[k] : m_hts[k]; }
+   datetime PendingTime() const { if(!m_hasPend || m_pendIdx < 0 || m_pendIdx >= m_n) return 0; return m_trend == 1 ? m_lts[m_pendIdx] : m_hts[m_pendIdx]; }
    bool     HasPending()  const { return m_hasPend; }
    double   Pending()     const { return m_hasPend ? m_pend : 0.0; }
    double   PendingPct()  const { return m_hasPend ? m_pendRet : 0.0; }
