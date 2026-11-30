@@ -729,7 +729,14 @@
     else if (state.tab === "performance") html = vPerformance();
     else html = vAbout();
     $("#main").innerHTML = html;
+    fitTables();
   }
+  // freeze table headers while scrolling: sticky needs the wrapper not to be a scroll box, so only tables that fit get it
+  function fitTables() {
+    const hd = $("header.top"); if (hd) document.documentElement.style.setProperty("--hh", hd.offsetHeight + "px");
+    document.querySelectorAll("main .tw").forEach((el) => { el.classList.remove("fit"); if (el.scrollWidth <= el.clientWidth + 1) el.classList.add("fit"); });
+  }
+  window.addEventListener("resize", () => { clearTimeout(fitTables._t); fitTables._t = setTimeout(fitTables, 150); });
 
   document.addEventListener("click", (e) => {
     const t = e.target.closest("[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#drawer");
