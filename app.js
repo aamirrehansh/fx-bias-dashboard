@@ -436,14 +436,28 @@
     const empty = !now && !hist ? `<div class="mut" style="font-size:13px">The scanner checks every shortlisted pair, plus any pair with a live |score| ≥ 25, at each H1 close. New setups and bias flips will appear here first${L.at ? " · last update " + new Date(L.at).toLocaleTimeString() : ""}.</div>` : "";
     return `<section class="keybox ${n ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🎯 New setups &amp; bias flips</span><span class="mut" style="font-weight:500">${head}</span></div>${now}${hist}${empty}</section>`;
   }
+  // Fib ladder of the leg the gate measures (0 = latest HH/LL, 100 = last HL/LH): 38.2 / 50 / 61.8 prices,
+  // with the pending HL/LH and the current price slotted in by price
+  const FIBP = [0, 23.6, 38.2, 50, 61.8, 100];
+  function fibCell(r, tf) {
+    const lv = r[tf + "Fib"], dp = r.pair.endsWith("JPY") ? 3 : 5;
+    if (!Array.isArray(lv) || !lv.some(isNum)) { const p = r[tf + "Pct"]; return isNum(p) && p ? f(p, 0) + "%" : "–"; }
+    const up = (r[tf + "Trend"] || "UP") === "UP";
+    const rows = [2, 3, 4].filter((k) => isNum(lv[k])).map((k) => ({ px: lv[k], o: 1, t: `<span class="mut">${FIBP[k]}</span> ${lv[k].toFixed(dp)}` }));
+    const pend = r[tf + "Pend"];
+    if (isNum(pend) && pend) rows.push({ px: pend, o: 0, cls: "pend", t: `${up ? "HL" : "LH"} ${pend.toFixed(dp)}` });
+    if (tf === "h1" && isNum(r.close)) rows.push({ px: r.close, o: 2, cls: "now", t: `now ${r.close.toFixed(dp)}` });
+    rows.sort((a, b) => (b.px - a.px) || (a.o - b.o));
+    return `<div class="fib">${rows.map((x) => `<div${x.cls ? ` class="${x.cls}"` : ""}>${x.t}</div>`).join("")}</div>`;
+  }
   function vSetups(w) {
     const L = state.live;
     if (!L || L.week !== w.id || !Array.isArray(L.setups)) return "";
     const rows = L.setups.slice().sort((a, b) => (b.entry - a.entry) || (b.ready - a.ready) || Math.abs(b.score) - Math.abs(a.score));
     const tag = (r) => r.entry && r.conv === false ? '<span class="tag warn">entry · low score</span>' : r.entry ? '<span class="tag up">ENTRY</span>' : r.ready ? '<span class="tag gold">ready</span>' : '<span class="tag">wait</span>';
-    const body = rows.length ? `<div class="tw"><table><thead><tr><th></th><th>Pair</th><th>Bias</th><th class="r">Score</th><th>D1</th><th class="r">D1 pullback</th><th>H1</th><th class="r">H1 pullback</th><th class="r">SL beyond (H1)</th><th class="wrap">Status</th></tr></thead><tbody>${rows.map((r) => `<tr class="click" data-pair="${esc(r.pair)}"><td>${tag(r)}</td><td class="ccy">${esc(r.pair)}</td><td class="${r.bias === "BUY" ? "up" : "dn"} b">${r.bias}</td><td class="r b ${cls(r.score)}">${sg(r.score)}</td><td class="${r.d1Trend === (r.bias === "BUY" ? "UP" : "DOWN") ? "up" : "dn"}">${esc(r.d1Trend)}</td><td class="r">${isNum(r.d1Pct) && r.d1Pct ? f(r.d1Pct, 0) + "%" : "–"}</td><td class="${r.h1Trend === (r.bias === "BUY" ? "UP" : "DOWN") ? "up" : "dn"}">${esc(r.h1Trend)}</td><td class="r">${isNum(r.h1Pct) && r.h1Pct ? f(r.h1Pct, 0) + "%" : "–"}</td><td class="r mut">${isNum(r.h1Fail) ? r.h1Fail : "–"}</td><td class="wrap" style="white-space:normal">${esc(r.status)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mut">No shortlisted pair or pair with live |score| ≥ 25 right now.</p>`;
+    const body = rows.length ? `<div class="tw"><table><thead><tr><th></th><th>Pair</th><th>Bias</th><th class="r">Score</th><th>D1</th><th class="r">D1 Fib</th><th>H1</th><th class="r">H1 Fib</th><th class="r">SL beyond (H1)</th><th class="wrap">Status</th></tr></thead><tbody>${rows.map((r) => `<tr class="click" data-pair="${esc(r.pair)}"><td>${tag(r)}</td><td class="ccy">${esc(r.pair)}</td><td class="${r.bias === "BUY" ? "up" : "dn"} b">${r.bias}</td><td class="r b ${cls(r.score)}">${sg(r.score)}</td><td class="${r.d1Trend === (r.bias === "BUY" ? "UP" : "DOWN") ? "up" : "dn"}">${esc(r.d1Trend)}</td><td class="r">${fibCell(r, "d1")}</td><td class="${r.h1Trend === (r.bias === "BUY" ? "UP" : "DOWN") ? "up" : "dn"}">${esc(r.h1Trend)}</td><td class="r">${fibCell(r, "h1")}</td><td class="r mut">${isNum(r.h1Fail) ? r.h1Fail : "–"}</td><td class="wrap" style="white-space:normal">${esc(r.status)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mut">No shortlisted pair or pair with live |score| ≥ 25 right now.</p>`;
     const n = rows.filter((r) => r.entry && r.conv !== false).length;
-    return `<div style="margin-top:16px">${card("Live setups", `Scanner · ${n} entry setup${n === 1 ? "" : "s"} · every H1 close · Dow Fib D1 + H1`, body, "Every shortlisted pair, plus any pair with a live |score| ≥ 25, runs the Sunday gate (bias = sign of the live score). A shortlisted pair at entry with |score| < 25 shows as low score and does not push: D1 Dow trend = bias, D1 pullback ≥ 50% (FULL) or 38.2–50% with H1 aligned (LOW). ENTRY = H1 pullback 50–100% with H1 aligned, or an H1 close beyond the H1 fail level. Check the chart before entering.")}</div>`;
+    return `<div style="margin-top:16px">${card("Live setups", `Scanner · ${n} entry setup${n === 1 ? "" : "s"} · every H1 close · Dow Fib D1 + H1`, body, "Every shortlisted pair, plus any pair with a live |score| ≥ 25, runs the Sunday gate (bias = sign of the live score). A shortlisted pair at entry with |score| < 25 shows as low score and does not push: D1 Dow trend = bias, D1 pending HL/LH at or beyond the 50 level (FULL) or between 38.2 and 50 with H1 aligned (LOW). ENTRY = H1 pending HL/LH between the H1 50 and 61.8 levels with H1 aligned, or an H1 close beyond the H1 fail level. Fib columns: 38.2 / 50 / 61.8 prices of the leg from the latest HH/LL back to the last HL/LH, with the pending HL/LH (gold) and the current price (blue) placed by price. Check the chart before entering.")}</div>`;
   }
   function stateTag(s) { if (!s || s === "n/a") return `<span class="mut">–</span>`; return `<span class="tag ${s === "CONFIRM" ? "up" : s === "OPPOSE" ? "dn" : ""}">${esc(s.toLowerCase())}</span>`; }
 
