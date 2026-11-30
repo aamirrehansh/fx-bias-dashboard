@@ -470,6 +470,8 @@
   // First reversal candle in the bias direction since the pullback began (closed bars only; Aamir 30-Nov).
   // Engulfing = opposite-colour previous candle whose body is fully covered by this candle's body.
   // Strong = it also closes beyond the previous candle's high (BUY) / low (SELL) and its body is at least the 20-bar average body.
+  // entry levels (Aamir): H1 pullback 50-61.8% (deeper = late); D1 50% preferred, 38.2% OK with a valid reversal
+  const ZONE = { h1: [50, 61.8], d1: [38.2, 61.8] };
   function reversalInfo(r, tf) {
     const L = biasLeg(r, tf), bars = r.bars && r.bars[tf];
     if (!L || !Array.isArray(bars) || bars.length < 3) return null;
@@ -485,6 +487,7 @@
       const w = closed.slice(Math.max(0, i - 20), i), avg = w.reduce((a, x) => a + body(x), 0) / (w.length || 1);
       const x = buy ? Math.min(b[3], q[3]) : Math.max(b[2], q[2]);
       const at = (L.fromTop ? (L.hi - x) / (L.hi - L.lo) : (x - L.lo) / (L.hi - L.lo)) * 100;
+      if (at < ZONE[tf][0] || at > ZONE[tf][1]) continue;   // Aamir 30-Nov: only at our entry levels
       const e = { i, t: b[0], close: b[4], at, strong: (buy ? b[4] > q[2] : b[4] < q[3]) && body(b) >= avg };
       if (!first) first = e;
       if (e.strong) strong = e;
@@ -494,10 +497,10 @@
   const barTime = (r, t, tf) => new Date((t - (isNum(r.srvOff) ? r.srvOff : 0)) * 1000).toLocaleString("en-GB", tf === "d1" ? { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short" } : { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" });
   function revText(r, tf, short) {
     const v = reversalInfo(r, tf); if (!v || v.old) return "";
-    const side = r.bias === "BUY" ? "bullish" : "bearish", T = tf.toUpperCase();
-    if (v.strong) return `<span class="up">✔ ${T} strong ${side} engulfing ${barTime(r, v.strong.t, tf)}${short ? "" : ` at ${f(v.strong.at, 0)}% of the leg, close ${v.strong.close}`}</span>`;
-    if (v.first) return `<span class="warn">${T} ${side} engulfing ${barTime(r, v.first.t, tf)} (not strong)${short ? "" : `, no strong one yet`}</span>`;
-    return `<span class="mut">${T}: no ${side} engulfing yet</span>`;
+    const side = r.bias === "BUY" ? "bullish" : "bearish", T = tf.toUpperCase(), z = `${ZONE[tf][0]}–${ZONE[tf][1]}`;
+    if (v.strong) return `<span class="up">✔ ${T} strong ${side} engulfing in the ${z} zone ${barTime(r, v.strong.t, tf)}${short ? "" : ` at ${f(v.strong.at, 0)}% of the leg, close ${v.strong.close}`}</span>`;
+    if (v.first) return `<span class="warn">${T} ${side} engulfing ${barTime(r, v.first.t, tf)} in the ${z} zone (not strong)${short ? "" : `, no strong one yet`}</span>`;
+    return `<span class="mut">${T}: no ${side} engulfing in the ${z} zone yet</span>`;
   }
   // one-line Fib + reversal summary for alerts
   function fibLine(w, pair) {
@@ -570,7 +573,7 @@
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${seg}
         ${L ? `<span>${L.against ? L.what : tf.toUpperCase()} retraced <b class="${L.ret >= 50 && L.ret <= 61.8 ? "up" : ""}">${f(L.ret, 1)}%</b> <span class="mut">(${zoneOf(L.ret)})</span></span>` : `<span class="mut">No ${tf.toUpperCase()} swing in the bias direction yet.</span>`}</div>
       ${svg}
-      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.against ? " (D1 trend is against the bias, so this shows how much of the D1 trend leg has been retraced)" : ""}.` : ""} Green band = 50–61.8 entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Triangles = first ${r.bias === "BUY" ? "bullish" : "bearish"} engulfing since the pullback began (gold = strong: closes beyond the previous candle's ${r.bias === "BUY" ? "high" : "low"} with an above-average body).</p>
+      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.against ? " (D1 trend is against the bias, so this shows how much of the D1 trend leg has been retraced)" : ""}.` : ""} Green band = 50–61.8 entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Triangles = first ${r.bias === "BUY" ? "bullish" : "bearish"} engulfing since the pullback began whose ${r.bias === "BUY" ? "low" : "high"} sits in the entry zone (H1 50–61.8, D1 38.2–61.8) (gold = strong: closes beyond the previous candle's ${r.bias === "BUY" ? "high" : "low"} with an above-average body).</p>
       <p style="margin:8px 0 0">${revText(r, tf)}</p>`;
     $("#drawer").classList.add("on");
   }
