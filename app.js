@@ -479,20 +479,24 @@
     if (!T || T < closed[0][0]) return { old: true };
     const start = closed.findIndex((b) => b[0] >= T); if (start < 0) return { first: null, strong: null };
     const body = (b) => Math.abs(b[4] - b[1]);
-    let first = null, strong = null;
-    for (let i = Math.max(start + 1, 1); i < closed.length && !strong; i++) {
+    let first = null, strong = null, failed = null;
+    for (let i = Math.max(start + 1, 1); i < closed.length; i++) {
       const b = closed[i], q = closed[i - 1];
+      // a later H1/D1 close beyond the pattern's low (BUY) / high (SELL) cancels it; look for the next one after that
+      const act = strong || first;
+      if (act && (buy ? b[4] < act.x : b[4] > act.x)) { failed = Object.assign({}, act, { failT: b[0], failI: i }); first = null; strong = null; continue; }
+      if (strong) continue;
       if (!(buy ? b[4] > b[1] && q[4] < q[1] : b[4] < b[1] && q[4] > q[1])) continue;
       if (!(buy ? b[1] <= q[4] && b[4] >= q[1] : b[1] >= q[4] && b[4] <= q[1])) continue;
       const w = closed.slice(Math.max(0, i - 20), i), avg = w.reduce((a, x) => a + body(x), 0) / (w.length || 1);
       const x = buy ? Math.min(b[3], q[3]) : Math.max(b[2], q[2]);
       const at = (L.fromTop ? (L.hi - x) / (L.hi - L.lo) : (x - L.lo) / (L.hi - L.lo)) * 100;
       if (at < ZONE[tf][0] || at > ZONE[tf][1]) continue;   // Aamir 30-Nov: only at our entry levels
-      const e = { i, t: b[0], close: b[4], at, strong: (buy ? b[4] > q[2] : b[4] < q[3]) && body(b) >= avg };
+      const e = { i, t: b[0], close: b[4], at, x, strong: (buy ? b[4] > q[2] : b[4] < q[3]) && body(b) >= avg };
       if (!first) first = e;
       if (e.strong) strong = e;
     }
-    return { first, strong };
+    return { first, strong, failed };
   }
   const barTime = (r, t, tf) => new Date((t - (isNum(r.srvOff) ? r.srvOff : 0)) * 1000).toLocaleString("en-GB", tf === "d1" ? { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short" } : { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" });
   function revText(r, tf, short) {
@@ -500,6 +504,7 @@
     const side = r.bias === "BUY" ? "bullish" : "bearish", T = tf.toUpperCase(), z = `${ZONE[tf][0]}–${ZONE[tf][1]}`;
     if (v.strong) return `<span class="up"><span class="tag up">TRIGGER</span> ${T} strong ${side} engulfing in the ${z} zone ${barTime(r, v.strong.t, tf)}${short ? "" : ` at ${f(v.strong.at, 0)}% of the leg, close ${v.strong.close}`}</span>`;
     if (v.first) return `<span class="warn">${T} ${side} engulfing ${barTime(r, v.first.t, tf)} in the ${z} zone (not strong)${short ? "" : `, no strong one yet`}</span>`;
+    if (v.failed) return `<span class="mut">${T}: ${v.failed.strong ? "trigger" : "engulfing"} of ${barTime(r, v.failed.t, tf)} failed (closed beyond its ${r.bias === "BUY" ? "low" : "high"} ${v.failed.x} at ${barTime(r, v.failed.failT, tf)}); no new ${side} engulfing in the ${z} zone yet</span>`;
     return `<span class="mut">${T}: no ${side} engulfing in the ${z} zone yet</span>`;
   }
   // one-line Fib + reversal summary for alerts
@@ -549,9 +554,12 @@
         g += `<line x1="${x}" x2="${x}" y1="${Y(b[2])}" y2="${Y(b[3])}" stroke="${c}" stroke-width="1"/><rect x="${x - w / 2}" y="${Math.min(Y(b[1]), Y(b[4]))}" width="${w}" height="${Math.max(1, Math.abs(Y(b[1]) - Y(b[4])))}" fill="${c}"/>`; });
       // reversal engulfing candles in the bias direction
       const rv = reversalInfo(r, tf);
-      [rv && rv.first, rv && rv.strong].forEach((e, k) => { if (!e || (k === 1 && rv.first === e)) return; const b = bars[e.i]; if (!b) return;
-        const buyB = r.bias === "BUY", y = buyB ? Y(b[3]) + 12 : Y(b[2]) - 12, x = X(e.i), col = e.strong ? "var(--gold)" : "var(--muted)";
-        g += `<path d="M${x - 6} ${buyB ? y + 7 : y - 7} L${x + 6} ${buyB ? y + 7 : y - 7} L${x} ${buyB ? y - 3 : y + 3} Z" fill="${col}"/><text x="${x}" y="${buyB ? y + 19 : y - 11}" font-size="10" fill="${col}" text-anchor="middle">${e.strong ? "strong engulf" : "engulf"}</text>`; });
+      // box around the engulfing pair (previous candle + engulfing candle), label below it for BUY / above for SELL
+      [rv && rv.failed, rv && rv.first, rv && rv.strong].forEach((e, k) => { if (!e || (k === 2 && rv.first === e)) return; const b = bars[e.i], q = bars[e.i - 1]; if (!b || !q) return;
+        const buyB = r.bias === "BUY", fail = k === 0, col = fail ? "var(--muted)" : e.strong ? "var(--gold)" : "var(--ink2)";
+        const x0 = X(e.i - 1) - cw * 0.45, x1 = X(e.i) + cw * 0.45, yT = Y(Math.max(b[2], q[2])) - 3, yB = Y(Math.min(b[3], q[3])) + 3;
+        const ly = buyB ? yB + 13 : yT - 6;
+        g += `<rect x="${x0}" y="${yT}" width="${x1 - x0}" height="${yB - yT}" fill="none" stroke="${col}" stroke-width="1.5" rx="2" ${fail ? 'stroke-dasharray="3 2"' : ""}/><text x="${(x0 + x1) / 2}" y="${ly}" font-size="10.5" font-weight="700" fill="${col}" text-anchor="middle">${fail ? "failed" : e.strong ? "TRIGGER" : "engulf"}</text>`; });
       // fail level (structure fails / SL beyond) and pending HL/LH
       if (isNum(fail)) { const y = Y(fail); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--dn)" stroke-width="1" stroke-dasharray="6 4"/><text x="${padL + 4}" y="${y - 4}" font-size="10.5" fill="var(--dn)">${tf.toUpperCase()} trend fails ${fail.toFixed(dp)}</text>`; }
       const pend = r[tf + "Pend"], ip = idxOf(r[tf + "PendT"]);
@@ -573,7 +581,7 @@
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${seg}
         ${L ? `<span>${L.against ? L.what : tf.toUpperCase()} retraced <b class="${L.ret >= 50 && L.ret <= 61.8 ? "up" : ""}">${f(L.ret, 1)}%</b> <span class="mut">(${zoneOf(L.ret)})</span></span>` : `<span class="mut">No ${tf.toUpperCase()} swing in the bias direction yet.</span>`}</div>
       ${svg}
-      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.against ? " (D1 trend is against the bias, so this shows how much of the D1 trend leg has been retraced)" : ""}.` : ""} Green band = 50–61.8 entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Triangles = first ${r.bias === "BUY" ? "bullish" : "bearish"} engulfing since the pullback began whose ${r.bias === "BUY" ? "low" : "high"} sits in the entry zone (H1 38.2–61.8, D1 23.6–61.8) (gold = strong: closes beyond the previous candle's ${r.bias === "BUY" ? "high" : "low"} with an above-average body).</p>
+      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.against ? " (D1 trend is against the bias, so this shows how much of the D1 trend leg has been retraced)" : ""}.` : ""} Green band = 50–61.8 entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Boxes = first ${r.bias === "BUY" ? "bullish" : "bearish"} engulfing since the pullback began whose ${r.bias === "BUY" ? "low" : "high"} sits in the entry zone (H1 38.2–61.8, D1 23.6–61.8) (gold = strong: closes beyond the previous candle's ${r.bias === "BUY" ? "high" : "low"} with an above-average body).</p>
       <p style="margin:8px 0 0">${revText(r, tf)}</p>`;
     $("#drawer").classList.add("on");
   }
