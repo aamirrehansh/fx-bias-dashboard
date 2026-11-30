@@ -571,6 +571,7 @@
     const at = L.at ? new Date(L.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
     return `${tg} <span class="tag info">live ${esc(at)}</span> ${r.bias !== p.planBias ? `<b class="${r.bias === "BUY" ? "up" : "dn"}">${r.bias}</b> ` : ""}${esc(r.status)}<div class="mut" style="font-size:11px">Sunday: ${esc(p.gate || "–")}</div>`;
   }
+  const liveSetup = (w, pair) => { const L = state.live; return L && L.week === w.id && Array.isArray(L.setups) ? L.setups.find((x) => x.pair === pair) || null : null; };
   function vPairs(w) {
     if (w.missing) return missing(w);
     const s = snapshot(w);
@@ -580,12 +581,13 @@
     else if (fl !== "all") ps = ps.filter((p) => p.tier === fl);
     const segs = [["short", "Shortlist"], ["TRADE", "Trade"], ["WATCH", "Watch"], ["all", "All 28"]];
     const body = `<div class="toolbar"><div class="seg">${segs.map(([k, l]) => `<button data-pf="${k}" class="${fl === k ? "on" : ""}">${l}</button>`).join("")}</div></div>
-      <div class="tw"><table><thead><tr><th>#</th><th>Pair</th><th>Bias</th><th class="r">Score</th><th>Strength</th><th class="r">Now</th><th>Elig.</th><th>Gate (Dow Fib D1+H1)</th><th>Status</th><th class="r">Result (pips, plan side)</th></tr></thead><tbody>${ps.map((p) => {
+      <div class="tw"><table><thead><tr><th>#</th><th>Pair</th><th>Bias</th><th class="r">Score</th><th>Strength</th><th class="r">Now</th><th>Elig.</th><th>Gate (Dow Fib D1+H1)</th><th class="r">D1 Fib</th><th class="r">H1 Fib</th><th>Status</th><th class="r">Result (pips, plan side)</th></tr></thead><tbody>${ps.map((p) => {
         const r = pairResult(w, p);
+        const su = liveSetup(w, p.pair);
         const moved = isNum(p.score) && p.score !== p.planScore;
-        return `<tr class="click" data-pair="${p.pair}"><td class="mut">${p.rank}</td><td class="b">${p.pair}</td><td>${biasTxt(p.planBias)}</td><td class="r b ${cls(p.planScore)}">${sg(p.planScore)}</td><td>${bar(p.planScore, 80)}</td><td class="r ${moved ? cls(p.score) : "mut"}">${moved ? sg(p.score) : "="}</td><td>${esc(p.elig || "")}</td><td class="wrap" style="white-space:normal;max-width:320px">${liveGate(w, p)}</td><td>${tier(p.tier)}</td><td class="r ${r ? cls(r.pips) : "mut"}">${r ? sg(r.pips, 0) : "–"}</td></tr>`;
-      }).join("") || `<tr><td colspan="10" class="empty">None in this filter.</td></tr>`}</tbody></table></div>`;
-    return card("Pairs", "Pair score = base strength − quote strength · tap a row for levels, history and news", body);
+        return `<tr class="click" data-pair="${p.pair}"><td class="mut">${p.rank}</td><td class="b">${p.pair}${su && su.bars ? `<div><button class="tag info relbtn" data-chart="${p.pair}" title="Chart with Fib marking as of the last update">chart ›</button></div>` : ""}</td><td>${biasTxt(p.planBias)}</td><td class="r b ${cls(p.planScore)}">${sg(p.planScore)}</td><td>${bar(p.planScore, 80)}</td><td class="r ${moved ? cls(p.score) : "mut"}">${moved ? sg(p.score) : "="}</td><td>${esc(p.elig || "")}</td><td class="wrap" style="white-space:normal;max-width:320px">${liveGate(w, p)}</td><td class="r">${su ? fibCell(su, "d1") : `<span class="mut">–</span>`}</td><td class="r">${su ? fibCell(su, "h1") : `<span class="mut">–</span>`}</td><td>${tier(p.tier)}</td><td class="r ${r ? cls(r.pips) : "mut"}">${r ? sg(r.pips, 0) : "–"}</td></tr>`;
+      }).join("") || `<tr><td colspan="12" class="empty">None in this filter.</td></tr>`}</tbody></table></div>`;
+    return card("Pairs", "Pair score = base strength − quote strength · tap a row for levels, history and news · Fib in the bias direction and chart › from the last MT5 update (pairs the monitor scans)", body);
   }
 
   function vNews(w) {
