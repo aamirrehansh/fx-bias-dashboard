@@ -54,7 +54,7 @@
     const last = snaps[snaps.length - 1];
     const cmap = {}; (w.currencies || []).forEach((c) => (cmap[c.ccy] = Object.assign({}, c, { planStrength: c.strength, planNews: c.news })));
     const pmap = {}; (w.pairs || []).forEach((p) => (pmap[p.pair] = Object.assign({}, p, { planScore: p.score, planBias: p.bias })));
-    let news = (w.news || []).map((n) => Object.assign({}, n));
+    let news = (w.news || []).map((n) => Object.assign({}, n, { planScore: n.score, planForecast: n.forecast }));
     if (last) {
       (last.currencies || []).forEach((c) => { if (cmap[c.ccy]) Object.assign(cmap[c.ccy], pick(c, ["news", "strength", "rank", "fund", "cot", "seas", "macro"])); });
       (last.pairs || []).forEach((p) => { if (pmap[p.pair]) { pmap[p.pair].score = p.score; pmap[p.pair].bias = p.bias || (p.score >= 0 ? "BUY" : "SELL"); } });
@@ -513,16 +513,16 @@
     if (w.missing) return missing(w);
     const s = snapshot(w);
     const days = {};
-    s.news.forEach((n) => (days[n.date] = days[n.date] || []).push(n));
+    s.news.forEach((n, i) => { n._i = i; (days[n.date] = days[n.date] || []).push(n); });
     const short = new Set(Object.values(s.pairs).filter((p) => SHORT.includes(p.tier)).flatMap((p) => [p.base || p.pair.slice(0, 3), p.quote || p.pair.slice(3)]));
     let body = Object.keys(days).sort().map((d) => `<tr><td colspan="9" style="background:var(--bg2);font-weight:700">${new Date(d + "T12:00:00Z").toDateString()}</td></tr>` + days[d].map((n) => {
       const released = isNum(n.actual);
       const sc = isNum(n.liveScore) ? n.liveScore : n.score;
-      return `<tr><td class="mut">${esc(n.time || "")}</td><td class="b ${short.has(n.ccy) ? "warn" : ""}">${esc(n.ccy)}</td><td><span class="tag ${n.impact === "High" ? "dn" : n.impact === "Medium" ? "warn" : ""}">${esc(n.impact || "")}</span></td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${f(n.forecast, 2)}</td><td class="r mut">${f(n.previous, 2)}</td><td class="r b ${released ? cls((n.actual - n.forecast) * (n.polarity || 1)) : "mut"}">${released ? f(n.actual, 2) : "pending"}</td><td class="r ${cls(sc)}">${sg(sc, 2)}</td><td>${released ? `<span class="tag up">released</span>` : ""}</td></tr>`;
+      return `<tr><td class="mut">${esc(n.time || "")}</td><td class="b ${short.has(n.ccy) ? "warn" : ""}">${esc(n.ccy)}</td><td><span class="tag ${n.impact === "High" ? "dn" : n.impact === "Medium" ? "warn" : ""}">${esc(n.impact || "")}</span></td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${f(n.forecast, 2)}</td><td class="r mut">${f(n.previous, 2)}</td><td class="r b ${released ? cls((n.actual - n.forecast) * (n.polarity || 1)) : "mut"}">${released ? f(n.actual, 2) : "pending"}</td><td class="r ${cls(sc)}">${sg(sc, 2)}</td><td>${released ? `<button class="tag up relbtn" data-news="${n._i}" title="Show this release's impact on the model">released ›</button>` : ""}</td></tr>`;
     }).join("")).join("");
     let h = card("News this week", `${esc((w.sources && w.sources.news) || "")} Currencies in your shortlist are highlighted.`,
       `<div class="tw"><table><thead><tr><th>Time (PKT)</th><th>CCY</th><th>Impact</th><th>Event</th><th class="r">Forecast</th><th class="r">Previous</th><th class="r">Actual</th><th class="r">Score</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="9" class="empty">No news list stored for this week.</td></tr>`}</tbody></table></div>`,
-      "Before release, score = forecast vs previous. After release, score = actual vs forecast (MT5 monitor or a saved re-score). News is 15% of currency strength.");
+      `Before release, score = forecast vs previous. After release, score = actual vs forecast (MT5 monitor or a saved re-score). News is ${Math.round(((w.weights && w.weights.news) || 0) * 100)}% of currency strength. Tap <b>released ›</b> to see what a release did to the currency and pair scores.`);
     if (w.caution && w.caution.length) h += `<div style="height:16px"></div>` + card("Event-risk only (not scored)", "No numeric forecast", `<div class="tw"><table><tbody>${w.caution.map((c) => `<tr><td class="mut">${esc(c.date)}</td><td class="b">${esc(c.ccy)}</td><td>${esc(c.impact)}</td><td class="wrap" style="white-space:normal">${esc(c.event)}</td></tr>`).join("")}</tbody></table></div>`);
     return h;
   }
@@ -614,8 +614,98 @@
       <h3 style="font-size:14px;margin:18px 0 8px">Score history</h3>
       <div class="tw"><table><thead><tr><th>Week</th><th>Bias</th><th class="r">Score</th><th>Tier</th><th class="r">Result</th></tr></thead><tbody>${hist.slice().reverse().map(({ w: x, q }) => { if (!q) return ""; const rr = pairResult(x, Object.assign({}, q, { planBias: q.bias })); return `<tr><td>${esc(x.label)}</td><td>${biasTxt(q.bias)}</td><td class="r ${cls(q.score)}">${sg(q.score)}</td><td>${tier(q.tier)}</td><td class="r ${rr ? cls(rr.pips) : "mut"}">${rr ? sg(rr.pips, 0) : "–"}</td></tr>`; }).join("")}</tbody></table></div>
       <h3 style="font-size:14px;margin:18px 0 8px">News this week</h3>
-      ${news.length ? `<div class="tw"><table><tbody>${news.map((n) => `<tr><td class="mut">${esc(n.date.slice(5))} ${esc(n.time || "")}</td><td class="b">${n.ccy}</td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${isNum(n.actual) ? "<b>" + f(n.actual, 2) + "</b>" : "f " + f(n.forecast, 2)}</td><td class="r ${cls(isNum(n.liveScore) ? n.liveScore : n.score)}">${sg(isNum(n.liveScore) ? n.liveScore : n.score, 1)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mut">No scored news.</p>`}`;
+      ${news.length ? `<div class="tw"><table><tbody>${news.map((n) => `<tr${isNum(n.actual) ? ` class="click" data-news="${s.news.indexOf(n)}"` : ""}><td class="mut">${esc(n.date.slice(5))} ${esc(n.time || "")}</td><td class="b">${n.ccy}</td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${isNum(n.actual) ? "<b>" + f(n.actual, 2) + "</b>" : "f " + f(n.forecast, 2)}</td><td class="r ${cls(isNum(n.liveScore) ? n.liveScore : n.score)}">${sg(isNum(n.liveScore) ? n.liveScore : n.score, 1)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mut">No scored news.</p>`}`;
     $("#drawer").classList.add("on");
+  }
+
+
+  /* ---------- release drawer: what one news release did to the model ---------- */
+  const sgnv = (v) => (v > 0 ? 1 : v < 0 ? -1 : 0);
+  // event score before the release = forecast vs previous (the Sunday plan's rule)
+  function preScore(n) {
+    const fc = isNum(n.planForecast) ? n.planForecast : n.forecast;
+    if (isNum(fc) && isNum(n.previous) && isNum(n.weight)) return sgnv(fc - n.previous) * (n.polarity || 1) * n.weight;
+    return isNum(n.planScore) ? n.planScore : 0;
+  }
+  // event score after the release = actual vs forecast (MT5 monitor's score when it sent one)
+  function postScore(n) {
+    if (isNum(n.liveScore)) return n.liveScore;
+    if (isNum(n.actual) && isNum(n.forecast) && isNum(n.weight)) return sgnv(n.actual - n.forecast) * (n.polarity || 1) * n.weight;
+    return isNum(n.score) ? n.score : 0;
+  }
+  const curScore = (n) => (isNum(n.actual) ? postScore(n) : isNum(n.liveScore) ? n.liveScore : (n.score || 0));
+  // News factor = sum of event scores / MAX(sum of weights, newsMinW), same as the workbook and the MT5 monitor
+  function newsFactor(w, news, ccy, idx, scoreAtIdx) {
+    const rows = news.map((n, i) => ({ n, i })).filter(({ n }) => n.ccy === ccy && isNum(n.weight));
+    const sw = rows.reduce((a, { n }) => a + n.weight, 0);
+    const sum = rows.reduce((a, { n, i }) => a + (i === idx ? scoreAtIdx : curScore(n)), 0);
+    return sum / Math.max(sw, (w.weights && w.weights.newsMinW) || 2);
+  }
+  function openNews(idx) {
+    const w = week(), s = snapshot(w), n = s.news[idx]; if (!n) return;
+    const wt = (w.weights && w.weights.news) || 0;
+    const c = n.ccy, cur = s.ccy[c] || {};
+    const pre = preScore(n), post = postScore(n);
+    const fBefore = newsFactor(w, s.news, c, idx, pre), fAfter = newsFactor(w, s.news, c, idx, post);
+    const dF = fAfter - fBefore, dS = 100 * wt * dF;
+    const stNow = isNum(cur.strength) ? cur.strength : 0, stBefore = stNow - dS;
+    const rankOf = (ccy, v) => 1 + Object.values(s.ccy).filter((x) => x.ccy !== ccy && isNum(x.strength) && x.strength > v).length;
+    const pol = n.polarity || 1;
+    const sur = isNum(n.actual) && isNum(n.forecast) ? n.actual - n.forecast : null;
+    const surPct = isNum(sur) && n.forecast ? (100 * sur) / Math.abs(n.forecast) : null;
+    const vsPrev = isNum(n.actual) && isNum(n.previous) ? n.actual - n.previous : null;
+    const good = isNum(sur) ? sgnv(sur) * pol : 0;
+    const verdict = !isNum(sur) ? "–" : good > 0 ? `<span class="tag up">better than forecast · ${c} positive</span>` : good < 0 ? `<span class="tag dn">worse than forecast · ${c} negative</span>` : `<span class="tag">in line with forecast · neutral</span>`;
+    const mismatch = isNum(sur) && isNum(n.liveScore) && sgnv(n.liveScore) !== good;
+    const dp = 2;
+    // pairs that hold this currency
+    const rows = Object.values(s.pairs).filter((p) => p.pair.slice(0, 3) === c || p.pair.slice(3) === c).map((p) => {
+      const side = p.pair.slice(0, 3) === c ? 1 : -1;
+      const after = isNum(p.score) ? p.score : p.planScore, before = after - side * dS;
+      return { p, side, before, after, d: after - before };
+    }).sort((a, b) => Math.abs(b.after) - Math.abs(a.after));
+    const shortRows = rows.filter((r) => SHORT.includes(r.p.tier));
+    const otherRows = rows.filter((r) => !SHORT.includes(r.p.tier));
+    const flag = (r) => {
+      const out = [];
+      if (sgnv(r.before) !== sgnv(r.after) && r.before !== 0) out.push(`<span class="tag dn">bias flip</span>`);
+      if (Math.abs(r.before) >= SCORE_LINE && Math.abs(r.after) < SCORE_LINE) out.push(`<span class="tag warn">below ${SCORE_LINE}</span>`);
+      if (Math.abs(r.before) < SCORE_LINE && Math.abs(r.after) >= SCORE_LINE) out.push(`<span class="tag up">above ${SCORE_LINE}</span>`);
+      const pd = dirOf(r.p.planBias);
+      if (!out.length && Math.abs(r.d) > 1e-9 && pd) out.push(sgnv(r.d) === pd ? `<span class="tag up">supports plan</span>` : `<span class="tag dn">against plan</span>`);
+      return out.join(" ");
+    };
+    const ptable = (list) => `<div class="tw"><table><thead><tr><th>Pair</th><th>Plan</th><th class="r">Before</th><th class="r">After</th><th class="r">Δ</th><th></th></tr></thead><tbody>${list.map((r) => `<tr class="click" data-pair="${r.p.pair}"><td class="b">${r.p.pair} ${tier(r.p.tier)}</td><td>${biasTxt(r.p.planBias)} <span class="mut">${sg(r.p.planScore)}</span></td><td class="r ${cls(r.before)}">${sg(r.before)}</td><td class="r b ${cls(r.after)}">${sg(r.after)}</td><td class="r ${cls(r.d)}">${sg(r.d, 2)}</td><td class="wrap">${flag(r)}</td></tr>`).join("")}</tbody></table></div>`;
+    const sameCcy = s.news.filter((x) => x.ccy === c && isNum(x.weight));
+    $("#drawer .panel").innerHTML = `<button class="iconbtn close" data-close>Close</button>
+      <h2 style="margin:0">${esc(n.event)}</h2>
+      <p class="mut" style="margin:6px 0 0">${esc(c)} · ${esc(new Date(n.date + "T12:00:00Z").toDateString())} ${esc(n.time || "")} PKT · <span class="tag ${n.impact === "High" ? "dn" : n.impact === "Medium" ? "warn" : ""}">${esc(n.impact || "")}</span></p>
+      <h3 style="font-size:14px;margin:18px 0 8px">1 · The release</h3>
+      <div class="kv">
+        <span>Actual</span><span class="b ${cls(good)}">${f(n.actual, dp)}</span>
+        <span>Forecast</span><span>${f(n.forecast, dp)}${isNum(n.planForecast) && n.planForecast !== n.forecast ? ` <span class="mut">(plan ${f(n.planForecast, dp)})</span>` : ""}</span>
+        <span>Previous</span><span>${f(n.previous, dp)}</span>
+        <span>Surprise</span><span class="${cls(good)}">${isNum(sur) ? sg(sur, dp) + (isNum(surPct) ? ` (${sg(surPct, 0)}% of forecast)` : "") : "–"}</span>
+        <span>vs previous</span><span>${isNum(vsPrev) ? sg(vsPrev, dp) : "–"}</span>
+        <span>Polarity</span><span>${pol > 0 ? "higher is " + c + "-positive" : "lower is " + c + "-positive"}</span>
+        <span>Outcome</span><span>${verdict}</span>
+        <span>Event score</span><span><span class="${cls(pre)}">${sg(pre, 2)}</span> <span class="mut">before (forecast vs previous)</span> → <b class="${cls(post)}">${sg(post, 2)}</b> <span class="mut">after (actual vs forecast) · weight ${f(n.weight, 2)}</span></span>
+      </div>
+      ${mismatch ? `<p class="note" style="margin:4px 0 0">The MT5 monitor scored this ${sg(n.liveScore, 2)}, which disagrees with actual vs the plan forecast. The monitor compares against the MT5 calendar's own forecast when the broker has one, and that forecast can differ from Forex Factory's.</p>` : ""}
+      <h3 style="font-size:14px;margin:18px 0 8px">2 · Impact on ${esc(c)} in the model</h3>
+      <div class="tw"><table><thead><tr><th></th><th class="r">Before</th><th class="r">After</th><th class="r">Δ</th></tr></thead><tbody>
+        <tr><td>News factor <span class="mut">(−1…+1)</span></td><td class="r">${sg(fBefore, 3)}</td><td class="r b">${sg(fAfter, 3)}</td><td class="r ${cls(dF)}">${sg(dF, 3)}</td></tr>
+        <tr><td>News points <span class="mut">(× ${Math.round(wt * 100)}% × 100)</span></td><td class="r">${sg(100 * wt * fBefore, 2)}</td><td class="r b">${sg(100 * wt * fAfter, 2)}</td><td class="r ${cls(dS)}">${sg(dS, 2)}</td></tr>
+        <tr><td>${esc(c)} strength</td><td class="r">${sg(stBefore, 2)}</td><td class="r b">${sg(stNow, 2)}</td><td class="r ${cls(dS)}">${sg(dS, 2)}</td></tr>
+        <tr><td>${esc(c)} rank <span class="mut">(of ${Object.keys(s.ccy).length})</span></td><td class="r">${rankOf(c, stBefore)}</td><td class="r b">${rankOf(c, stNow)}</td><td></td></tr>
+      </tbody></table></div>
+      <p class="mut" style="font-size:12px;margin:6px 0 0">News factor = sum of ${esc(c)} event scores ÷ max(total weight ${f(sameCcy.reduce((a, x) => a + x.weight, 0), 1)}, ${f((w.weights && w.weights.newsMinW) || 2, 0)}). ${sameCcy.filter((x) => isNum(x.actual)).length} of ${sameCcy.length} ${esc(c)} events released. Plan News ${sg(cur.planNews, 3)}, plan strength ${sg(cur.planStrength, 2)}. Before/after hold every other factor and release at its current value.</p>
+      <h3 style="font-size:14px;margin:18px 0 8px">3 · Shortlisted pairs with ${esc(c)}</h3>
+      ${shortRows.length ? ptable(shortRows) : `<p class="mut">No shortlisted pair holds ${esc(c)} this week.</p>`}
+      ${otherRows.length ? `<details style="margin-top:12px"><summary class="mut" style="cursor:pointer">Other ${otherRows.length} pairs with ${esc(c)}</summary>${ptable(otherRows)}</details>` : ""}
+      <p class="mut" style="font-size:12px;margin:10px 0 0">Pair score = base strength − quote strength, so this release moves every ${esc(c)} pair by ${sg(Math.abs(dS), 2)} points (+ when ${esc(c)} is the base, − when it's the quote). Tap a pair for its full detail.</p>`;
+    $("#drawer").classList.add("on");
+    $("#drawer .panel").scrollTop = 0;
   }
 
   /* ---------- shell ---------- */
@@ -642,7 +732,7 @@
   }
 
   document.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#drawer");
+    const t = e.target.closest("[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#drawer");
     if (!t) return;
     if (t.id === "drawer" && e.target === t) return t.classList.remove("on");
     if (t.dataset.close !== undefined) return $("#drawer").classList.remove("on");
@@ -650,6 +740,7 @@
     if (t.id === "btnRefresh") { loadLive(); loadRates(true); return; }
     if (t.dataset.tab) { state.tab = t.dataset.tab; LS.set("fx_tab", state.tab); render(); window.scrollTo(0, 0); }
     else if (t.dataset.go) { state.tab = t.dataset.go; LS.set("fx_tab", state.tab); render(); }
+    else if (t.dataset.news !== undefined) openNews(+t.dataset.news);
     else if (t.dataset.pair) openPair(t.dataset.pair);
     else if (t.dataset.pf) { state.pairFilter = t.dataset.pf; LS.set("fx_pf", state.pairFilter); render(); }
     else if (t.dataset.factor) { state.factor = t.dataset.factor; LS.set("fx_factor", state.factor); render(); }
