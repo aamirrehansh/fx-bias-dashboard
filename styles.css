@@ -151,3 +151,4 @@ main .tw.fit thead th{position:sticky;top:var(--hh,96px);z-index:5;box-shadow:0 
 .fib .pend{color:var(--gold);font-weight:700}
 .fib .now{color:var(--info);font-weight:700}
 .drawer .panel.wide{width:min(960px,100%)}
+.fibline{margin-top:6px;font-size:12px;color:var(--ink2);line-height:1.5}

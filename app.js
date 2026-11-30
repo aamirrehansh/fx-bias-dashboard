@@ -267,7 +267,7 @@
     const isKey = (a) => /NEW SETUP|BIAS FLIPPED/.test(a.text);
     const listAl = al.filter((a) => !isKey(a));
     let ab = "";
-    if (listAl.length) ab = listAl.map((a) => `<div class="alert ${a.lvl === "ok" ? "ok" : a.lvl === "info" ? "info" : ""}"><div>${a.lvl === "dn" ? "⛔" : a.lvl === "ok" ? "✅" : "⚠️"}</div><div style="flex:1">${esc(a.text)}</div>${a.at ? `<time>${new Date(a.at).toLocaleTimeString()}</time>` : ""}</div>`).join("");
+    if (listAl.length) ab = listAl.map((a) => `<div class="alert ${a.lvl === "ok" ? "ok" : a.lvl === "info" ? "info" : ""}"><div>${a.lvl === "dn" ? "⛔" : a.lvl === "ok" ? "✅" : "⚠️"}</div><div style="flex:1">${esc(a.text)}${fibLine(w, a.pair || ((/\b([A-Z]{6})\b/.exec(a.text) || [])[1]))}</div>${a.at ? `<time>${new Date(a.at).toLocaleTimeString()}</time>` : ""}</div>`).join("");
     else ab = `<div class="alert ok"><div>✅</div><div>No other changes to the shortlisted pairs since the Sunday plan${s.at ? " (last check " + new Date(s.at).toLocaleString() + ")" : ""}.</div></div>`;
     h += vKeyBox(w, al.filter(isKey));
     const LS_ = state.live && state.live.week === w.id && Array.isArray(state.live.setups) ? state.live.setups : null;
@@ -416,7 +416,7 @@
     if (!L || L.week !== w.id) return "";
     const entries = (Array.isArray(L.setups) ? L.setups : []).filter((r) => r.entry && r.conv !== false);
     const t = (a) => a.at ? `<time>${new Date(a.at).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</time>` : "";
-    const now = entries.map((r) => `<div class="kb-row up click" data-pair="${esc(r.pair)}"><span class="kb-ic">🎯</span><div style="flex:1"><b>${esc(r.pair)} ${r.bias}</b> <span class="mut">score ${sg(r.score)}</span><br><span>${esc(r.status)}</span>${isNum(r.h1Fail) ? ` <span class="mut">· SL beyond ${r.h1Fail}</span>` : ""}</div><span class="tag up">ENTRY NOW</span></div>`).join("");
+    const now = entries.map((r) => `<div class="kb-row up click" data-pair="${esc(r.pair)}"><span class="kb-ic">🎯</span><div style="flex:1"><b>${esc(r.pair)} ${r.bias}</b> <span class="mut">score ${sg(r.score)}</span><br><span>${esc(r.status)}</span>${isNum(r.h1Fail) ? ` <span class="mut">· SL beyond ${r.h1Fail}</span>` : ""}${fibLine(w, r.pair)}</div><span class="tag up">ENTRY NOW</span></div>`).join("");
     // NEW SETUP alerts expire once price leaves the entry bracket (H1 pullback 50-61.8%) or crosses the SL level (Aamir 27-Nov)
     const setupState = (a) => {
       const m = /NEW SETUP ([A-Z]{6}) (BUY|SELL)/.exec(a.text); if (!m) return null;
@@ -430,7 +430,7 @@
       if (!sNow.entry) return { exp: true, why: sNow.status || "entry conditions no longer met" };
       return { exp: false };
     };
-    const hist = keyAl.map((a) => { const st = setupState(a), flip = /BIAS FLIPPED/.test(a.text); return `<div class="kb-row ${flip ? "dn" : st && st.exp ? "exp" : "up"}"><span class="kb-ic">${flip ? "🔄" : st && st.exp ? "⌛" : "🔔"}</span><div style="flex:1">${esc(a.text)}${st && st.exp ? `<div class="mut" style="font-size:12px;margin-top:3px">Expired: ${esc(st.why)}</div>` : ""}</div>${st ? `<span class="tag ${st.exp ? "" : "up"}">${st.exp ? "EXPIRED" : "ACTIVE"}</span>` : ""}${t(a)}</div>`; }).join("");
+    const hist = keyAl.map((a) => { const st = setupState(a), flip = /BIAS FLIPPED/.test(a.text); return `<div class="kb-row ${flip ? "dn" : st && st.exp ? "exp" : "up"}"><span class="kb-ic">${flip ? "🔄" : st && st.exp ? "⌛" : "🔔"}</span><div style="flex:1">${esc(a.text)}${fibLine(w, (/\b([A-Z]{6})\b/.exec(a.text) || [])[1])}${st && st.exp ? `<div class="mut" style="font-size:12px;margin-top:3px">Expired: ${esc(st.why)}</div>` : ""}</div>${st ? `<span class="tag ${st.exp ? "" : "up"}">${st.exp ? "EXPIRED" : "ACTIVE"}</span>` : ""}${t(a)}</div>`; }).join("");
     const n = entries.length;
     const head = n ? `${n} entry setup${n === 1 ? "" : "s"} ready now` : "No entry setup right now";
     const empty = !now && !hist ? `<div class="mut" style="font-size:13px">The scanner checks every shortlisted pair, plus any pair with a live |score| ≥ 25, at each H1 close. New setups and bias flips will appear here first${L.at ? " · last update " + new Date(L.at).toLocaleTimeString() : ""}.</div>` : "";
@@ -464,7 +464,50 @@
     if (isNum(L.now)) rows.push({ px: L.now, o: 0, cls: "now", t: `now ${L.now.toFixed(dp)}` });
     rows.sort((a, b) => (b.px - a.px) || (a.o - b.o));
     const good = isNum(L.ret) && L.ret >= 50 && L.ret <= 61.8;
-    return `<div class="fib"><div class="b ${good ? "up" : ""}" title="Fib of the ${L.what}">retraced ${isNum(L.ret) ? f(L.ret, 1) + "%" : "–"}</div><div class="mut" style="font-size:10.5px">${zoneOf(L.ret)}${L.against ? ` · of ${L.what}` : ""}</div>${rows.map((x) => `<div${x.cls ? ` class="${x.cls}"` : ""}>${x.t}</div>`).join("")}</div>`;
+    return `<div class="fib"><div class="b ${good ? "up" : ""}" title="Fib of the ${L.what}">retraced ${isNum(L.ret) ? f(L.ret, 1) + "%" : "–"}</div><div class="mut" style="font-size:10.5px">${zoneOf(L.ret)}${L.against ? ` · of ${L.what}` : ""}</div>${rows.map((x) => `<div${x.cls ? ` class="${x.cls}"` : ""}>${x.t}</div>`).join("")}<div style="font-size:10.5px;max-width:190px;white-space:normal">${revText(r, tf, true)}</div></div>`;
+  }
+
+  // First reversal candle in the bias direction since the pullback began (closed bars only; Aamir 30-Nov).
+  // Engulfing = opposite-colour previous candle whose body is fully covered by this candle's body.
+  // Strong = it also closes beyond the previous candle's high (BUY) / low (SELL) and its body is at least the 20-bar average body.
+  function reversalInfo(r, tf) {
+    const L = biasLeg(r, tf), bars = r.bars && r.bars[tf];
+    if (!L || !Array.isArray(bars) || bars.length < 3) return null;
+    const T = L.fromTop ? L.hiT : L.loT, buy = L.buy, closed = bars.slice(0, -1);
+    if (!T || T < closed[0][0]) return { old: true };
+    const start = closed.findIndex((b) => b[0] >= T); if (start < 0) return { first: null, strong: null };
+    const body = (b) => Math.abs(b[4] - b[1]);
+    let first = null, strong = null;
+    for (let i = Math.max(start + 1, 1); i < closed.length && !strong; i++) {
+      const b = closed[i], q = closed[i - 1];
+      if (!(buy ? b[4] > b[1] && q[4] < q[1] : b[4] < b[1] && q[4] > q[1])) continue;
+      if (!(buy ? b[1] <= q[4] && b[4] >= q[1] : b[1] >= q[4] && b[4] <= q[1])) continue;
+      const w = closed.slice(Math.max(0, i - 20), i), avg = w.reduce((a, x) => a + body(x), 0) / (w.length || 1);
+      const x = buy ? Math.min(b[3], q[3]) : Math.max(b[2], q[2]);
+      const at = (L.fromTop ? (L.hi - x) / (L.hi - L.lo) : (x - L.lo) / (L.hi - L.lo)) * 100;
+      const e = { i, t: b[0], close: b[4], at, strong: (buy ? b[4] > q[2] : b[4] < q[3]) && body(b) >= avg };
+      if (!first) first = e;
+      if (e.strong) strong = e;
+    }
+    return { first, strong };
+  }
+  const barTime = (r, t, tf) => new Date((t - (isNum(r.srvOff) ? r.srvOff : 0)) * 1000).toLocaleString("en-GB", tf === "d1" ? { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short" } : { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" });
+  function revText(r, tf, short) {
+    const v = reversalInfo(r, tf); if (!v || v.old) return "";
+    const side = r.bias === "BUY" ? "bullish" : "bearish", T = tf.toUpperCase();
+    if (v.strong) return `<span class="up">✔ ${T} strong ${side} engulfing ${barTime(r, v.strong.t, tf)}${short ? "" : ` at ${f(v.strong.at, 0)}% of the leg, close ${v.strong.close}`}</span>`;
+    if (v.first) return `<span class="warn">${T} ${side} engulfing ${barTime(r, v.first.t, tf)} (not strong)${short ? "" : `, no strong one yet`}</span>`;
+    return `<span class="mut">${T}: no ${side} engulfing yet</span>`;
+  }
+  // one-line Fib + reversal summary for alerts
+  function fibLine(w, pair) {
+    const r = liveSetup(w, pair); if (!r) return "";
+    const dp = pair.endsWith("JPY") ? 3 : 5, parts = [];
+    const H = biasLeg(r, "h1"), D = biasLeg(r, "d1");
+    if (H) parts.push(`H1 retraced <b>${f(H.ret, 1)}%</b> (${zoneOf(H.ret)}) · 50 = ${H.lvl(50).toFixed(dp)} · 61.8 = ${H.lvl(61.8).toFixed(dp)}`);
+    if (D) parts.push(`${D.against ? D.what : "D1"} retraced ${f(D.ret, 1)}%`);
+    const rv = [revText(r, "h1"), revText(r, "d1", true)].filter(Boolean).join(" · ");
+    return parts.length || rv ? `<div class="fibline">${parts.join(" · ")}${rv ? `<br>${rv}` : ""}</div>` : "";
   }
 
   /* ---------- setup chart: candles + bias-direction Fib as of the last monitor update ---------- */
@@ -501,6 +544,11 @@
       // candles
       bars.forEach((b, i) => { const up = b[4] >= b[1], c = up ? "var(--up)" : "var(--dn)", x = X(i), w = Math.max(1, cw * 0.62);
         g += `<line x1="${x}" x2="${x}" y1="${Y(b[2])}" y2="${Y(b[3])}" stroke="${c}" stroke-width="1"/><rect x="${x - w / 2}" y="${Math.min(Y(b[1]), Y(b[4]))}" width="${w}" height="${Math.max(1, Math.abs(Y(b[1]) - Y(b[4])))}" fill="${c}"/>`; });
+      // reversal engulfing candles in the bias direction
+      const rv = reversalInfo(r, tf);
+      [rv && rv.first, rv && rv.strong].forEach((e, k) => { if (!e || (k === 1 && rv.first === e)) return; const b = bars[e.i]; if (!b) return;
+        const buyB = r.bias === "BUY", y = buyB ? Y(b[3]) + 12 : Y(b[2]) - 12, x = X(e.i), col = e.strong ? "var(--gold)" : "var(--muted)";
+        g += `<path d="M${x - 6} ${buyB ? y + 7 : y - 7} L${x + 6} ${buyB ? y + 7 : y - 7} L${x} ${buyB ? y - 3 : y + 3} Z" fill="${col}"/><text x="${x}" y="${buyB ? y + 19 : y - 11}" font-size="10" fill="${col}" text-anchor="middle">${e.strong ? "strong engulf" : "engulf"}</text>`; });
       // fail level (structure fails / SL beyond) and pending HL/LH
       if (isNum(fail)) { const y = Y(fail); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--dn)" stroke-width="1" stroke-dasharray="6 4"/><text x="${padL + 4}" y="${y - 4}" font-size="10.5" fill="var(--dn)">${tf.toUpperCase()} trend fails ${fail.toFixed(dp)}</text>`; }
       const pend = r[tf + "Pend"], ip = idxOf(r[tf + "PendT"]);
@@ -522,7 +570,8 @@
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${seg}
         ${L ? `<span>${L.against ? L.what : tf.toUpperCase()} retraced <b class="${L.ret >= 50 && L.ret <= 61.8 ? "up" : ""}">${f(L.ret, 1)}%</b> <span class="mut">(${zoneOf(L.ret)})</span></span>` : `<span class="mut">No ${tf.toUpperCase()} swing in the bias direction yet.</span>`}</div>
       ${svg}
-      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.against ? " (D1 trend is against the bias, so this shows how much of the D1 trend leg has been retraced)" : ""}.` : ""} Green band = 50–61.8 entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update.</p>`;
+      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.against ? " (D1 trend is against the bias, so this shows how much of the D1 trend leg has been retraced)" : ""}.` : ""} Green band = 50–61.8 entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Triangles = first ${r.bias === "BUY" ? "bullish" : "bearish"} engulfing since the pullback began (gold = strong: closes beyond the previous candle's ${r.bias === "BUY" ? "high" : "low"} with an above-average body).</p>
+      <p style="margin:8px 0 0">${revText(r, tf)}</p>`;
     $("#drawer").classList.add("on");
   }
   function vSetups(w) {
