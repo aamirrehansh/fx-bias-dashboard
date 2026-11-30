@@ -441,10 +441,20 @@
   const FIBP = [0, 23.6, 38.2, 50, 61.8, 100];
   function biasLeg(r, tf) {
     const g = r[tf + "Leg"]; if (!Array.isArray(g) || !isNum(g[0]) || !isNum(g[1]) || g[1] <= g[0]) return null;
-    const buy = r.bias === "BUY", lo = g[0], hi = g[1], now = isNum(r.bid) ? r.bid : r.close;
-    const lvl = (p) => (buy ? hi - (hi - lo) * p / 100 : lo + (hi - lo) * p / 100);
-    const ret = isNum(now) ? (buy ? (hi - now) / (hi - lo) : (now - lo) / (hi - lo)) * 100 : null;
-    return { buy, lo, hi, loT: g[2], hiT: g[3], now, lvl, ret };
+    const buy = r.bias === "BUY", now = isNum(r.bid) ? r.bid : r.close;
+    let lo = g[0], hi = g[1], loT = g[2], hiT = g[3], fromTop = buy, against = false;
+    // Aamir 30-Nov: D1 trend against the bias -> how much of the D1 trend leg has been retraced
+    // (BUY in a D1 downtrend: last LH -> LL, measured up from the LL; SELL in a D1 uptrend: last HL -> HH, measured down from the HH)
+    const ext = Array.isArray(r.d1Fib) ? r.d1Fib[0] : null, fail = r.d1Fail;
+    if (tf === "d1" && isNum(ext) && isNum(fail) && ((buy && r.d1Trend === "DOWN" && fail > ext) || (!buy && r.d1Trend === "UP" && ext > fail))) {
+      against = true;
+      if (buy) { lo = ext; loT = g[2]; hi = fail; hiT = r.d1FailT; fromTop = false; }
+      else { hi = ext; hiT = g[3]; lo = fail; loT = r.d1FailT; fromTop = true; }
+    }
+    const lvl = (p) => (fromTop ? hi - (hi - lo) * p / 100 : lo + (hi - lo) * p / 100);
+    const ret = isNum(now) ? (fromTop ? (hi - now) / (hi - lo) : (now - lo) / (hi - lo)) * 100 : null;
+    const what = against ? (buy ? "D1 down-leg (LH → LL)" : "D1 up-leg (HL → HH)") : (buy ? "swing low → high" : "swing high → low");
+    return { buy, lo, hi, loT, hiT, now, lvl, ret, fromTop, against, what };
   }
   const zoneOf = (p) => (!isNum(p) ? "" : p < 0 ? "beyond 0 (new extreme)" : p < 23.6 ? "0–23.6" : p < 38.2 ? "23.6–38.2" : p < 50 ? "38.2–50" : p <= 61.8 ? "50–61.8" : p <= 100 ? "61.8–100" : "beyond 100 (leg broken)");
   function fibCell(r, tf) {
@@ -454,7 +464,7 @@
     if (isNum(L.now)) rows.push({ px: L.now, o: 0, cls: "now", t: `now ${L.now.toFixed(dp)}` });
     rows.sort((a, b) => (b.px - a.px) || (a.o - b.o));
     const good = isNum(L.ret) && L.ret >= 50 && L.ret <= 61.8;
-    return `<div class="fib"><div class="b ${good ? "up" : ""}" title="${L.buy ? "Pullback from the swing high toward the swing low" : "Pullback from the swing low toward the swing high"}">retraced ${isNum(L.ret) ? f(L.ret, 1) + "%" : "–"}</div><div class="mut" style="font-size:10.5px">${zoneOf(L.ret)}</div>${rows.map((x) => `<div${x.cls ? ` class="${x.cls}"` : ""}>${x.t}</div>`).join("")}</div>`;
+    return `<div class="fib"><div class="b ${good ? "up" : ""}" title="Fib of the ${L.what}">retraced ${isNum(L.ret) ? f(L.ret, 1) + "%" : "–"}</div><div class="mut" style="font-size:10.5px">${zoneOf(L.ret)}${L.against ? ` · of ${L.what}` : ""}</div>${rows.map((x) => `<div${x.cls ? ` class="${x.cls}"` : ""}>${x.t}</div>`).join("")}</div>`;
   }
 
   /* ---------- setup chart: candles + bias-direction Fib as of the last monitor update ---------- */
@@ -510,9 +520,9 @@
       <h2 style="margin:0">${esc(pair)} <span class="${r.bias === "BUY" ? "up" : "dn"}">${r.bias}</span> <span class="mut" style="font-size:13px">score ${sg(r.score)}</span></h2>
       <p class="mut" style="margin:6px 0 12px">As of the last MT5 update, ${esc(at)} PKT · ${esc(r.status || "")}</p>
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${seg}
-        ${L ? `<span>${tf.toUpperCase()} retraced <b class="${L.ret >= 50 && L.ret <= 61.8 ? "up" : ""}">${f(L.ret, 1)}%</b> <span class="mut">(${zoneOf(L.ret)})</span></span>` : `<span class="mut">No ${tf.toUpperCase()} swing in the bias direction yet.</span>`}</div>
+        ${L ? `<span>${L.against ? L.what : tf.toUpperCase()} retraced <b class="${L.ret >= 50 && L.ret <= 61.8 ? "up" : ""}">${f(L.ret, 1)}%</b> <span class="mut">(${zoneOf(L.ret)})</span></span>` : `<span class="mut">No ${tf.toUpperCase()} swing in the bias direction yet.</span>`}</div>
       ${svg}
-      <p class="mut" style="font-size:12px;margin:10px 0 0">Fib drawn in the bias direction: ${r.bias === "BUY" ? "swing low → swing high, so 0 = the high and 100 = the low" : "swing high → swing low, so 0 = the low and 100 = the high"}. Green band = 50–61.8 entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update.</p>`;
+      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.against ? " (D1 trend is against the bias, so this shows how much of the D1 trend leg has been retraced)" : ""}.` : ""} Green band = 50–61.8 entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update.</p>`;
     $("#drawer").classList.add("on");
   }
   function vSetups(w) {
