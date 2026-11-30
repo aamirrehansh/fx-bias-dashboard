@@ -54,7 +54,7 @@
     const last = snaps[snaps.length - 1];
     const cmap = {}; (w.currencies || []).forEach((c) => (cmap[c.ccy] = Object.assign({}, c, { planStrength: c.strength, planNews: c.news })));
     const pmap = {}; (w.pairs || []).forEach((p) => (pmap[p.pair] = Object.assign({}, p, { planScore: p.score, planBias: p.bias })));
-    let news = (w.news || []).map((n) => Object.assign({}, n));
+    let news = (w.news || []).map((n) => Object.assign({}, n, { planScore: n.score, planForecast: n.forecast }));
     if (last) {
       (last.currencies || []).forEach((c) => { if (cmap[c.ccy]) Object.assign(cmap[c.ccy], pick(c, ["news", "strength", "rank", "fund", "cot", "seas", "macro"])); });
       (last.pairs || []).forEach((p) => { if (pmap[p.pair]) { pmap[p.pair].score = p.score; pmap[p.pair].bias = p.bias || (p.score >= 0 ? "BUY" : "SELL"); } });
@@ -78,7 +78,7 @@
     const key = (n) => (n.date + "|" + n.ccy + "|" + String(n.event || "").toLowerCase().replace(/\s+/g, " ").slice(0, 40));
     const m = {}; upd.forEach((n) => (m[key(n)] = n));
     return base.map((n) => { const u = m[key(n)]; if (!u) return n; const rel = isNum(u.actual);
-      const r = Object.assign({}, n, { actual: rel ? u.actual : n.actual, forecast: rel && isNum(u.forecast) ? u.forecast : n.forecast, liveScore: isNum(u.score) ? u.score : null }); if (r.liveScore === null && isNum(u.score) && u.score !== n.score) r.liveScore = u.score; return r; });
+      const r = Object.assign({}, n, { actual: rel ? u.actual : n.actual, forecast: rel && isNum(u.forecast) ? u.forecast : n.forecast, liveScore: isNum(u.score) ? u.score : null, fcSrc: rel && u.src ? u.src : n.fcSrc }); if (r.liveScore === null && isNum(u.score) && u.score !== n.score) r.liveScore = u.score; return r; });
   }
 
   /* ---------- alerts ---------- */
@@ -267,7 +267,7 @@
     const isKey = (a) => /NEW SETUP|BIAS FLIPPED/.test(a.text);
     const listAl = al.filter((a) => !isKey(a));
     let ab = "";
-    if (listAl.length) ab = listAl.map((a) => `<div class="alert ${a.lvl === "ok" ? "ok" : a.lvl === "info" ? "info" : ""}"><div>${a.lvl === "dn" ? "⛔" : a.lvl === "ok" ? "✅" : "⚠️"}</div><div style="flex:1">${esc(a.text)}</div>${a.at ? `<time>${new Date(a.at).toLocaleTimeString()}</time>` : ""}</div>`).join("");
+    if (listAl.length) ab = listAl.map((a) => `<div class="alert ${a.lvl === "ok" ? "ok" : a.lvl === "info" ? "info" : ""}"><div>${a.lvl === "dn" ? "⛔" : a.lvl === "ok" ? "✅" : "⚠️"}</div><div style="flex:1">${esc(a.text)}${fibLine(w, a.pair || ((/\b([A-Z]{6})\b/.exec(a.text) || [])[1]))}</div>${a.at ? `<time>${new Date(a.at).toLocaleTimeString()}</time>` : ""}</div>`).join("");
     else ab = `<div class="alert ok"><div>✅</div><div>No other changes to the shortlisted pairs since the Sunday plan${s.at ? " (last check " + new Date(s.at).toLocaleString() + ")" : ""}.</div></div>`;
     h += vKeyBox(w, al.filter(isKey));
     const LS_ = state.live && state.live.week === w.id && Array.isArray(state.live.setups) ? state.live.setups : null;
@@ -416,7 +416,7 @@
     if (!L || L.week !== w.id) return "";
     const entries = (Array.isArray(L.setups) ? L.setups : []).filter((r) => r.entry && r.conv !== false);
     const t = (a) => a.at ? `<time>${new Date(a.at).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</time>` : "";
-    const now = entries.map((r) => `<div class="kb-row up click" data-pair="${esc(r.pair)}"><span class="kb-ic">🎯</span><div style="flex:1"><b>${esc(r.pair)} ${r.bias}</b> <span class="mut">score ${sg(r.score)}</span><br><span>${esc(r.status)}</span>${isNum(r.h1Fail) ? ` <span class="mut">· SL beyond ${r.h1Fail}</span>` : ""}</div><span class="tag up">ENTRY NOW</span></div>`).join("");
+    const now = entries.map((r) => `<div class="kb-row up click" data-pair="${esc(r.pair)}"><span class="kb-ic">🎯</span><div style="flex:1"><b>${esc(r.pair)} ${r.bias}</b> <span class="mut">score ${sg(r.score)}</span><br><span>${esc(r.status)}</span>${isNum(r.h1Fail) ? ` <span class="mut">· SL beyond ${r.h1Fail}</span>` : ""}${fibLine(w, r.pair)}</div><span class="tag up">ENTRY NOW</span></div>`).join("");
     // NEW SETUP alerts expire once price leaves the entry bracket (H1 pullback 50-61.8%) or crosses the SL level (Aamir 27-Nov)
     const setupState = (a) => {
       const m = /NEW SETUP ([A-Z]{6}) (BUY|SELL)/.exec(a.text); if (!m) return null;
@@ -430,20 +430,170 @@
       if (!sNow.entry) return { exp: true, why: sNow.status || "entry conditions no longer met" };
       return { exp: false };
     };
-    const hist = keyAl.map((a) => { const st = setupState(a), flip = /BIAS FLIPPED/.test(a.text); return `<div class="kb-row ${flip ? "dn" : st && st.exp ? "exp" : "up"}"><span class="kb-ic">${flip ? "🔄" : st && st.exp ? "⌛" : "🔔"}</span><div style="flex:1">${esc(a.text)}${st && st.exp ? `<div class="mut" style="font-size:12px;margin-top:3px">Expired: ${esc(st.why)}</div>` : ""}</div>${st ? `<span class="tag ${st.exp ? "" : "up"}">${st.exp ? "EXPIRED" : "ACTIVE"}</span>` : ""}${t(a)}</div>`; }).join("");
+    const hist = keyAl.map((a) => { const st = setupState(a), flip = /BIAS FLIPPED/.test(a.text); return `<div class="kb-row ${flip ? "dn" : st && st.exp ? "exp" : "up"}"><span class="kb-ic">${flip ? "🔄" : st && st.exp ? "⌛" : "🔔"}</span><div style="flex:1">${esc(a.text)}${fibLine(w, (/\b([A-Z]{6})\b/.exec(a.text) || [])[1])}${st && st.exp ? `<div class="mut" style="font-size:12px;margin-top:3px">Expired: ${esc(st.why)}</div>` : ""}</div>${st ? `<span class="tag ${st.exp ? "" : "up"}">${st.exp ? "EXPIRED" : "ACTIVE"}</span>` : ""}${t(a)}</div>`; }).join("");
     const n = entries.length;
     const head = n ? `${n} entry setup${n === 1 ? "" : "s"} ready now` : "No entry setup right now";
     const empty = !now && !hist ? `<div class="mut" style="font-size:13px">The scanner checks every shortlisted pair, plus any pair with a live |score| ≥ 25, at each H1 close. New setups and bias flips will appear here first${L.at ? " · last update " + new Date(L.at).toLocaleTimeString() : ""}.</div>` : "";
     return `<section class="keybox ${n ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🎯 New setups &amp; bias flips</span><span class="mut" style="font-weight:500">${head}</span></div>${now}${hist}${empty}</section>`;
   }
+  // Fib in the BIAS direction (Aamir 30-Nov): BUY = swing low -> high, retracement measured down from the high;
+  // SELL = swing high -> low, measured up from the low. Leg from MT5 monitor 1.13 (r.d1Leg / r.h1Leg = [lo, hi, loT, hiT]).
+  const FIBP = [0, 23.6, 38.2, 50, 61.8, 100];
+  function biasLeg(r, tf) {
+    const g = r[tf + "Leg"]; if (!Array.isArray(g) || !isNum(g[0]) || !isNum(g[1]) || g[1] <= g[0]) return null;
+    const buy = r.bias === "BUY", now = isNum(r.bid) ? r.bid : r.close;
+    let lo = g[0], hi = g[1], loT = g[2], hiT = g[3], fromTop = buy, against = false;
+    // Aamir 30-Nov: D1 trend against the bias -> how much of the D1 trend leg has been retraced
+    // (BUY in a D1 downtrend: last LH -> LL, measured up from the LL; SELL in a D1 uptrend: last HL -> HH, measured down from the HH)
+    const ext = Array.isArray(r.d1Fib) ? r.d1Fib[0] : null, fail = r.d1Fail;
+    if (tf === "d1" && isNum(ext) && isNum(fail) && ((buy && r.d1Trend === "DOWN" && fail > ext) || (!buy && r.d1Trend === "UP" && ext > fail))) {
+      against = true;
+      if (buy) { lo = ext; loT = g[2]; hi = fail; hiT = r.d1FailT; fromTop = false; }
+      else { hi = ext; hiT = g[3]; lo = fail; loT = r.d1FailT; fromTop = true; }
+    }
+    const lvl = (p) => (fromTop ? hi - (hi - lo) * p / 100 : lo + (hi - lo) * p / 100);
+    const ret = isNum(now) ? (fromTop ? (hi - now) / (hi - lo) : (now - lo) / (hi - lo)) * 100 : null;
+    const what = against ? (buy ? "D1 down-leg (LH → LL)" : "D1 up-leg (HL → HH)") : (buy ? "swing low → high" : "swing high → low");
+    return { buy, lo, hi, loT, hiT, now, lvl, ret, fromTop, against, what };
+  }
+  const zoneOf = (p) => (!isNum(p) ? "" : p < 0 ? "beyond 0 (new extreme)" : p < 23.6 ? "0–23.6" : p < 38.2 ? "23.6–38.2" : p < 50 ? "38.2–50" : p <= 61.8 ? "50–61.8" : p <= 100 ? "61.8–100" : "beyond 100 (leg broken)");
+  function fibCell(r, tf) {
+    const L = biasLeg(r, tf), dp = r.pair.endsWith("JPY") ? 3 : 5;
+    if (!L) { const p = r[tf + "Pct"]; return isNum(p) && p ? f(p, 0) + "%" : "–"; }
+    const rows = (tf === "d1" ? [1, 2, 3, 4] : [2, 3, 4]).map((k) => ({ px: L.lvl(FIBP[k]), o: 1, t: `<span class="mut">${FIBP[k]}</span> ${L.lvl(FIBP[k]).toFixed(dp)}` }));
+    if (isNum(L.now)) rows.push({ px: L.now, o: 0, cls: "now", t: `now ${L.now.toFixed(dp)}` });
+    rows.sort((a, b) => (b.px - a.px) || (a.o - b.o));
+    const good = isNum(L.ret) && L.ret >= 50 && L.ret <= 61.8;
+    return `<div class="fib"><div class="b ${good ? "up" : ""}" title="Fib of the ${L.what}">retraced ${isNum(L.ret) ? f(L.ret, 1) + "%" : "–"}</div><div class="mut" style="font-size:10.5px">${zoneOf(L.ret)}${L.against ? ` · of ${L.what}` : ""}</div>${rows.map((x) => `<div${x.cls ? ` class="${x.cls}"` : ""}>${x.t}</div>`).join("")}<div style="font-size:10.5px;max-width:190px;white-space:normal">${revText(r, tf, true)}</div></div>`;
+  }
+
+  // First reversal candle in the bias direction since the pullback began (closed bars only; Aamir 30-Nov).
+  // Engulfing = opposite-colour previous candle whose body is fully covered by this candle's body.
+  // Strong = it also closes beyond the previous candle's high (BUY) / low (SELL) and its body is at least the 20-bar average body.
+  // entry levels (Aamir): H1 pullback 50-61.8% (deeper = late); D1 from 23.6% to 61.8%
+  const ZONE = { h1: [38.2, 61.8], d1: [23.6, 61.8] };  // Aamir 30-Nov: H1 38.2-61.8, D1 23.6-61.8  // Aamir 30-Nov: D1 levels start from 23.6
+  function reversalInfo(r, tf) {
+    const L = biasLeg(r, tf), bars = r.bars && r.bars[tf];
+    if (!L || !Array.isArray(bars) || bars.length < 3) return null;
+    const T = L.fromTop ? L.hiT : L.loT, buy = L.buy, closed = bars.slice(0, -1);
+    if (!T || T < closed[0][0]) return { old: true };
+    const start = closed.findIndex((b) => b[0] >= T); if (start < 0) return { first: null, strong: null };
+    const body = (b) => Math.abs(b[4] - b[1]);
+    let first = null, strong = null, failed = null;
+    for (let i = Math.max(start + 1, 1); i < closed.length; i++) {
+      const b = closed[i], q = closed[i - 1];
+      // a later H1/D1 close beyond the pattern's low (BUY) / high (SELL) cancels it; look for the next one after that
+      const act = strong || first;
+      if (act && (buy ? b[4] < act.x : b[4] > act.x)) { failed = Object.assign({}, act, { failT: b[0], failI: i }); first = null; strong = null; continue; }
+      if (strong) continue;
+      if (!(buy ? b[4] > b[1] && q[4] < q[1] : b[4] < b[1] && q[4] > q[1])) continue;
+      if (!(buy ? b[1] <= q[4] && b[4] >= q[1] : b[1] >= q[4] && b[4] <= q[1])) continue;
+      const w = closed.slice(Math.max(0, i - 20), i), avg = w.reduce((a, x) => a + body(x), 0) / (w.length || 1);
+      const x = buy ? Math.min(b[3], q[3]) : Math.max(b[2], q[2]);
+      const at = (L.fromTop ? (L.hi - x) / (L.hi - L.lo) : (x - L.lo) / (L.hi - L.lo)) * 100;
+      if (at < ZONE[tf][0] || at > ZONE[tf][1]) continue;   // Aamir 30-Nov: only at our entry levels
+      const e = { i, t: b[0], close: b[4], at, x, strong: (buy ? b[4] > q[2] : b[4] < q[3]) && body(b) >= avg };
+      if (!first) first = e;
+      if (e.strong) strong = e;
+    }
+    return { first, strong, failed };
+  }
+  const barTime = (r, t, tf) => new Date((t - (isNum(r.srvOff) ? r.srvOff : 0)) * 1000).toLocaleString("en-GB", tf === "d1" ? { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short" } : { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" });
+  function revText(r, tf, short) {
+    const v = reversalInfo(r, tf); if (!v || v.old) return "";
+    const side = r.bias === "BUY" ? "bullish" : "bearish", T = tf.toUpperCase(), z = `${ZONE[tf][0]}–${ZONE[tf][1]}`;
+    if (v.strong) return `<span class="up"><span class="tag up">TRIGGER</span> ${T} strong ${side} engulfing in the ${z} zone ${barTime(r, v.strong.t, tf)}${short ? "" : ` at ${f(v.strong.at, 0)}% of the leg, close ${v.strong.close}`}</span>`;
+    if (v.first) return `<span class="warn">${T} ${side} engulfing ${barTime(r, v.first.t, tf)} in the ${z} zone (not strong)${short ? "" : `, no strong one yet`}</span>`;
+    if (v.failed) return `<span class="mut">${T}: ${v.failed.strong ? "trigger" : "engulfing"} of ${barTime(r, v.failed.t, tf)} failed (closed beyond its ${r.bias === "BUY" ? "low" : "high"} ${v.failed.x} at ${barTime(r, v.failed.failT, tf)}); no new ${side} engulfing in the ${z} zone yet</span>`;
+    return `<span class="mut">${T}: no ${side} engulfing in the ${z} zone yet</span>`;
+  }
+  // one-line Fib + reversal summary for alerts
+  function fibLine(w, pair) {
+    const r = liveSetup(w, pair); if (!r) return "";
+    const dp = pair.endsWith("JPY") ? 3 : 5, parts = [];
+    const H = biasLeg(r, "h1"), D = biasLeg(r, "d1");
+    if (H) parts.push(`H1 retraced <b>${f(H.ret, 1)}%</b> (${zoneOf(H.ret)}) · 50 = ${H.lvl(50).toFixed(dp)} · 61.8 = ${H.lvl(61.8).toFixed(dp)}`);
+    if (D) parts.push(`${D.against ? D.what : "D1"} retraced ${f(D.ret, 1)}%`);
+    const rv = [revText(r, "h1"), revText(r, "d1", true)].filter(Boolean).join(" · ");
+    return parts.length || rv ? `<div class="fibline">${parts.join(" · ")}${rv ? `<br>${rv}` : ""}</div>` : "";
+  }
+
+  /* ---------- setup chart: candles + bias-direction Fib as of the last monitor update ---------- */
+  function openChart(pair, tf) {
+    const L0 = state.live; if (!L0 || !Array.isArray(L0.setups)) return;
+    const r = L0.setups.find((x) => x.pair === pair); if (!r || !r.bars) return;
+    tf = tf || state.chartTf || "h1"; state.chartTf = tf;
+    const bars = (r.bars[tf] || []).filter((b) => Array.isArray(b) && b.length >= 5);
+    const dp = pair.endsWith("JPY") ? 3 : 5, L = biasLeg(r, tf), off = isNum(r.srvOff) ? r.srvOff : 0;
+    const W = 860, H = 460, padL = 8, padR = 92, padT = 14, padB = 26;
+    let svg = `<p class="mut">No ${tf.toUpperCase()} bars in the last update.</p>`;
+    if (bars.length) {
+      let lo = Math.min(...bars.map((b) => b[3])), hi = Math.max(...bars.map((b) => b[2]));
+      const extra = [];
+      if (L) extra.push(L.lo, L.hi);
+      const fail = r[tf + "Fail"]; if (isNum(fail)) extra.push(fail);
+      extra.filter(isNum).forEach((v) => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
+      const m = (hi - lo) * 0.04 || 1e-4; lo -= m; hi += m;
+      const n = bars.length, cw = (W - padL - padR) / n;
+      const X = (i) => padL + cw * (i + 0.5), Y = (v) => padT + (hi - v) / (hi - lo) * (H - padT - padB);
+      const idxOf = (t) => { if (!t) return -1; let k = -1; for (let i = 0; i < n; i++) if (bars[i][0] <= t) k = i; return k; };
+      let g = "";
+      // Fib levels in the bias direction
+      if (L) {
+        const i0 = Math.max(0, Math.min(idxOf(L.loT), idxOf(L.hiT)));
+        const zA = Y(L.lvl(50)), zB = Y(L.lvl(61.8));
+        g += `<rect x="${X(i0)}" y="${Math.min(zA, zB)}" width="${W - padR - X(i0)}" height="${Math.abs(zB - zA)}" fill="var(--upbg)"/>`;
+        FIBP.forEach((p) => { const y = Y(L.lvl(p)); const key = p === 50 || p === 61.8;
+          g += `<line x1="${X(i0)}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${p === 0 || p === 100 ? "var(--ink2)" : key ? "var(--up)" : "var(--faint)"}" stroke-width="${key ? 1.2 : 0.8}" ${p === 0 || p === 100 ? "" : 'stroke-dasharray="4 3"'}/>`;
+          g += `<text x="${W - padR + 4}" y="${y + 3.5}" font-size="10.5" fill="var(--ink2)">${p} · ${L.lvl(p).toFixed(dp)}</text>`; });
+        const iL = idxOf(L.loT), iH = idxOf(L.hiT);
+        if (iL >= 0 && iH >= 0) g += `<line x1="${X(iL)}" y1="${Y(L.lo)}" x2="${X(iH)}" y2="${Y(L.hi)}" stroke="var(--gold)" stroke-width="1.4" stroke-dasharray="2 3"/>`;
+      }
+      // candles
+      bars.forEach((b, i) => { const up = b[4] >= b[1], c = up ? "var(--up)" : "var(--dn)", x = X(i), w = Math.max(1, cw * 0.62);
+        g += `<line x1="${x}" x2="${x}" y1="${Y(b[2])}" y2="${Y(b[3])}" stroke="${c}" stroke-width="1"/><rect x="${x - w / 2}" y="${Math.min(Y(b[1]), Y(b[4]))}" width="${w}" height="${Math.max(1, Math.abs(Y(b[1]) - Y(b[4])))}" fill="${c}"/>`; });
+      // reversal engulfing candles in the bias direction
+      const rv = reversalInfo(r, tf);
+      // box around the engulfing pair (previous candle + engulfing candle), label below it for BUY / above for SELL
+      [rv && rv.failed, rv && rv.first, rv && rv.strong].forEach((e, k) => { if (!e || (k === 2 && rv.first === e)) return; const b = bars[e.i], q = bars[e.i - 1]; if (!b || !q) return;
+        const buyB = r.bias === "BUY", fail = k === 0, col = fail ? "var(--muted)" : e.strong ? "var(--gold)" : "var(--ink2)";
+        const x0 = X(e.i - 1) - cw * 0.45, x1 = X(e.i) + cw * 0.45, yT = Y(Math.max(b[2], q[2])) - 3, yB = Y(Math.min(b[3], q[3])) + 3;
+        const ly = buyB ? yB + 13 : yT - 6;
+        g += `<rect x="${x0}" y="${yT}" width="${x1 - x0}" height="${yB - yT}" fill="none" stroke="${col}" stroke-width="1.5" rx="2" ${fail ? 'stroke-dasharray="3 2"' : ""}/><text x="${(x0 + x1) / 2}" y="${ly}" font-size="10.5" font-weight="700" fill="${col}" text-anchor="middle">${fail ? "failed" : e.strong ? "TRIGGER" : "engulf"}</text>`; });
+      // fail level (structure fails / SL beyond) and pending HL/LH
+      if (isNum(fail)) { const y = Y(fail); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--dn)" stroke-width="1" stroke-dasharray="6 4"/><text x="${padL + 4}" y="${y - 4}" font-size="10.5" fill="var(--dn)">${tf.toUpperCase()} trend fails ${fail.toFixed(dp)}</text>`; }
+      const pend = r[tf + "Pend"], ip = idxOf(r[tf + "PendT"]);
+      if (isNum(pend) && pend && ip >= 0) g += `<circle cx="${X(ip)}" cy="${Y(pend)}" r="4.5" fill="none" stroke="var(--gold)" stroke-width="2"/><text x="${X(ip) + 7}" y="${Y(pend) + 4}" font-size="10.5" fill="var(--gold)">pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"}</text>`;
+      const now = isNum(r.bid) ? r.bid : r.close;
+      if (isNum(now)) { const y = Y(now); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--info)" stroke-width="1"/><rect x="${W - padR + 1}" y="${y - 8}" width="${padR - 2}" height="16" rx="3" fill="var(--info)"/><text x="${W - padR + 5}" y="${y + 4}" font-size="10.5" fill="#06101f" font-weight="700">${now.toFixed(dp)}</text>`; }
+      // x labels (bar times are broker server time; shown in PKT)
+      const step = Math.ceil(n / 7);
+      for (let i = 0; i < n; i += step) { const d = new Date((bars[i][0] - off) * 1000);
+        g += `<text x="${X(i)}" y="${H - 8}" font-size="10" fill="var(--muted)" text-anchor="middle">${d.toLocaleString("en-GB", tf === "d1" ? { timeZone: "Asia/Karachi", day: "numeric", month: "short" } : { timeZone: "Asia/Karachi", day: "numeric", hour: "2-digit", minute: "2-digit" })}</text>`; }
+      svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;background:var(--bg);border:1px solid var(--line);border-radius:12px">${g}</svg>`;
+    }
+    const seg = `<div class="seg" style="display:inline-flex">${["d1", "h1"].map((k) => `<button class="${k === tf ? "on" : ""}" data-chart="${esc(pair)}" data-ctf="${k}">${k.toUpperCase()}</button>`).join("")}</div>`;
+    const at = new Date(L0.at).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    $("#drawer .panel").classList.add("wide");
+    $("#drawer .panel").innerHTML = `<button class="iconbtn close" data-close>Close</button>
+      <h2 style="margin:0">${esc(pair)} <span class="${r.bias === "BUY" ? "up" : "dn"}">${r.bias}</span> <span class="mut" style="font-size:13px">score ${sg(r.score)}</span></h2>
+      <p class="mut" style="margin:6px 0 12px">As of the last MT5 update, ${esc(at)} PKT · ${esc(r.status || "")}</p>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${seg}
+        ${L ? `<span>${L.against ? L.what : tf.toUpperCase()} retraced <b class="${L.ret >= 50 && L.ret <= 61.8 ? "up" : ""}">${f(L.ret, 1)}%</b> <span class="mut">(${zoneOf(L.ret)})</span></span>` : `<span class="mut">No ${tf.toUpperCase()} swing in the bias direction yet.</span>`}</div>
+      ${svg}
+      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.against ? " (D1 trend is against the bias, so this shows how much of the D1 trend leg has been retraced)" : ""}.` : ""} Green band = 50–61.8 entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Boxes = first ${r.bias === "BUY" ? "bullish" : "bearish"} engulfing since the pullback began whose ${r.bias === "BUY" ? "low" : "high"} sits in the entry zone (H1 38.2–61.8, D1 23.6–61.8) (gold = strong: closes beyond the previous candle's ${r.bias === "BUY" ? "high" : "low"} with an above-average body).</p>
+      <p style="margin:8px 0 0">${revText(r, tf)}</p>`;
+    $("#drawer").classList.add("on");
+  }
   function vSetups(w) {
     const L = state.live;
     if (!L || L.week !== w.id || !Array.isArray(L.setups)) return "";
     const rows = L.setups.slice().sort((a, b) => (b.entry - a.entry) || (b.ready - a.ready) || Math.abs(b.score) - Math.abs(a.score));
-    const tag = (r) => r.entry && r.conv === false ? '<span class="tag warn">entry · low score</span>' : r.entry ? '<span class="tag up">ENTRY</span>' : r.ready ? '<span class="tag gold">ready</span>' : '<span class="tag">wait</span>';
-    const body = rows.length ? `<div class="tw"><table><thead><tr><th></th><th>Pair</th><th>Bias</th><th class="r">Score</th><th>D1</th><th class="r">D1 pullback</th><th>H1</th><th class="r">H1 pullback</th><th class="r">SL beyond (H1)</th><th class="wrap">Status</th></tr></thead><tbody>${rows.map((r) => `<tr class="click" data-pair="${esc(r.pair)}"><td>${tag(r)}</td><td class="ccy">${esc(r.pair)}</td><td class="${r.bias === "BUY" ? "up" : "dn"} b">${r.bias}</td><td class="r b ${cls(r.score)}">${sg(r.score)}</td><td class="${r.d1Trend === (r.bias === "BUY" ? "UP" : "DOWN") ? "up" : "dn"}">${esc(r.d1Trend)}</td><td class="r">${isNum(r.d1Pct) && r.d1Pct ? f(r.d1Pct, 0) + "%" : "–"}</td><td class="${r.h1Trend === (r.bias === "BUY" ? "UP" : "DOWN") ? "up" : "dn"}">${esc(r.h1Trend)}</td><td class="r">${isNum(r.h1Pct) && r.h1Pct ? f(r.h1Pct, 0) + "%" : "–"}</td><td class="r mut">${isNum(r.h1Fail) ? r.h1Fail : "–"}</td><td class="wrap" style="white-space:normal">${esc(r.status)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mut">No shortlisted pair or pair with live |score| ≥ 25 right now.</p>`;
+    const tag = (r) => { const v = reversalInfo(r, "h1"); return (v && v.strong ? '<span class="tag up">TRIGGER</span> ' : "") + tag0(r); };
+    const tag0 = (r) => r.entry && r.conv === false ? '<span class="tag warn">entry · low score</span>' : r.entry ? '<span class="tag up">ENTRY</span>' : r.ready ? '<span class="tag gold">ready</span>' : '<span class="tag">wait</span>';
+    const body = rows.length ? `<div class="tw"><table><thead><tr><th></th><th>Pair</th><th>Bias</th><th class="r">Score</th><th>D1</th><th class="r">D1 Fib</th><th>H1</th><th class="r">H1 Fib</th><th class="r">SL beyond (H1)</th><th class="wrap">Status</th></tr></thead><tbody>${rows.map((r) => `<tr class="click" data-pair="${esc(r.pair)}"><td>${tag(r)}${r.bars ? `<div><button class="tag info relbtn" data-chart="${esc(r.pair)}" title="Chart with Fib marking as of the last update">chart ›</button></div>` : ""}</td><td class="ccy">${esc(r.pair)}</td><td class="${r.bias === "BUY" ? "up" : "dn"} b">${r.bias}</td><td class="r b ${cls(r.score)}">${sg(r.score)}</td><td class="${r.d1Trend === (r.bias === "BUY" ? "UP" : "DOWN") ? "up" : "dn"}">${esc(r.d1Trend)}</td><td class="r">${fibCell(r, "d1")}</td><td class="${r.h1Trend === (r.bias === "BUY" ? "UP" : "DOWN") ? "up" : "dn"}">${esc(r.h1Trend)}</td><td class="r">${fibCell(r, "h1")}</td><td class="r mut">${isNum(r.h1Fail) ? r.h1Fail : "–"}</td><td class="wrap" style="white-space:normal">${esc(r.status)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mut">No shortlisted pair or pair with live |score| ≥ 25 right now.</p>`;
     const n = rows.filter((r) => r.entry && r.conv !== false).length;
-    return `<div style="margin-top:16px">${card("Live setups", `Scanner · ${n} entry setup${n === 1 ? "" : "s"} · every H1 close · Dow Fib D1 + H1`, body, "Every shortlisted pair, plus any pair with a live |score| ≥ 25, runs the Sunday gate (bias = sign of the live score). A shortlisted pair at entry with |score| < 25 shows as low score and does not push: D1 Dow trend = bias, D1 pullback ≥ 50% (FULL) or 38.2–50% with H1 aligned (LOW). ENTRY = H1 pullback 50–100% with H1 aligned, or an H1 close beyond the H1 fail level. Check the chart before entering.")}</div>`;
+    return `<div style="margin-top:16px">${card("Live setups", `Scanner · ${n} entry setup${n === 1 ? "" : "s"} · every H1 close · Dow Fib D1 + H1`, body, "Every shortlisted pair, plus any pair with a live |score| ≥ 25, runs the Sunday gate (bias = sign of the live score). A shortlisted pair at entry with |score| < 25 shows as low score and does not push: D1 Dow trend = bias, D1 pullback ≥ 50% (FULL) or 38.2–50% with H1 aligned (LOW). ENTRY = H1 pullback 50–61.8% with H1 aligned, or an H1 close beyond the H1 fail level. Fib columns are drawn in the bias direction (BUY: swing low → high, SELL: high → low): how far price has retraced, and the 38.2 / 50 / 61.8 prices with “now” placed by price. Tap chart › for the candles with the marking. Check the chart before entering.")}</div>`;
   }
   function stateTag(s) { if (!s || s === "n/a") return `<span class="mut">–</span>`; return `<span class="tag ${s === "CONFIRM" ? "up" : s === "OPPOSE" ? "dn" : ""}">${esc(s.toLowerCase())}</span>`; }
 
@@ -492,6 +642,7 @@
     const at = L.at ? new Date(L.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
     return `${tg} <span class="tag info">live ${esc(at)}</span> ${r.bias !== p.planBias ? `<b class="${r.bias === "BUY" ? "up" : "dn"}">${r.bias}</b> ` : ""}${esc(r.status)}<div class="mut" style="font-size:11px">Sunday: ${esc(p.gate || "–")}</div>`;
   }
+  const liveSetup = (w, pair) => { const L = state.live; return L && L.week === w.id && Array.isArray(L.setups) ? L.setups.find((x) => x.pair === pair) || null : null; };
   function vPairs(w) {
     if (w.missing) return missing(w);
     const s = snapshot(w);
@@ -501,28 +652,29 @@
     else if (fl !== "all") ps = ps.filter((p) => p.tier === fl);
     const segs = [["short", "Shortlist"], ["TRADE", "Trade"], ["WATCH", "Watch"], ["all", "All 28"]];
     const body = `<div class="toolbar"><div class="seg">${segs.map(([k, l]) => `<button data-pf="${k}" class="${fl === k ? "on" : ""}">${l}</button>`).join("")}</div></div>
-      <div class="tw"><table><thead><tr><th>#</th><th>Pair</th><th>Bias</th><th class="r">Score</th><th>Strength</th><th class="r">Now</th><th>Elig.</th><th>Gate (Dow Fib D1+H1)</th><th>Status</th><th class="r">Result (pips, plan side)</th></tr></thead><tbody>${ps.map((p) => {
+      <div class="tw"><table><thead><tr><th>#</th><th>Pair</th><th>Bias</th><th class="r">Score</th><th>Strength</th><th class="r">Now</th><th>Elig.</th><th>Gate (Dow Fib D1+H1)</th><th class="r">D1 Fib</th><th class="r">H1 Fib</th><th>Status</th><th class="r">Result (pips, plan side)</th></tr></thead><tbody>${ps.map((p) => {
         const r = pairResult(w, p);
+        const su = liveSetup(w, p.pair);
         const moved = isNum(p.score) && p.score !== p.planScore;
-        return `<tr class="click" data-pair="${p.pair}"><td class="mut">${p.rank}</td><td class="b">${p.pair}</td><td>${biasTxt(p.planBias)}</td><td class="r b ${cls(p.planScore)}">${sg(p.planScore)}</td><td>${bar(p.planScore, 80)}</td><td class="r ${moved ? cls(p.score) : "mut"}">${moved ? sg(p.score) : "="}</td><td>${esc(p.elig || "")}</td><td class="wrap" style="white-space:normal;max-width:320px">${liveGate(w, p)}</td><td>${tier(p.tier)}</td><td class="r ${r ? cls(r.pips) : "mut"}">${r ? sg(r.pips, 0) : "–"}</td></tr>`;
-      }).join("") || `<tr><td colspan="10" class="empty">None in this filter.</td></tr>`}</tbody></table></div>`;
-    return card("Pairs", "Pair score = base strength − quote strength · tap a row for levels, history and news", body);
+        return `<tr class="click" data-pair="${p.pair}"><td class="mut">${p.rank}</td><td class="b">${p.pair}${su && su.bars ? `<div><button class="tag info relbtn" data-chart="${p.pair}" title="Chart with Fib marking as of the last update">chart ›</button></div>` : ""}</td><td>${biasTxt(p.planBias)}</td><td class="r b ${cls(p.planScore)}">${sg(p.planScore)}</td><td>${bar(p.planScore, 80)}</td><td class="r ${moved ? cls(p.score) : "mut"}">${moved ? sg(p.score) : "="}</td><td>${esc(p.elig || "")}</td><td class="wrap" style="white-space:normal;max-width:320px">${liveGate(w, p)}</td><td class="r">${su ? fibCell(su, "d1") : `<span class="mut">–</span>`}</td><td class="r">${su ? fibCell(su, "h1") : `<span class="mut">–</span>`}</td><td>${tier(p.tier)}</td><td class="r ${r ? cls(r.pips) : "mut"}">${r ? sg(r.pips, 0) : "–"}</td></tr>`;
+      }).join("") || `<tr><td colspan="12" class="empty">None in this filter.</td></tr>`}</tbody></table></div>`;
+    return card("Pairs", "Pair score = base strength − quote strength · tap a row for levels, history and news · Fib in the bias direction and chart › from the last MT5 update (pairs the monitor scans)", body);
   }
 
   function vNews(w) {
     if (w.missing) return missing(w);
     const s = snapshot(w);
     const days = {};
-    s.news.forEach((n) => (days[n.date] = days[n.date] || []).push(n));
+    s.news.forEach((n, i) => { n._i = i; (days[n.date] = days[n.date] || []).push(n); });
     const short = new Set(Object.values(s.pairs).filter((p) => SHORT.includes(p.tier)).flatMap((p) => [p.base || p.pair.slice(0, 3), p.quote || p.pair.slice(3)]));
     let body = Object.keys(days).sort().map((d) => `<tr><td colspan="9" style="background:var(--bg2);font-weight:700">${new Date(d + "T12:00:00Z").toDateString()}</td></tr>` + days[d].map((n) => {
       const released = isNum(n.actual);
       const sc = isNum(n.liveScore) ? n.liveScore : n.score;
-      return `<tr><td class="mut">${esc(n.time || "")}</td><td class="b ${short.has(n.ccy) ? "warn" : ""}">${esc(n.ccy)}</td><td><span class="tag ${n.impact === "High" ? "dn" : n.impact === "Medium" ? "warn" : ""}">${esc(n.impact || "")}</span></td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${f(n.forecast, 2)}</td><td class="r mut">${f(n.previous, 2)}</td><td class="r b ${released ? cls((n.actual - n.forecast) * (n.polarity || 1)) : "mut"}">${released ? f(n.actual, 2) : "pending"}</td><td class="r ${cls(sc)}">${sg(sc, 2)}</td><td>${released ? `<span class="tag up">released</span>` : ""}</td></tr>`;
+      return `<tr><td class="mut">${esc(n.time || "")}</td><td class="b ${short.has(n.ccy) ? "warn" : ""}">${esc(n.ccy)}</td><td><span class="tag ${n.impact === "High" ? "dn" : n.impact === "Medium" ? "warn" : ""}">${esc(n.impact || "")}</span></td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${f(n.forecast, 2)}</td><td class="r mut">${f(n.previous, 2)}</td><td class="r b ${released ? cls((n.actual - n.forecast) * (n.polarity || 1)) : "mut"}">${released ? f(n.actual, 2) : "pending"}</td><td class="r ${cls(sc)}">${sg(sc, 2)}</td><td>${released ? `<button class="tag up relbtn" data-news="${n._i}" title="Show this release's impact on the model">released ›</button>` : ""}</td></tr>`;
     }).join("")).join("");
     let h = card("News this week", `${esc((w.sources && w.sources.news) || "")} Currencies in your shortlist are highlighted.`,
       `<div class="tw"><table><thead><tr><th>Time (PKT)</th><th>CCY</th><th>Impact</th><th>Event</th><th class="r">Forecast</th><th class="r">Previous</th><th class="r">Actual</th><th class="r">Score</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="9" class="empty">No news list stored for this week.</td></tr>`}</tbody></table></div>`,
-      "Before release, score = forecast vs previous. After release, score = actual vs forecast (MT5 monitor or a saved re-score). News is 15% of currency strength.");
+      `Before release, score = forecast vs previous. After release, score = actual vs forecast (MT5 monitor or a saved re-score). News is ${Math.round(((w.weights && w.weights.news) || 0) * 100)}% of currency strength. Tap <b>released ›</b> to see what a release did to the currency and pair scores.`);
     if (w.caution && w.caution.length) h += `<div style="height:16px"></div>` + card("Event-risk only (not scored)", "No numeric forecast", `<div class="tw"><table><tbody>${w.caution.map((c) => `<tr><td class="mut">${esc(c.date)}</td><td class="b">${esc(c.ccy)}</td><td>${esc(c.impact)}</td><td class="wrap" style="white-space:normal">${esc(c.event)}</td></tr>`).join("")}</tbody></table></div>`);
     return h;
   }
@@ -594,6 +746,7 @@
 
   /* ---------- pair drawer ---------- */
   function openPair(pair) {
+    $("#drawer .panel").classList.remove("wide");
     const w = week(), s = snapshot(w), p = s.pairs[pair]; if (!p) return;
     const t = p.tech || {};
     const r = pairResult(w, p);
@@ -614,8 +767,99 @@
       <h3 style="font-size:14px;margin:18px 0 8px">Score history</h3>
       <div class="tw"><table><thead><tr><th>Week</th><th>Bias</th><th class="r">Score</th><th>Tier</th><th class="r">Result</th></tr></thead><tbody>${hist.slice().reverse().map(({ w: x, q }) => { if (!q) return ""; const rr = pairResult(x, Object.assign({}, q, { planBias: q.bias })); return `<tr><td>${esc(x.label)}</td><td>${biasTxt(q.bias)}</td><td class="r ${cls(q.score)}">${sg(q.score)}</td><td>${tier(q.tier)}</td><td class="r ${rr ? cls(rr.pips) : "mut"}">${rr ? sg(rr.pips, 0) : "–"}</td></tr>`; }).join("")}</tbody></table></div>
       <h3 style="font-size:14px;margin:18px 0 8px">News this week</h3>
-      ${news.length ? `<div class="tw"><table><tbody>${news.map((n) => `<tr><td class="mut">${esc(n.date.slice(5))} ${esc(n.time || "")}</td><td class="b">${n.ccy}</td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${isNum(n.actual) ? "<b>" + f(n.actual, 2) + "</b>" : "f " + f(n.forecast, 2)}</td><td class="r ${cls(isNum(n.liveScore) ? n.liveScore : n.score)}">${sg(isNum(n.liveScore) ? n.liveScore : n.score, 1)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mut">No scored news.</p>`}`;
+      ${news.length ? `<div class="tw"><table><tbody>${news.map((n) => `<tr${isNum(n.actual) ? ` class="click" data-news="${s.news.indexOf(n)}"` : ""}><td class="mut">${esc(n.date.slice(5))} ${esc(n.time || "")}</td><td class="b">${n.ccy}</td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${isNum(n.actual) ? "<b>" + f(n.actual, 2) + "</b>" : "f " + f(n.forecast, 2)}</td><td class="r ${cls(isNum(n.liveScore) ? n.liveScore : n.score)}">${sg(isNum(n.liveScore) ? n.liveScore : n.score, 1)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mut">No scored news.</p>`}`;
     $("#drawer").classList.add("on");
+  }
+
+
+  /* ---------- release drawer: what one news release did to the model ---------- */
+  const sgnv = (v) => (v > 0 ? 1 : v < 0 ? -1 : 0);
+  // event score before the release = forecast vs previous (the Sunday plan's rule)
+  function preScore(n) {
+    const fc = isNum(n.planForecast) ? n.planForecast : n.forecast;
+    if (isNum(fc) && isNum(n.previous) && isNum(n.weight)) return sgnv(fc - n.previous) * (n.polarity || 1) * n.weight;
+    return isNum(n.planScore) ? n.planScore : 0;
+  }
+  // event score after the release = actual vs forecast (MT5 monitor's score when it sent one)
+  function postScore(n) {
+    if (isNum(n.liveScore)) return n.liveScore;
+    if (isNum(n.actual) && isNum(n.forecast) && isNum(n.weight)) return sgnv(n.actual - n.forecast) * (n.polarity || 1) * n.weight;
+    return isNum(n.score) ? n.score : 0;
+  }
+  const curScore = (n) => (isNum(n.actual) ? postScore(n) : isNum(n.liveScore) ? n.liveScore : (n.score || 0));
+  // News factor = sum of event scores / MAX(sum of weights, newsMinW), same as the workbook and the MT5 monitor
+  function newsFactor(w, news, ccy, idx, scoreAtIdx) {
+    const rows = news.map((n, i) => ({ n, i })).filter(({ n }) => n.ccy === ccy && isNum(n.weight));
+    const sw = rows.reduce((a, { n }) => a + n.weight, 0);
+    const sum = rows.reduce((a, { n, i }) => a + (i === idx ? scoreAtIdx : curScore(n)), 0);
+    return sum / Math.max(sw, (w.weights && w.weights.newsMinW) || 2);
+  }
+  function openNews(idx) {
+    $("#drawer .panel").classList.remove("wide");
+    const w = week(), s = snapshot(w), n = s.news[idx]; if (!n) return;
+    const wt = (w.weights && w.weights.news) || 0;
+    const c = n.ccy, cur = s.ccy[c] || {};
+    const pre = preScore(n), post = postScore(n);
+    const fBefore = newsFactor(w, s.news, c, idx, pre), fAfter = newsFactor(w, s.news, c, idx, post);
+    const dF = fAfter - fBefore, dS = 100 * wt * dF;
+    const stNow = isNum(cur.strength) ? cur.strength : 0, stBefore = stNow - dS;
+    const rankOf = (ccy, v) => 1 + Object.values(s.ccy).filter((x) => x.ccy !== ccy && isNum(x.strength) && x.strength > v).length;
+    const pol = n.polarity || 1;
+    const sur = isNum(n.actual) && isNum(n.forecast) ? n.actual - n.forecast : null;
+    const surPct = isNum(sur) && n.forecast ? (100 * sur) / Math.abs(n.forecast) : null;
+    const vsPrev = isNum(n.actual) && isNum(n.previous) ? n.actual - n.previous : null;
+    const good = isNum(sur) ? sgnv(sur) * pol : 0;
+    const verdict = !isNum(sur) ? "–" : good > 0 ? `<span class="tag up">better than forecast · ${c} positive</span>` : good < 0 ? `<span class="tag dn">worse than forecast · ${c} negative</span>` : `<span class="tag">in line with forecast · neutral</span>`;
+    const mismatch = isNum(sur) && isNum(n.liveScore) && sgnv(n.liveScore) !== good;
+    const dp = 2;
+    // pairs that hold this currency
+    const rows = Object.values(s.pairs).filter((p) => p.pair.slice(0, 3) === c || p.pair.slice(3) === c).map((p) => {
+      const side = p.pair.slice(0, 3) === c ? 1 : -1;
+      const after = isNum(p.score) ? p.score : p.planScore, before = after - side * dS;
+      return { p, side, before, after, d: after - before };
+    }).sort((a, b) => Math.abs(b.after) - Math.abs(a.after));
+    const shortRows = rows.filter((r) => SHORT.includes(r.p.tier));
+    const otherRows = rows.filter((r) => !SHORT.includes(r.p.tier));
+    const flag = (r) => {
+      const out = [];
+      if (sgnv(r.before) !== sgnv(r.after) && r.before !== 0) out.push(`<span class="tag dn">bias flip</span>`);
+      if (Math.abs(r.before) >= SCORE_LINE && Math.abs(r.after) < SCORE_LINE) out.push(`<span class="tag warn">below ${SCORE_LINE}</span>`);
+      if (Math.abs(r.before) < SCORE_LINE && Math.abs(r.after) >= SCORE_LINE) out.push(`<span class="tag up">above ${SCORE_LINE}</span>`);
+      const pd = dirOf(r.p.planBias);
+      if (!out.length && Math.abs(r.d) > 1e-9 && pd) out.push(sgnv(r.d) === pd ? `<span class="tag up">supports plan</span>` : `<span class="tag dn">against plan</span>`);
+      return out.join(" ");
+    };
+    const ptable = (list) => `<div class="tw"><table><thead><tr><th>Pair</th><th>Plan</th><th class="r">Before</th><th class="r">After</th><th class="r">Δ</th><th></th></tr></thead><tbody>${list.map((r) => `<tr class="click" data-pair="${r.p.pair}"><td class="b">${r.p.pair} ${tier(r.p.tier)}</td><td>${biasTxt(r.p.planBias)} <span class="mut">${sg(r.p.planScore)}</span></td><td class="r ${cls(r.before)}">${sg(r.before)}</td><td class="r b ${cls(r.after)}">${sg(r.after)}</td><td class="r ${cls(r.d)}">${sg(r.d, 2)}</td><td class="wrap">${flag(r)}</td></tr>`).join("")}</tbody></table></div>`;
+    const sameCcy = s.news.filter((x) => x.ccy === c && isNum(x.weight));
+    $("#drawer .panel").innerHTML = `<button class="iconbtn close" data-close>Close</button>
+      <h2 style="margin:0">${esc(n.event)}</h2>
+      <p class="mut" style="margin:6px 0 0">${esc(c)} · ${esc(new Date(n.date + "T12:00:00Z").toDateString())} ${esc(n.time || "")} PKT · <span class="tag ${n.impact === "High" ? "dn" : n.impact === "Medium" ? "warn" : ""}">${esc(n.impact || "")}</span></p>
+      <h3 style="font-size:14px;margin:18px 0 8px">1 · The release</h3>
+      <div class="kv">
+        <span>Actual</span><span class="b ${cls(good)}">${f(n.actual, dp)}</span>
+        <span>Forecast</span><span>${f(n.forecast, dp)}${n.fcSrc ? ` <span class="tag">${esc(n.fcSrc)}</span>` : ""}${isNum(n.planForecast) && Math.abs(n.planForecast - n.forecast) > 1e-9 ? ` <span class="mut">plan (Forex Factory) ${f(n.planForecast, dp)}</span>` : ""}</span>
+        <span>Previous</span><span>${f(n.previous, dp)}</span>
+        <span>Surprise</span><span class="${cls(good)}">${isNum(sur) ? sg(sur, dp) + (isNum(surPct) ? ` (${sg(surPct, 0)}% of forecast)` : "") : "–"}</span>
+        <span>vs previous</span><span>${isNum(vsPrev) ? sg(vsPrev, dp) : "–"}</span>
+        <span>Polarity</span><span>${pol > 0 ? "higher is " + c + "-positive" : "lower is " + c + "-positive"}</span>
+        <span>Outcome</span><span>${verdict}</span>
+        <span>Event score</span><span><span class="${cls(pre)}">${sg(pre, 2)}</span> <span class="mut">before (forecast vs previous)</span> → <b class="${cls(post)}">${sg(post, 2)}</b> <span class="mut">after (actual vs forecast) · weight ${f(n.weight, 2)}</span></span>
+      </div>
+      ${mismatch ? `<p class="note" style="margin:4px 0 0">The MT5 monitor scored this ${sg(n.liveScore, 2)}, which disagrees with actual vs the forecast shown. ${n.fcSrc ? `Its source was ${esc(n.fcSrc)}.` : "This monitor version doesn't send the forecast it used (V1.10 does). It compares against the MT5 calendar's own forecast when the broker has one, and that can differ from Forex Factory's."}</p>` : ""}
+      <h3 style="font-size:14px;margin:18px 0 8px">2 · Impact on ${esc(c)} in the model</h3>
+      <div class="tw"><table><thead><tr><th></th><th class="r">Before</th><th class="r">After</th><th class="r">Δ</th></tr></thead><tbody>
+        <tr><td>News factor <span class="mut">(−1…+1)</span></td><td class="r">${sg(fBefore, 3)}</td><td class="r b">${sg(fAfter, 3)}</td><td class="r ${cls(dF)}">${sg(dF, 3)}</td></tr>
+        <tr><td>News points <span class="mut">(× ${Math.round(wt * 100)}% × 100)</span></td><td class="r">${sg(100 * wt * fBefore, 2)}</td><td class="r b">${sg(100 * wt * fAfter, 2)}</td><td class="r ${cls(dS)}">${sg(dS, 2)}</td></tr>
+        <tr><td>${esc(c)} strength</td><td class="r">${sg(stBefore, 2)}</td><td class="r b">${sg(stNow, 2)}</td><td class="r ${cls(dS)}">${sg(dS, 2)}</td></tr>
+        <tr><td>${esc(c)} rank <span class="mut">(of ${Object.keys(s.ccy).length})</span></td><td class="r">${rankOf(c, stBefore)}</td><td class="r b">${rankOf(c, stNow)}</td><td></td></tr>
+      </tbody></table></div>
+      <p class="mut" style="font-size:12px;margin:6px 0 0">News factor = sum of ${esc(c)} event scores ÷ max(total weight ${f(sameCcy.reduce((a, x) => a + x.weight, 0), 1)}, ${f((w.weights && w.weights.newsMinW) || 2, 0)}). ${sameCcy.filter((x) => isNum(x.actual)).length} of ${sameCcy.length} ${esc(c)} events released. Plan News ${sg(cur.planNews, 3)}, plan strength ${sg(cur.planStrength, 2)}. Before/after hold every other factor and release at its current value.</p>
+      <h3 style="font-size:14px;margin:18px 0 8px">3 · Shortlisted pairs with ${esc(c)}</h3>
+      ${shortRows.length ? ptable(shortRows) : `<p class="mut">No shortlisted pair holds ${esc(c)} this week.</p>`}
+      ${otherRows.length ? `<details style="margin-top:12px"><summary class="mut" style="cursor:pointer">Other ${otherRows.length} pairs with ${esc(c)}</summary>${ptable(otherRows)}</details>` : ""}
+      <p class="mut" style="font-size:12px;margin:10px 0 0">Pair score = base strength − quote strength, so this release moves every ${esc(c)} pair by ${sg(Math.abs(dS), 2)} points (+ when ${esc(c)} is the base, − when it's the quote). Tap a pair for its full detail.</p>`;
+    $("#drawer").classList.add("on");
+    $("#drawer .panel").scrollTop = 0;
   }
 
   /* ---------- shell ---------- */
@@ -639,10 +883,17 @@
     else if (state.tab === "performance") html = vPerformance();
     else html = vAbout();
     $("#main").innerHTML = html;
+    fitTables();
   }
+  // freeze table headers while scrolling: sticky needs the wrapper not to be a scroll box, so only tables that fit get it
+  function fitTables() {
+    const hd = $("header.top"); if (hd) document.documentElement.style.setProperty("--hh", hd.offsetHeight + "px");
+    document.querySelectorAll("main .tw").forEach((el) => { el.classList.remove("fit"); if (el.scrollWidth <= el.clientWidth + 1) el.classList.add("fit"); });
+  }
+  window.addEventListener("resize", () => { clearTimeout(fitTables._t); fitTables._t = setTimeout(fitTables, 150); });
 
   document.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#drawer");
+    const t = e.target.closest("[data-chart],[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#drawer");
     if (!t) return;
     if (t.id === "drawer" && e.target === t) return t.classList.remove("on");
     if (t.dataset.close !== undefined) return $("#drawer").classList.remove("on");
@@ -650,6 +901,8 @@
     if (t.id === "btnRefresh") { loadLive(); loadRates(true); return; }
     if (t.dataset.tab) { state.tab = t.dataset.tab; LS.set("fx_tab", state.tab); render(); window.scrollTo(0, 0); }
     else if (t.dataset.go) { state.tab = t.dataset.go; LS.set("fx_tab", state.tab); render(); }
+    else if (t.dataset.chart) openChart(t.dataset.chart, t.dataset.ctf);
+    else if (t.dataset.news !== undefined) openNews(+t.dataset.news);
     else if (t.dataset.pair) openPair(t.dataset.pair);
     else if (t.dataset.pf) { state.pairFilter = t.dataset.pf; LS.set("fx_pf", state.pairFilter); render(); }
     else if (t.dataset.factor) { state.factor = t.dataset.factor; LS.set("fx_factor", state.factor); render(); }
@@ -685,6 +938,8 @@
   }
 
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => { });
+  // a new version took over (sw.js skipWaiting + claim): reload once so the new app.js/styles.css are used straight away
+  if ("serviceWorker" in navigator && navigator.serviceWorker.controller) { let reloaded = false; navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloaded) { reloaded = true; location.reload(); } }); }
   window.addEventListener("online", () => { loadLive(); loadRates(); render(); });
   window.addEventListener("offline", render);
   render();
