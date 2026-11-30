@@ -22,7 +22,7 @@
 //|    MT5 calendar forecast only when the plan has none           |
 //|  - V1.12: setups carry D1/H1 Fib prices (0/23.6/38.2/50/61.8/100) |
 //|  - V1.13: Fib leg in the bias direction + recent D1/H1 bars per  |
-//|    setup (dashboard chart). Needs DowFibEngine_v14.mqh of 30-Nov|
+//|    setup (dashboard chart). Works with the stock DowFibEngine_v14 |
 //|  - push alerts (MetaTrader app) when a shortlisted pair's bias   |
 //|    flips / score weakens, or price breaks the invalidation level |
 //|  - writes live.json (MQL5\Files common) and optionally commits   |
@@ -720,6 +720,15 @@ string PulseJson()
 //|  50-100%, or H1 against us and H1 closes beyond its fail level.  |
 //+------------------------------------------------------------------+
 const double FIBP[6]={0,23.6,38.2,50,61.8,100};
+// 1.13: bar time of a swing price (newest closed bar whose low/high equals it) - works with the stock DowFibEngine_v14.mqh
+datetime SwingTime(const string sym,const ENUM_TIMEFRAMES tf,const double px,const bool isLow)
+{
+   if(px==EMPTY_VALUE || px<=0) return 0;
+   double tol=SymbolInfoDouble(sym,SYMBOL_POINT)*0.5;
+   int n=MathMin(Bars(sym,tf)-1,(tf==PERIOD_D1 ? 800 : 3000));
+   for(int k=1;k<=n;k++){ double v=(isLow ? iLow(sym,tf,k) : iHigh(sym,tf,k)); if(MathAbs(v-px)<=tol) return iTime(sym,tf,k); }
+   return 0;
+}
 // 1.13: the leg measured in the bias direction (Aamir 30-Nov). BUY: low -> high, retracement measured down from the high;
 // SELL: high -> low, measured up from the low. With the trend: last HL/LH -> HH/LL; against it: the HH/LL -> best price since.
 // The far end is extended to the best price reached since (incl. the forming bar), so "now" is measured against the real swing.
@@ -727,17 +736,18 @@ void BiasLeg(CDowFibEngine &e,const string sym,const ENUM_TIMEFRAMES tf,const bo
 {
    lo=EMPTY_VALUE; hi=EMPTY_VALUE; loT=0; hiT=0;
    int tr=e.Trend(); if(tr==0) return;
+   datetime extT=SwingTime(sym,tf,e.Extreme(),tr==-1), failT=SwingTime(sym,tf,e.FailLevel(),tr==1);
    bool with=((buy && tr==1) || (!buy && tr==-1));
    datetime start;
    if(with)
    {
-      if(buy){ lo=e.FailLevel(); loT=e.FailTime(); hi=e.Extreme(); hiT=e.ExtremeTime(); start=loT; }
-      else   { hi=e.FailLevel(); hiT=e.FailTime(); lo=e.Extreme(); loT=e.ExtremeTime(); start=hiT; }
+      if(buy){ lo=e.FailLevel(); loT=failT; hi=e.Extreme(); hiT=extT; start=loT; }
+      else   { hi=e.FailLevel(); hiT=failT; lo=e.Extreme(); loT=extT; start=hiT; }
    }
    else
    {
-      if(buy){ lo=e.Extreme(); loT=e.ExtremeTime(); hi=lo; hiT=loT; start=loT; }
-      else   { hi=e.Extreme(); hiT=e.ExtremeTime(); lo=hi; loT=hiT; start=hiT; }
+      if(buy){ lo=e.Extreme(); loT=extT; hi=lo; hiT=loT; start=loT; }
+      else   { hi=e.Extreme(); hiT=extT; lo=hi; loT=hiT; start=hiT; }
    }
    if(start<=0) return;
    int sh=iBarShift(sym,tf,start,false); if(sh<0) return;
@@ -777,7 +787,8 @@ bool EvalPair(const string sym,const string pair,const double score,SetupRow &r,
    bool buyB=(r.want=="UP");
    BiasLeg(d1,sym,PERIOD_D1,buyB,r.d1Lo,r.d1Hi,r.d1LoT,r.d1HiT);
    BiasLeg(h1,sym,PERIOD_H1,buyB,r.h1Lo,r.h1Hi,r.h1LoT,r.h1HiT);
-   r.d1PendT=d1.PendingTime(); r.h1PendT=h1.PendingTime(); r.d1FailT=d1.FailTime(); r.h1FailT=h1.FailTime();
+   r.d1PendT=(d1.HasPending()?SwingTime(sym,PERIOD_D1,d1.Pending(),d1.Trend()==1):0); r.h1PendT=(h1.HasPending()?SwingTime(sym,PERIOD_H1,h1.Pending(),h1.Trend()==1):0);
+   r.d1FailT=SwingTime(sym,PERIOD_D1,r.d1Fail,d1.Trend()==1); r.h1FailT=SwingTime(sym,PERIOD_H1,r.h1Fail,h1.Trend()==1);
    r.bid=SymbolInfoDouble(sym,SYMBOL_BID);
    int sh=(asOf>0 ? iBarShift(sym,PERIOD_H1,asOf,false)+1 : 1);
    r.close=iClose(sym,PERIOD_H1,sh);
