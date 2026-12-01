@@ -286,9 +286,10 @@
         <div class="meta">${liveGate(w, p)}${p.timing && p.timing !== "-" ? `<div class="mut" style="font-size:11px">${esc(p.timing)}</div>` : ""}</div></div>`;
     }).join("") || `<div class="empty">No shortlisted pairs this week.</div>`}</div></section>`;
     h += `<div class="grid g2" style="margin-top:16px">${card("Alerts", "Shortlisted pairs whose score or bias changed after news releases", ab, state.live ? "" : "Live alerts need the MT5 monitor EA running (see About). Without it, this shows saved intra-week updates only.")}`;
-    h += card("Currency strength", "Plan strength, with intra-week change", `<div class="tw"><table><thead><tr><th>#</th><th>CCY</th><th class="r">Score</th><th>Strength</th><th class="r">Last wk</th><th>Bias</th></tr></thead><tbody>${cs.map((c, i) => {
+    h += card("Currency strength", "Live score vs the Sunday plan, and last week", `<div class="tw"><table><thead><tr><th>#</th><th>CCY</th><th class="r">${state.live && state.live.week === w.id ? "Live" : "Score"}</th><th>Strength</th><th class="r">Sunday</th><th class="r">Δ since Sun</th><th class="r">Last wk</th><th>Bias</th></tr></thead><tbody>${cs.map((c, i) => {
       const lw = pw && (pw.currencies || []).find((x) => x.ccy === c.ccy);
-      return `<tr class="click" data-go="currencies"><td class="mut">${i + 1}</td><td class="ccy ${cls(c.strength, 4)}">${c.ccy}</td><td class="r b ${cls(c.strength)}">${sg(c.strength)}</td><td>${bar(c.strength, 70)}</td><td class="r mut">${lw ? sg(lw.strength) : "–"}</td><td>${biasTxt(c.fundBias)}</td></tr>`;
+      const su = (w.currencies || []).find((x) => x.ccy === c.ccy), sun = su && isNum(su.strength) ? su.strength : null, dv = isNum(sun) && isNum(c.strength) ? c.strength - sun : null;
+      return `<tr class="click" data-go="currencies"><td class="mut">${i + 1}</td><td class="ccy ${cls(c.strength, 4)}">${c.ccy}</td><td class="r b ${cls(c.strength)}">${sg(c.strength)}</td><td>${bar(c.strength, 70)}</td><td class="r">${isNum(sun) ? sg(sun) : "–"}</td><td class="r b ${isNum(dv) && Math.abs(dv) >= 0.05 ? cls(dv) : "mut"}">${isNum(dv) ? (Math.abs(dv) < 0.05 ? "0.0" : (dv > 0 ? "▲ " : "▼ ") + sg(dv)) : "–"}</td><td class="r mut">${lw ? sg(lw.strength) : "–"}</td><td>${biasTxt(c.fundBias)}</td></tr>`;
     }).join("")}</tbody></table></div>`) + `</div>`;
     h += vSetups(w);
     if (w.notes && w.notes.length) h += `<section class="card" style="margin-top:16px"><h2>Notes</h2>${w.notes.map((n) => `<p class="note" style="margin:8px 0">${esc(n)}</p>`).join("")}</section>`;
