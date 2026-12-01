@@ -401,7 +401,8 @@ def compute_pulse(week, ff_csv, tracked, asof=None):
         t = dt.datetime.fromisoformat(r["utc"])
         if k not in tracked or r["ccy"] not in days or t < start:
             continue
-        a, p = ff_value(r["actual"]), ff_value(r["previous"])
+        prv = (r.get("revision") or "").strip() or r["previous"]  # mentor's sheet: compare with the revised previous
+        a, p = ff_value(r["actual"]), ff_value(prv)
         if a is None or p is None:
             continue
         sg_ = sgn(a - p) * tracked[k][0]
@@ -414,13 +415,13 @@ def compute_pulse(week, ff_csv, tracked, asof=None):
             days[r["ccy"]][d][1] += 1
         if (t + dt.timedelta(hours=5)).strftime("%Y-%m") != week["id"][:7] and sg_:
             newm[r["ccy"]][0 if sg_ > 0 else 1] += 1
-        evs.append({"utc": r["utc"] + "Z", "day": d, "ccy": r["ccy"], "event": r["event"], "actual": r["actual"], "previous": r["previous"], "sign": sg_})
+        evs.append({"utc": r["utc"] + "Z", "day": d, "ccy": r["ccy"], "event": r["event"], "actual": r["actual"], "previous": prv, "prevFirst": r["previous"] if prv != r["previous"] else "", "sign": sg_})
     S = week["weights"].get("fundSet") or FUND_DEFAULT
     rows = []
     for c in week["currencies"]:
         pp, pm = int(c.get("condPlus") or 0), int(c.get("condMinus") or 0)
         dp, dm = sum(x[0] for x in days[c["ccy"]]), sum(x[1] for x in days[c["ccy"]])
-        plus, minus = (newm[c["ccy"]][0], newm[c["ccy"]][1]) if month_turned else (pp + dp, pm + dm)
+        plus, minus = pp + dp, pm + dm  # mentor's sheet: Sunday + this week, no month-turn reset
         lastPct = 100.0 * pp / (pp + pm) if pp + pm else None
         curPct = 100.0 * plus / (plus + minus) if plus + minus else None
         gain = (curPct / lastPct - 1) * 100 if (lastPct and curPct is not None) else None
