@@ -1,5 +1,10 @@
 //+------------------------------------------------------------------+
 //| FX_Bias_Monitor_V1_17_MT5.mq5                                    |
+//| V1.17: FIB-BREAK trigger (Aamir 2-Dec), alongside engulfing:    |
+//|   pullback into the H1 38.2-61.8% zone, then an H1 BODY close    |
+//|   back beyond the next Fib level toward the trend = trigger;     |
+//|   enter at the next H1 open, SL beyond the Fib level just past   |
+//|   the deepest point (+ATR buffer), TP 1R. Deeper than 61.8 = no.  |
 //| V1.17: Pulse = mentor's sheet. Each tracked release: actual vs  |
 //|   REVISED previous (Forex Factory 'revision' when given), and    |
 //|   the total is always Sunday +/- plus every release this week    |
@@ -105,6 +110,8 @@ input double H1ZoneMax      = 61.8;
 input double D1ZoneMin      = 23.6;    // D1 zone for the FULL band (%)
 input double D1ZoneMax      = 61.8;
 input int    TriggerMaxAgeBars = 3;    // take a strong engulfing trigger up to N closed H1 bars old (covers cooling / news waits)
+input bool   UseEngulfTrigger  = true;   // 1.17: strong engulfing in the H1 zone opens trades
+input bool   UseFibBreakTrigger= true;   // 1.17 (Aamir 2-Dec): H1 body close back beyond the next Fib level opens trades
 input double SLBufferATR    = 0.10;    // SL beyond the H1 leg's 100% swing by this x H1 ATR(14)
 input double TP_R           = 1.0;     // TP in R, net of commission (Aamir 1-Dec: start with 1R)
 input double CommissionPerLot = 7.0;   // round-turn commission per lot in account currency (counted in risk and TP)
@@ -1098,6 +1105,47 @@ int StrongEngulf(const string sym,const ENUM_TIMEFRAMES tf,const TrLeg &L,const 
    return got-sI;          // r[got-1] is shift 1
 }
 
+// 1.17 FIB-BREAK (Aamir 2-Dec). BUY: after the H1 swing high, track the deepest pullback (wick).
+// Once it is inside zLo..zHi, an H1 candle whose BODY closes above the next Fib level back toward the
+// trend (the level just above the deepest point) is the trigger; entry at the next H1 open.
+// SL ref = the Fib level just past the deepest point (61.8 for a 55% low, 50 for a 45% low).
+// A pullback deeper than zHi kills the setup (late). A later close beyond the SL ref cancels a trigger.
+// returns closed-bar shift of the trigger (1 = last closed bar), 0 = none; slPx = SL reference price
+int FibBreak(const string sym,const ENUM_TIMEFRAMES tf,const TrLeg &L,const bool buy,const double zLo,const double zHi,double &slPx,double &at,string &note)
+{
+   note="";
+   static double LV[6]={23.6,38.2,50.0,61.8,78.6,100.0};
+   datetime T=(buy ? L.hiT : L.loT); if(T<=0){ note="no swing time"; return 0; }
+   int shT=iBarShift(sym,tf,T,false); if(shT<1){ note="pullback just started"; return 0; }
+   int n=MathMin(shT+2,Bars(sym,tf)-1);
+   MqlRates r[]; ArraySetAsSeries(r,false);
+   int got=CopyRates(sym,tf,1,n,r); if(got<2){ note="no bars"; return 0; }
+   int start=-1; for(int i=0;i<got;i++) if(r[i].time>=T){ start=i; break; }
+   if(start<0) return 0;
+   double rng=L.hi-L.lo; if(rng<=0) return 0;
+   double deep=0; int tI=-1; double tSl=0, tAt=0;
+   for(int i=start;i<got;i++)
+   {
+      double d=RetOf(L,buy,(buy ? r[i].low : r[i].high));
+      if(d>deep) deep=d;
+      if(deep>zHi){ note=StringFormat("pullback %.0f%% deeper than %.1f%%, late",deep,zHi); return 0; }
+      if(tI>=0 && (buy ? r[i].close<tSl : r[i].close>tSl)){ tI=-1; }          // closed back beyond the SL level: cancel
+      if(deep<zLo) continue;
+      double nx=-1, sv=-1;
+      for(int k=5;k>=0;k--) if(LV[k]<deep){ nx=LV[k]; break; }
+      for(int k=0;k<6;k++) if(LV[k]>=deep){ sv=LV[k]; break; }
+      if(nx<0 || sv<0) continue;
+      double nxPx=(buy ? L.hi-rng*nx/100.0 : L.lo+rng*nx/100.0);
+      double svPx=(buy ? L.hi-rng*sv/100.0 : L.lo+rng*sv/100.0);
+      bool body=(buy ? (r[i].close>nxPx && r[i].close>r[i].open) : (r[i].close<nxPx && r[i].close<r[i].open));
+      bool prevIn=(i==0 ? true : (buy ? r[i-1].close<=nxPx : r[i-1].close>=nxPx));
+      if(body && prevIn){ tI=i; tSl=svPx; tAt=deep; }
+   }
+   if(tI<0){ note=(deep>=zLo ? StringFormat("in zone (deepest %.0f%%), waiting for H1 body close beyond the next Fib level",deep) : StringFormat("pullback %.0f%%, not in the %.1f-%.1f%% zone yet",deep,zLo,zHi)); return 0; }
+   slPx=tSl; at=tAt;
+   return got-tI;
+}
+
 double LossPerLot(const string sym,const double dist)
 {
    double ts=SymbolInfoDouble(sym,SYMBOL_TRADE_TICK_SIZE), tv=SymbolInfoDouble(sym,SYMBOL_TRADE_TICK_VALUE_LOSS);
@@ -1150,9 +1198,13 @@ void AutoTrade()
       if(dF>0 && ((buy && d1c<dF) || (!buy && d1c>dF))){ TradeNote(p.pair,"D1 closed beyond trend-fails"); continue; }
       TrLeg LH=LegOf(h1,p.sym,PERIOD_H1,buy), LD=LegOf(d1,p.sym,PERIOD_D1,buy);
       if(!LH.ok || !LD.ok){ TradeNote(p.pair,"no H1/D1 leg"); continue; }
-      double x=0, at=0; string note="";
-      int sh=StrongEngulf(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,x,at,note);
-      if(sh<=0){ TradeNote(p.pair,"waiting: "+note); continue; }
+      double x=0, at=0; string note="", kind="";
+      int sh=0;
+      if(UseEngulfTrigger){ sh=StrongEngulf(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,x,at,note); if(sh>0) kind="ENGULF"; }
+      double fbSl=0, fbAt=0; string fbNote="";
+      int fsh=(UseFibBreakTrigger ? FibBreak(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,fbSl,fbAt,fbNote) : 0);
+      if(fsh>0 && (sh<=0 || fsh<sh)){ sh=fsh; at=fbAt; kind="FIBBREAK"; }     // the more recent trigger wins
+      if(sh<=0){ TradeNote(p.pair,"waiting: "+(UseEngulfTrigger ? note : "")+(UseEngulfTrigger && UseFibBreakTrigger ? "; " : "")+(UseFibBreakTrigger ? fbNote : "")); continue; }
       datetime trigT=iTime(p.sym,PERIOD_H1,sh);
       string trigKey=TrGv(p.pair,"t");
       if(GlobalVariableCheck(trigKey) && (datetime)GlobalVariableGet(trigKey)==trigT){ TradeNote(p.pair,"trigger already used"); continue; }
@@ -1171,7 +1223,9 @@ void AutoTrade()
       double riskPct=(full ? RiskFullPct : RiskLowPct);
       int dg=(int)SymbolInfoInteger(p.sym,SYMBOL_DIGITS);
       double atr=h1.Atr(); if(atr<=0) atr=0;
-      double sl=(buy ? LH.lo-SLBufferATR*atr : LH.hi+SLBufferATR*atr+(tk.ask-tk.bid));
+      double slRef=(kind=="FIBBREAK" ? fbSl : (buy ? LH.lo : LH.hi));          // 1.17: Fib-break SL beyond the Fib level past the deepest point
+      if(kind=="FIBBREAK" && (buy ? tk.bid<=fbSl : tk.ask>=fbSl)){ TradeNote(p.pair,"FIB-BREAK trigger but price is back beyond its SL level"); continue; }
+      double sl=(buy ? slRef-SLBufferATR*atr : slRef+SLBufferATR*atr+(tk.ask-tk.bid));
       sl=NormalizeDouble(sl,dg);
       double dist=MathAbs(px-sl);
       if(dist<=0 || (buy && sl>=tk.bid) || (!buy && sl<=tk.ask)){ TradeNote(p.pair,"bad SL"); continue; }
@@ -1189,7 +1243,7 @@ void AutoTrade()
       if(tvp<=0) tvp=SymbolInfoDouble(p.sym,SYMBOL_TRADE_TICK_VALUE);
       double tpDist=(TP_R*lossLot+CommissionPerLot)/(tvp/ts)*1.0;
       double tp=NormalizeDouble(buy ? px+tpDist : px-tpDist,dg);
-      string cmt=StringFormat("FXBM %s %s %s",p.pair,(full?"FULL":"LOW"),StringSubstr(gWeekId,5));
+      string cmt=StringFormat("FXBM %s %s %s %s",p.pair,(full?"FULL":"LOW"),(kind=="FIBBREAK"?"FB":"EG"),StringSubstr(gWeekId,5));
       gTrade.SetExpertMagicNumber((ulong)TradeMagic);
       gTrade.SetDeviationInPoints(SlippagePoints);
       gTrade.SetTypeFillingBySymbol(p.sym);
@@ -1200,11 +1254,11 @@ void AutoTrade()
          GlobalVariableSet(trigKey,(double)trigT);
          GlobalVariableSet(TrGv(p.pair,"n"),done+1);
          double fill=gTrade.ResultPrice(); if(fill<=0) fill=px;
-         string msg=StringFormat("%sTRADE OPENED %s %s %.2f lots @ %s (%s band %.1f%%, D1 %.0f%%, trigger H1 %s at %.0f%% of leg). SL %s, TP %s (%.1fR net).",
-                    (IsSolo()?AccountLabel+" ":""),(buy?"BUY":"SELL"),p.pair,lots,DoubleToString(fill,dg),(full?"FULL":"LOW"),riskPct,dRet,TimeToString(trigT,TIME_DATE|TIME_MINUTES),at,DoubleToString(sl,dg),DoubleToString(tp,dg),TP_R);
+         string msg=StringFormat("%sTRADE OPENED %s %s %.2f lots @ %s (%s band %.1f%%, D1 %.0f%%, %s trigger H1 %s at %.0f%% of leg). SL %s, TP %s (%.1fR net).",
+                    (IsSolo()?AccountLabel+" ":""),(buy?"BUY":"SELL"),p.pair,lots,DoubleToString(fill,dg),(full?"FULL":"LOW"),riskPct,dRet,kind,TimeToString(trigT,TIME_DATE|TIME_MINUTES),at,DoubleToString(sl,dg),DoubleToString(tp,dg),TP_R);
          TradeNote(p.pair,"OPENED "+(full?"FULL":"LOW"));
-         string j=StringFormat("{\"at\":\"%s\",\"pair\":\"%s\",\"side\":\"%s\",\"lots\":%s,\"price\":%s,\"sl\":%s,\"tp\":%s,\"band\":\"%s\",\"risk\":%s,\"d1Ret\":%s,\"trigAt\":%s}",
-                    IsoUtc(TimeGMT()),p.pair,(buy?"BUY":"SELL"),DoubleToString(lots,2),DoubleToString(fill,dg),DoubleToString(sl,dg),DoubleToString(tp,dg),(full?"FULL":"LOW"),D2S(riskPct,2),D2S(dRet,1),D2S(at,1));
+         string j=StringFormat("{\"at\":\"%s\",\"pair\":\"%s\",\"side\":\"%s\",\"lots\":%s,\"price\":%s,\"sl\":%s,\"tp\":%s,\"band\":\"%s\",\"risk\":%s,\"d1Ret\":%s,\"trigAt\":%s,\"trig\":\"%s\"}",
+                    IsoUtc(TimeGMT()),p.pair,(buy?"BUY":"SELL"),DoubleToString(lots,2),DoubleToString(fill,dg),DoubleToString(sl,dg),DoubleToString(tp,dg),(full?"FULL":"LOW"),D2S(riskPct,2),D2S(dRet,1),D2S(at,1),kind);
          int n=ArraySize(gTradeLog); ArrayResize(gTradeLog,n+1); gTradeLog[n]=j;
          TradeAlert(p.pair,msg);
          tot++;
