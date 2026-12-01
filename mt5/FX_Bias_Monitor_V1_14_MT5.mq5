@@ -5,7 +5,7 @@
 //|   shortlisted pair, live bias = plan, D1 Dow trend = bias, strong |
 //|   engulfing on a closed H1 bar inside the H1 38.2-61.8% zone =    |
 //|   market entry. FULL band (D1 23.6-61.8%) RiskFullPct, else       |
-//|   RiskLowPct. SL beyond the H1 Dow Fib swing, TP 2R net.          |
+//|   RiskLowPct. SL beyond the H1 Dow Fib swing, TP 1R net.          |
 //|   One trade per pair, magic TradeMagic. Needs Algo Trading ON.    |
 //|  - downloads this week's plan (data/plan.csv) from GitHub        |
 //|  - reads news actuals from the MT5 economic calendar             |
@@ -95,7 +95,7 @@ input double D1ZoneMin      = 23.6;    // D1 zone for the FULL band (%)
 input double D1ZoneMax      = 61.8;
 input int    TriggerMaxAgeBars = 3;    // take a strong engulfing trigger up to N closed H1 bars old (covers cooling / news waits)
 input double SLBufferATR    = 0.10;    // SL beyond the H1 leg's 100% swing by this x H1 ATR(14)
-input double TP_R           = 2.0;     // TP in R, net of commission
+input double TP_R           = 1.0;     // TP in R, net of commission (Aamir 1-Dec: start with 1R)
 input double CommissionPerLot = 7.0;   // round-turn commission per lot in account currency (counted in risk and TP)
 input int    MaxTradesPerPairWeek = 1; // entries per pair per plan week
 input int    MaxOpenTrades  = 4;       // open trades by this EA at once
