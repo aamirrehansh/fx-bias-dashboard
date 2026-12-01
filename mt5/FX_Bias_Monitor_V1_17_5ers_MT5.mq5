@@ -110,7 +110,7 @@ input double H1ZoneMax      = 61.8;
 input double D1ZoneMin      = 23.6;    // D1 zone for the FULL band (%)
 input double D1ZoneMax      = 61.8;
 input int    TriggerMaxAgeBars = 3;    // take a strong engulfing trigger up to N closed H1 bars old (covers cooling / news waits)
-input bool   UseEngulfTrigger  = true;   // 1.17: strong engulfing in the H1 zone opens trades
+input bool   UseEngulfTrigger  = false;  // 1.17: OFF (Aamir 2-Dec: Fib-break replaces engulfing); true = engulfing can also open trades
 input bool   UseFibBreakTrigger= true;   // 1.17 (Aamir 2-Dec): H1 body close back beyond the next Fib level opens trades
 input double SLBufferATR    = 0.10;    // SL beyond the H1 leg's 100% swing by this x H1 ATR(14)
 input double TP_R           = 1.0;     // TP in R, net of commission (Aamir 1-Dec: start with 1R)
