@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //| FX_Bias_Monitor_V1_17_MT5.mq5                                    |
-//| V1.17: FIB-BREAK trigger (Aamir 2-Dec), alongside engulfing:    |
+//| V1.17: FIB-BREAK trigger (Aamir 2-Dec) REPLACES engulfing:      |
 //|   pullback into the H1 38.2-61.8% zone, then an H1 BODY close    |
 //|   back beyond the next Fib level toward the trend = trigger;     |
 //|   enter at the next H1 open, SL beyond the Fib level just past   |
