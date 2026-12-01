@@ -1207,7 +1207,22 @@ string TradesJson()
    for(int i=0;i<ArraySize(gTradeLog);i++) j+=(i?",":"")+gTradeLog[i];
    j+="],\"status\":[";
    for(int i=0;i<ArraySize(gTradeStat);i++) j+=(i?",":"")+"\""+JsonEsc(gTradeStat[i])+"\"";
-   return j+"]}";
+   // open positions of this EA (magic) with floating P/L, for the dashboard Auto-trade card
+   j+="],\"positions\":[";
+   int n=0;
+   for(int i=PositionsTotal()-1;i>=0;i--)
+   {
+      ulong tk=PositionGetTicket(i); if(tk==0 || PositionGetInteger(POSITION_MAGIC)!=TradeMagic) continue;
+      string sym=PositionGetString(POSITION_SYMBOL); int dg=(int)SymbolInfoInteger(sym,SYMBOL_DIGITS);
+      j+=StringFormat("%s{\"sym\":\"%s\",\"side\":\"%s\",\"lots\":%s,\"open\":%s,\"sl\":%s,\"tp\":%s,\"now\":%s,\"pl\":%s,\"since\":\"%s\",\"comment\":\"%s\"}",(n?",":""),sym,
+                      (PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY?"BUY":"SELL"),DoubleToString(PositionGetDouble(POSITION_VOLUME),2),
+                      DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN),dg),DoubleToString(PositionGetDouble(POSITION_SL),dg),DoubleToString(PositionGetDouble(POSITION_TP),dg),
+                      DoubleToString(PositionGetDouble(POSITION_PRICE_CURRENT),dg),DoubleToString(PositionGetDouble(POSITION_PROFIT)+PositionGetDouble(POSITION_SWAP),2),
+                      IsoUtc((datetime)PositionGetInteger(POSITION_TIME)-ServerOffset()),JsonEsc(PositionGetString(POSITION_COMMENT)));
+      n++;
+   }
+   j+="],\"balance\":"+DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE),2)+",\"ccy\":\""+AccountInfoString(ACCOUNT_CURRENCY)+"\"";
+   return j+"}";
 }
 
 bool CcyInShort(const string c)
