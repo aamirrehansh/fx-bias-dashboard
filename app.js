@@ -414,17 +414,24 @@
   }
   // Auto-trade card (monitor 1.14): open trades of the EA's magic, trades opened this week, and why each shortlisted pair is / isn't trading
   function vAutoTrade(w) {
-    const L = state.live, A = L && L.autoTrade;
-    if (!L || L.week !== w.id || !A) return "";
+    const L = state.live;
+    if (!L || L.week !== w.id || !L.autoTrade) return "";
+    const F = state.live5 && state.live5.autoTrade ? state.live5 : null;
+    const fresh = F && F.at && Date.now() - new Date(F.at).getTime() < 3 * 86400e3;
+    return autoTradeBlock(w, L.autoTrade, L.at, true) + (fresh ? autoTradeBlock(w, F.autoTrade, F.at, false) : "");
+  }
+  function autoTradeBlock(w, A, at, master) {
+    const L = { at };
     const pos = Array.isArray(A.positions) ? A.positions : [], op = Array.isArray(A.opened) ? A.opened : [], st = Array.isArray(A.status) ? A.status : [];
     const cur = A.ccy || "", money = (v) => (isNum(v) ? (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2) + " " + cur : "–");
     const tot = pos.reduce((a, p) => a + (isNum(p.pl) ? p.pl : 0), 0);
     const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" }) : "");
     const posT = pos.length ? `<div class="tw"><table><thead><tr><th>Pair</th><th>Side</th><th class="r">Lots</th><th class="r">Open</th><th class="r">SL</th><th class="r">TP</th><th class="r">Now</th><th class="r">P/L</th><th>Since (PKT)</th></tr></thead><tbody>${pos.map((p) => `<tr><td class="ccy">${esc(p.sym)}</td><td><span class="tag ${p.side === "BUY" ? "up" : "dn"}">${p.side}</span></td><td class="r">${p.lots}</td><td class="r">${p.open}</td><td class="r dn">${p.sl}</td><td class="r up">${p.tp}</td><td class="r b">${p.now}</td><td class="r b ${p.pl >= 0 ? "up" : "dn"}">${money(p.pl)}</td><td class="mut">${tm(p.since)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="mut" style="font-size:13px;margin-top:6px">No open auto-trades.</div>`;
-    const opT = op.length ? `<div style="margin-top:10px;font-size:13px"><b>Opened this session</b>${op.slice().reverse().map((o) => `<div class="kb-row ${o.side === "BUY" ? "up" : "dn"}"><span class="kb-ic">🤖</span><div style="flex:1"><b>${esc(o.pair)} ${o.side}</b> ${o.lots} lots @ ${o.price} · <span class="tag">${esc(o.band)} ${o.risk}%</span><br><span class="mut">SL ${o.sl} · TP ${o.tp} · D1 retraced ${isNum(o.d1Ret) ? o.d1Ret.toFixed(0) : "–"}% · trigger at ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}% of the H1 leg</span></div><time>${tm(o.at)}</time></div>`).join("")}</div>` : "";
+    const opT = op.length ? `<div style="margin-top:10px;font-size:13px"><b>${master ? "Opened this session" : "Copied this session"}</b>${op.slice().reverse().map((o) => `<div class="kb-row ${o.side === "BUY" ? "up" : "dn"}"><span class="kb-ic">🤖</span><div style="flex:1"><b>${esc(o.pair)} ${o.side}</b> ${o.lots} lots @ ${o.price} · <span class="tag">${esc(o.band)} ${o.risk}%</span><br><span class="mut">SL ${o.sl} · TP ${o.tp} · D1 retraced ${isNum(o.d1Ret) ? o.d1Ret.toFixed(0) : "–"}% · trigger at ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}% of the H1 leg</span></div><time>${tm(o.at)}</time></div>`).join("")}</div>` : "";
     const stT = st.length ? `<div class="tw" style="margin-top:10px"><table><thead><tr><th>Pair</th><th>Status</th></tr></thead><tbody>${st.map((x) => { const i = x.indexOf(" "), pr = x.slice(0, i), t = x.slice(i + 1), c = /^OPENED|in trade/.test(t) ? "up" : /TRIGGER/.test(t) ? "warn" : /against|flipped|below|failed|beyond/.test(t) ? "mut" : ""; return `<tr><td class="ccy">${esc(pr)}</td><td class="${c}">${esc(t)}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="mut" style="font-size:12px;margin-top:6px">Pair status appears after the next H1 close.</div>`;
+    const acct = esc(A.account || (master ? "OneRoyal" : "5ers")) + (master ? "" : " · copies OneRoyal");
     const head = A.on ? `ON · FULL ${A.full}% / LOW ${A.low}% · ${pos.length} open${pos.length ? " · " + money(tot) : ""}` : "OFF (AutoTradeOn = false)";
-    return `<section class="keybox ${pos.length ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🤖 Auto-trade</span><span class="mut" style="font-weight:500">${head}</span></div>${posT}${opT}${stT}<div class="mut" style="font-size:11.5px;margin-top:8px">Trigger: strong H1 engulfing in the 38.2–61.8% zone, D1 trend = bias. FULL band when D1 retraced 23.6–61.8%. SL beyond the H1 swing, TP ${"1R"} net. Magic ${A.magic}${isNum(A.balance) ? ` · balance ${A.balance.toFixed(2)} ${cur}` : ""}${L.at ? ` · update ${tm(L.at)} PKT` : ""}.</div></section>`;
+    return `<section class="keybox ${pos.length ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🤖 Auto-trade · ${acct}</span><span class="mut" style="font-weight:500">${head}</span></div>${posT}${opT}${stT}<div class="mut" style="font-size:11.5px;margin-top:8px">${master ? "" : "Copies each OneRoyal auto-trade (same pair, side, band, SL and TP) at its own risk. "}Trigger: strong H1 engulfing in the 38.2–61.8% zone, D1 trend = bias. FULL band when D1 retraced 23.6–61.8%. SL beyond the H1 swing, TP ${"1R"} net. Magic ${A.magic}${isNum(A.balance) ? ` · balance ${A.balance.toFixed(2)} ${cur}` : ""}${L.at ? ` · update ${tm(L.at)} PKT` : ""}.</div></section>`;
   }
   function vKeyBox(w, keyAl) {
     const L = state.live;
@@ -940,6 +947,8 @@
     } catch (e) { state.liveErr = navigator.onLine ? "no live file yet" : "offline"; j = LS.get("fx_live", null); }
     const prevAlerts = new Set(LS.get("fx_seen", []));
     state.live = j && j.week ? j : null;
+    // 1.15: second account (5ers FOLLOWER) publishes its own auto-trades to live_5ers.json
+    try { const r5 = await fetch("https://api.github.com/repos/aamirrehansh/fx-bias-dashboard/contents/data/live_5ers.json?ref=live", { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }); if (r5.ok) { state.live5 = await r5.json(); LS.set("fx_live5", state.live5); } } catch (e) { state.live5 = LS.get("fx_live5", null); }
     const w = WEEKS.find((x) => x.id === currentWeekId());
     if (w) {
       const fresh = alertsFor(w).filter((a) => a.lvl !== "ok").filter((a) => !prevAlerts.has(a.text));
