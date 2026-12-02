@@ -60,6 +60,9 @@
       (last.pairs || []).forEach((p) => { if (pmap[p.pair]) { pmap[p.pair].score = p.score; pmap[p.pair].bias = p.bias || (p.score >= 0 ? "BUY" : "SELL"); } });
       if (last.news && last.news.length) news = mergeNews(news, last.news);
     }
+    // 2-Dec (Aamir): Fund Bias follows the live Conditional state from the monitor's Investogenie Pulse
+    if (L && L.week === w.id && L.pulse && Array.isArray(L.pulse.rows))
+      L.pulse.rows.forEach((r) => { const c = cmap[r.ccy]; if (c && r.condState) { c.condStatePlan = c.condState; c.condState = r.condState; if (isNum(r.plus)) c.condPlus = r.plus; if (isNum(r.minus)) c.condMinus = r.minus; } });
     if (w.weights && w.weights.fundMode === "rank")  // Aamir 26-Nov: bias label from Investogenie direction + Latest/Cond confirmation
       Object.values(cmap).forEach((c) => { c.fundBiasOld = c.fundBias; c.fundBias = fundBiasLabel(c); });
     return { at: last ? last.at : null, note: last ? last.note : null, live: !!(last && last.live), prices: last && last.prices, ccy: cmap, pairs: pmap, news, snaps };
