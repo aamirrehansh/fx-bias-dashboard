@@ -428,13 +428,13 @@
     const tot = pos.reduce((a, p) => a + (isNum(p.pl) ? p.pl : 0), 0);
     const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" }) : "");
     const posT = pos.length ? `<div class="tw"><table><thead><tr><th>Pair</th><th>Side</th><th class="r">Lots</th><th class="r">Open</th><th class="r">SL</th><th class="r">TP</th><th class="r">Now</th><th class="r">P/L</th><th>Since (PKT)</th></tr></thead><tbody>${pos.map((p) => `<tr><td class="ccy">${esc(p.sym)}</td><td><span class="tag ${p.side === "BUY" ? "up" : "dn"}">${p.side}</span></td><td class="r">${p.lots}</td><td class="r">${p.open}</td><td class="r dn">${p.sl}</td><td class="r up">${p.tp}</td><td class="r b">${p.now}</td><td class="r b ${p.pl >= 0 ? "up" : "dn"}">${money(p.pl)}</td><td class="mut">${tm(p.since)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="mut" style="font-size:13px;margin-top:6px">No open auto-trades.</div>`;
-    const opT = op.length ? `<div style="margin-top:10px;font-size:13px"><b>${copy ? "Copied this session" : "Opened this session"}</b>${op.slice().reverse().map((o) => `<div class="kb-row ${o.side === "BUY" ? "up" : "dn"}"><span class="kb-ic">🤖</span><div style="flex:1"><b>${esc(o.pair)} ${o.side}</b> ${o.lots} lots @ ${o.price} · <span class="tag">${esc(o.band)} ${o.risk}%</span><br><span class="mut">SL ${o.sl} · TP ${o.tp} · D1 retraced ${isNum(o.d1Ret) ? o.d1Ret.toFixed(0) : "–"}% · ${o.trig === "FIBBREAK" ? `Fib-break trigger, pullback ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}%` : `trigger at ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}% of the H1 leg`}</span></div><time>${tm(o.at)}</time></div>`).join("")}</div>` : "";
+    const opT = op.length ? `<div style="margin-top:10px;font-size:13px"><b>${copy ? "Copied this session" : "Opened this session"}</b>${op.slice().reverse().map((o) => `<div class="kb-row ${o.side === "BUY" ? "up" : "dn"}"><span class="kb-ic">🤖</span><div style="flex:1"><b>${esc(o.pair)} ${o.side}</b> ${o.lots} lots @ ${o.price} · <span class="tag">${esc(o.band)} ${o.risk}%</span><br><span class="mut">SL ${o.sl} · TP ${o.tp} · D1 retraced ${isNum(o.d1Ret) ? o.d1Ret.toFixed(0) : "–"}% · ${o.trig === "FLIP" ? `H1 flip + Alligator trigger` : o.trig === "FIBBREAK" ? `Fib-break trigger, pullback ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}%` : `trigger at ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}% of the H1 leg`}</span></div><time>${tm(o.at)}</time></div>`).join("")}</div>` : "";
     const nT = st.filter((x) => /TRIGGER|OPENED|in trade/.test(x)).length, nW = st.filter((x) => /waiting/.test(x) && !/TRIGGER/.test(x)).length, nS = st.length - nT - nW;
     const stKey = "fx_at_open_" + (A.account || (master ? "m" : "f")), stOpen = !!LS.get(stKey, false);
     const stT = st.length ? `<details class="at-st" data-k="${esc(stKey)}" ${stOpen ? "open" : ""} style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;padding:6px 2px"><b>Pair status</b> <span class="mut">· ${st.length} pairs · ${nT ? `<span class="warn">${nT} trigger/open</span> · ` : ""}${nW} waiting · ${nS} skipped</span></summary><div class="tw"><table><thead><tr><th>Pair</th><th>Status</th></tr></thead><tbody>${st.map((x) => { const i = x.indexOf(" "), pr = x.slice(0, i), t = x.slice(i + 1), c = /^OPENED|in trade/.test(t) ? "up" : /TRIGGER/.test(t) ? "warn" : /against|flipped|below|failed|beyond/.test(t) ? "mut" : ""; return `<tr><td class="ccy">${esc(pr)}</td><td class="${c}">${esc(t)}</td></tr>`; }).join("")}</tbody></table></div></details>` : `<div class="mut" style="font-size:12px;margin-top:6px">Pair status appears after the next H1 close.</div>`;
     const copy = !master && A.role === "FOLLOWER", acct = esc(A.account || (master ? "OneRoyal" : "5ers")) + (copy ? " · copies OneRoyal" : master ? "" : " · own signals");
     const head = A.on ? `ON · FULL ${A.full}% / LOW ${A.low}% · ${pos.length} open${pos.length ? " · " + money(tot) : ""}` : "OFF (AutoTradeOn = false)";
-    return `<section class="keybox ${pos.length ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🤖 Auto-trade · ${acct}</span><span class="mut" style="font-weight:500">${head}</span></div>${posT}${opT}${stT}<div class="mut" style="font-size:11.5px;margin-top:8px">${copy ? "Copies each OneRoyal auto-trade (same pair, side, band, SL and TP) at its own risk. " : master ? "" : "Runs the same rules on its own prices (no copying). "}Trigger: after an H1 pullback into the 38.2–61.8% zone, an H1 body close back beyond the next Fib level (entry next H1 open, SL beyond the Fib level past the deepest point). D1 trend = bias. FULL band when D1 retraced 23.6–61.8%. SL beyond the H1 swing, TP ${"1R"} net. Magic ${A.magic}${isNum(A.balance) ? ` · balance ${A.balance.toFixed(2)} ${cur}` : ""}${L.at ? ` · update ${tm(L.at)} PKT` : ""}.</div></section>`;
+    return `<section class="keybox ${pos.length ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🤖 Auto-trade · ${acct}</span><span class="mut" style="font-weight:500">${head}</span></div>${posT}${opT}${stT}<div class="mut" style="font-size:11.5px;margin-top:8px">${copy ? "Copies each OneRoyal auto-trade (same pair, side, band, SL and TP) at its own risk. " : master ? "" : "Runs the same rules on its own prices (no copying). "}Triggers: (1) after an H1 pullback into the 38.2–61.8% zone, an H1 body close back beyond the next Fib level (entry next H1 open, SL beyond the Fib level past the deepest point); (2) 1.18: H1 Dow trend flips to the bias (close beyond the H1 trend-fails level) with the H1 Alligator open the same way (SL beyond the new H1 trend-fails level, fixed FLIP risk). D1 trend = bias. FULL band when D1 retraced 23.6–61.8%. SL beyond the H1 swing, TP ${"1R"} net. Magic ${A.magic}${isNum(A.balance) ? ` · balance ${A.balance.toFixed(2)} ${cur}` : ""}${L.at ? ` · update ${tm(L.at)} PKT` : ""}.</div></section>`;
   }
   function vKeyBox(w, keyAl) {
     const L = state.live;
@@ -938,6 +938,24 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#drawer").classList.remove("on"); });
 
   /* ---------- live feed (MT5 monitor → data/live.json) ---------- */
+  // 2-Dec (Aamir): the monitor's setup scanner still uses the old zone rule (any H1 pullback 38.2-61.8% = ENTRY,
+  // H1 close beyond its fail level = "entry trigger"). The auto-trader's per-pair status is the real rule
+  // (Fib-break / H1 flip + Alligator), so ENTRY and setup status follow autoTrade.status, and the old
+  // "the entry trigger. Check the setup." alerts are dropped.
+  function alignLive(j) {
+    const A = j.autoTrade, st = A && Array.isArray(A.status) ? A.status : null;
+    if (Array.isArray(j.alerts)) j.alerts = j.alerts.filter((a) => !/the entry trigger\. Check the setup/.test(String(a.text || "")));
+    if (!st || !Array.isArray(j.setups)) return j;
+    const m = {}; st.forEach((x) => { const i = x.indexOf(" "); if (i > 0) m[x.slice(0, i)] = x.slice(i + 1); });
+    j.setups.forEach((r) => {
+      const t = m[r.pair];
+      if (t === undefined) { if (r.entry) { r.entry = false; r.ready = true; r.status = "not on the auto-trade list (" + (r.status || "") + ")"; } return; }
+      const go = /TRIGGER|OPENED|in trade/.test(t);
+      r.scanStatus = r.status; r.status = "Auto-trade: " + t;
+      r.entry = go; if (!go) r.ready = /waiting/.test(t) && /in zone|TRIGGER/.test(t);
+    });
+    return j;
+  }
   async function loadLive() {
     let j = null;
     try {
@@ -949,7 +967,7 @@
       state.liveErr = null;
     } catch (e) { state.liveErr = navigator.onLine ? "no live file yet" : "offline"; j = LS.get("fx_live", null); }
     const prevAlerts = new Set(LS.get("fx_seen", []));
-    state.live = j && j.week ? j : null;
+    state.live = j && j.week ? alignLive(j) : null;
     // 1.15: second account (5ers FOLLOWER) publishes its own auto-trades to live_5ers.json
     try { const r5 = await fetch("https://api.github.com/repos/aamirrehansh/fx-bias-dashboard/contents/data/live_5ers.json?ref=live", { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }); if (r5.ok) { state.live5 = await r5.json(); LS.set("fx_live5", state.live5); } } catch (e) { state.live5 = LS.get("fx_live5", null); }
     const w = WEEKS.find((x) => x.id === currentWeekId());
