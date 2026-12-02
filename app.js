@@ -529,13 +529,15 @@
     return { first, strong, failed };
   }
   const barTime = (r, t, tf) => new Date((t - (isNum(r.srvOff) ? r.srvOff : 0)) * 1000).toLocaleString("en-GB", tf === "d1" ? { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short" } : { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" });
+  // 2-Dec (Aamir): engulfing is no longer a trigger. Show the auto-trader's own reason (Fib-break 38.2-61.8 or H1 flip + Alligator), from autoTrade.status.
   function revText(r, tf, short) {
-    const v = reversalInfo(r, tf); if (!v || v.old) return "";
-    const side = r.bias === "BUY" ? "bullish" : "bearish", T = tf.toUpperCase(), z = `${ZONE[tf][0]}–${ZONE[tf][1]}`;
-    if (v.strong) return `<span class="up"><span class="tag up">TRIGGER</span> ${T} strong ${side} engulfing in the ${z} zone ${barTime(r, v.strong.t, tf)}${short ? "" : ` at ${f(v.strong.at, 0)}% of the leg, close ${v.strong.close}`}</span>`;
-    if (v.first) return `<span class="warn">${T} ${side} engulfing ${barTime(r, v.first.t, tf)} in the ${z} zone (not strong)${short ? "" : `, no strong one yet`}</span>`;
-    if (v.failed) return `<span class="mut">${T}: ${v.failed.strong ? "trigger" : "engulfing"} of ${barTime(r, v.failed.t, tf)} failed (closed beyond its ${r.bias === "BUY" ? "low" : "high"} ${v.failed.x} at ${barTime(r, v.failed.failT, tf)}); no new ${side} engulfing in the ${z} zone yet</span>`;
-    return `<span class="mut">${T}: no ${side} engulfing in the ${z} zone yet</span>`;
+    if (tf !== "h1") return "";
+    const A = state.live && state.live.autoTrade, st = A && Array.isArray(A.status) ? A.status : [];
+    const row = st.find((x) => x.startsWith(r.pair + " ")), t = row ? row.slice(r.pair.length + 1) : null;
+    const lbl = short ? "Trigger" : "Trigger (Fib-break 38.2–61.8% or H1 flip + Alligator)";
+    if (!t) return `<span class="mut">${lbl}: not on the auto-trade list this week</span>`;
+    const c = /TRIGGER|OPENED|in trade/.test(t) ? "up" : /in zone/.test(t) ? "warn" : "mut";
+    return `<span class="${c}">${/TRIGGER|OPENED/.test(t) ? '<span class="tag up">TRIGGER</span> ' : ""}${lbl}: ${esc(t)}</span>`;
   }
   // one-line Fib + reversal summary for alerts
   function fibLine(w, pair) {
@@ -583,7 +585,7 @@
       bars.forEach((b, i) => { const up = b[4] >= b[1], c = up ? "var(--up)" : "var(--dn)", x = X(i), w = Math.max(1, cw * 0.62);
         g += `<line x1="${x}" x2="${x}" y1="${Y(b[2])}" y2="${Y(b[3])}" stroke="${c}" stroke-width="1"/><rect x="${x - w / 2}" y="${Math.min(Y(b[1]), Y(b[4]))}" width="${w}" height="${Math.max(1, Math.abs(Y(b[1]) - Y(b[4])))}" fill="${c}"/>`; });
       // reversal engulfing candles in the bias direction
-      const rv = reversalInfo(r, tf);
+      const rv = null;   // 2-Dec: engulfing boxes removed (engulfing is no longer a trigger)
       // box around the engulfing pair (previous candle + engulfing candle), label below it for BUY / above for SELL
       [rv && rv.failed, rv && rv.first, rv && rv.strong].forEach((e, k) => { if (!e || (k === 2 && rv.first === e)) return; const b = bars[e.i], q = bars[e.i - 1]; if (!b || !q) return;
         const buyB = r.bias === "BUY", fail = k === 0, col = fail ? "var(--muted)" : e.strong ? "var(--gold)" : "var(--ink2)";
@@ -611,7 +613,7 @@
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${seg}
         ${L ? `<span>${L.against ? L.what : tf.toUpperCase()} retraced <b class="${L.ret >= 50 && L.ret <= 61.8 ? "up" : ""}">${f(L.ret, 1)}%</b> <span class="mut">(${zoneOf(L.ret)})</span></span>` : `<span class="mut">No ${tf.toUpperCase()} swing in the bias direction yet.</span>`}</div>
       ${svg}
-      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.against ? " (D1 trend is against the bias, so this shows how much of the D1 trend leg has been retraced)" : ""}.` : ""} Green band = 50–61.8 entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Boxes = first ${r.bias === "BUY" ? "bullish" : "bearish"} engulfing since the pullback began whose ${r.bias === "BUY" ? "low" : "high"} sits in the entry zone (H1 38.2–61.8, D1 23.6–61.8) (gold = strong: closes beyond the previous candle's ${r.bias === "BUY" ? "high" : "low"} with an above-average body).</p>
+      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.against ? " (D1 trend is against the bias, so this shows how much of the D1 trend leg has been retraced)" : ""}.` : ""} Green band = entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Trigger line below = the auto-trader's current status for this pair.</p>
       <p style="margin:8px 0 0">${revText(r, tf)}</p>`;
     $("#drawer").classList.add("on");
   }
