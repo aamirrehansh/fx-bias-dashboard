@@ -183,6 +183,25 @@
     const src = nLive ? "MT5 live prices" : wd.close && wd.close >= w.end ? "ECB final" : "ECB daily so far, " + wd.close;
     return { v, rank, src };
   }
+  // 2-Dec (Aamir): currency move TODAY = avg log % change vs the other 7 since the previous D1 close (MT5 server day).
+  // Previous closes come from the monitor's D1 bars (setups); missing crosses are derived through the other pairs.
+  function ccyDayMove(w) {
+    const L = state.live; if (!isCurrent(w) || !L || L.week !== w.id || !L.prices || !Array.isArray(L.setups)) return null;
+    const prev = {};
+    L.setups.forEach((r) => { const d = r.bars && r.bars.d1; if (Array.isArray(d) && d.length >= 2 && isNum(d[d.length - 2][4])) prev[r.pair] = d[d.length - 2][4]; });
+    const val = { USD: 1 }; let grew = true;          // value of each currency in USD at the previous close
+    while (grew) { grew = false; Object.entries(prev).forEach(([p, x]) => { const a = p.slice(0, 3), b = p.slice(3);
+      if (val[b] && !val[a]) { val[a] = x * val[b]; grew = true; } else if (val[a] && !val[b]) { val[b] = val[a] / x; grew = true; } }); }
+    const acc = {}; CCYS.forEach((c) => (acc[c] = []));
+    for (let i = 0; i < CCYS.length; i++) for (let j = i + 1; j < CCYS.length; j++) {
+      const a = CCYS[i], b = CCYS[j], pair = isNum(L.prices[a + b]) ? a + b : isNum(L.prices[b + a]) ? b + a : null; if (!pair) continue;
+      const A = pair.slice(0, 3), B = pair.slice(3), o = prev[pair] || (val[A] && val[B] ? val[A] / val[B] : null); if (!o) continue;
+      const ch = Math.log(L.prices[pair] / o) * 100; acc[A].push(ch); acc[B].push(-ch);
+    }
+    const v = {}; CCYS.forEach((c) => (v[c] = acc[c].length ? acc[c].reduce((t, x) => t + x, 0) / acc[c].length : null));
+    const rank = {}; CCYS.filter((c) => isNum(v[c])).sort((x, y) => v[y] - v[x]).forEach((c, i) => (rank[c] = i + 1));
+    return Object.keys(rank).length ? { v, rank } : null;
+  }
   function spearman(xs, ys) {
     const rk = (a) => { const idx = a.map((v, i) => [v, i]).sort((p, q) => q[0] - p[0]); const r = []; idx.forEach((e, i) => (r[e[1]] = i + 1)); return r; };
     const rx = rk(xs), ry = rk(ys), n = xs.length; let d2 = 0; for (let i = 0; i < n; i++) d2 += (rx[i] - ry[i]) ** 2;
@@ -313,9 +332,11 @@
       const sc = c.strength || 0, ok = Math.sign(x) === Math.sign(sc);
       return `<span class="b ${cls(x, 0.02)}">${sg(x, 2)}%</span> <span class="mut" style="font-size:10px">#${mv.rank[c.ccy]}${Math.abs(sc) > 0 ? (ok ? " ✓" : " ✗") : ""}</span>`;
     };
+    const dm = ccyDayMove(w);
+    const dayCell = (c) => { const x = dm && dm.v[c.ccy]; return isNum(x) ? `<span class="b ${cls(x, 0.02)}">${sg(x, 2)}%</span> <span class="mut" style="font-size:10px">#${dm.rank[c.ccy]}</span>` : `<span class="mut">–</span>`; };
     let h = card("Ranking by layer", `Factor scores −100…+100 · weights Fund ${pct(wt.fund)}, COT ${pct(wt.cot)}, Seas ${pct(wt.seas)}, News ${pct(wt.news)}, Macro ${pct(wt.macro)}`,
-      `<div class="tw"><table><thead><tr><th>#</th><th>CCY</th><th>Score</th><th class="r">This week</th><th class="c">Fund</th><th class="c">COT</th><th class="c">Seas</th><th class="c">News</th><th class="c">Macro</th><th>Flags</th></tr></thead><tbody>${cs.map((c, i) => `<tr><td class="mut">${i + 1}</td><td class="ccy ${cls(c.strength, 4)}">${c.ccy}</td><td class="b ${cls(c.strength)}">${sg(c.strength, 1)}</td><td class="r">${mvCell(c)}</td><td class="c">${pill(c.fund)}</td><td class="c">${pill(c.cot)}</td><td class="c">${pill(c.seas)}</td><td class="c">${pill(c.news)}${isNum(c.planNews) && c.planNews !== c.news ? `<div class="mut" style="font-size:10px">plan ${Math.round(c.planNews * 100)}</div>` : ""}</td><td class="c">${pill(c.macro)}</td><td class="wrap">${flagsFor(c)}</td></tr>`).join("")}</tbody></table></div>`,
-      `Updated · ${s.at ? new Date(s.at).toLocaleString() : w.start + " (Sunday plan)"}` + (mv ? ` · This week = average move of the currency against the other 7 since last Friday close (${esc(mv.src)}); #rank by move; ✓ = moving with the model score` : ""));
+      `<div class="tw"><table><thead><tr><th>#</th><th>CCY</th><th>Score</th><th class="r">Today</th><th class="r">This week</th><th class="c">Fund</th><th class="c">COT</th><th class="c">Seas</th><th class="c">News</th><th class="c">Macro</th><th>Flags</th></tr></thead><tbody>${cs.map((c, i) => `<tr><td class="mut">${i + 1}</td><td class="ccy ${cls(c.strength, 4)}">${c.ccy}</td><td class="b ${cls(c.strength)}">${sg(c.strength, 1)}</td><td class="r">${dayCell(c)}</td><td class="r">${mvCell(c)}</td><td class="c">${pill(c.fund)}</td><td class="c">${pill(c.cot)}</td><td class="c">${pill(c.seas)}</td><td class="c">${pill(c.news)}${isNum(c.planNews) && c.planNews !== c.news ? `<div class="mut" style="font-size:10px">plan ${Math.round(c.planNews * 100)}</div>` : ""}</td><td class="c">${pill(c.macro)}</td><td class="wrap">${flagsFor(c)}</td></tr>`).join("")}</tbody></table></div>`,
+      `Updated · ${s.at ? new Date(s.at).toLocaleString() : w.start + " (Sunday plan)"}` + (dm ? ` · Today = average move against the other 7 since yesterday's MT5 daily close` : "") + (mv ? ` · This week = average move of the currency against the other 7 since last Friday close (${esc(mv.src)}); #rank by move; ✓ = moving with the model score` : ""));
     const rows = cs.map((c) => {
       const lw = pw && (pw.currencies || []).find((x) => x.ccy === c.ccy);
       const ch = lw ? c.strength - lw.strength : null;
