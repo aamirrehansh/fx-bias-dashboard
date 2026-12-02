@@ -64,10 +64,12 @@
     if (L && L.week === w.id && L.pulse && Array.isArray(L.pulse.rows))
       L.pulse.rows.forEach((r) => { const c = cmap[r.ccy]; if (c && r.condState) { c.condStatePlan = c.condState; c.condState = r.condState; if (isNum(r.plus)) c.condPlus = r.plus; if (isNum(r.minus)) c.condMinus = r.minus; } });
     if (w.weights && w.weights.fundMode === "rank")  // Aamir 26-Nov: bias label from Investogenie direction + Latest/Cond confirmation
-      Object.values(cmap).forEach((c) => { c.fundBiasOld = c.fundBias; c.fundBias = fundBiasLabel(c); });
+      Object.values(cmap).forEach((c) => { c.fundBiasOld = c.fundBias; c.fundBias = fundBiasLabel(c); c.fundBiasSun = c.condStatePlan ? fundBiasLabel(Object.assign({}, c, { condState: c.condStatePlan })) : c.fundBias; });
     return { at: last ? last.at : null, note: last ? last.note : null, live: !!(last && last.live), prices: last && last.prices, ccy: cmap, pairs: pmap, news, snaps };
   }
   // Investogenie change sets direction (|chg| < 2 = NEUTRAL); 2-10 = weak move -> WEAK; otherwise both confirm = STRONG, one = plain, none = WEAK
+  // Fund Bias cell: Sunday label -> live label when the live Conditional changed it (Aamir 2-Dec)
+  function biasMove(c) { return c.fundBiasSun && c.fundBiasSun !== c.fundBias ? `<span class="mut">${esc(c.fundBiasSun)}</span> → ${biasTxt(c.fundBias)}` : biasTxt(c.fundBias); }
   function fundBiasLabel(c) {
     const L = c.investChg;
     if (!isNum(L) || Math.abs(L) < 2) return "NEUTRAL";
@@ -292,7 +294,7 @@
     h += card("Currency strength", "Live score vs the Sunday plan, and last week", `<div class="tw"><table><thead><tr><th>#</th><th>CCY</th><th class="r">${state.live && state.live.week === w.id ? "Live" : "Score"}</th><th>Strength</th><th class="r">Sunday</th><th class="r">Δ since Sun</th><th class="r">Last wk</th><th>Fund Bias</th></tr></thead><tbody>${cs.map((c, i) => {
       const lw = pw && (pw.currencies || []).find((x) => x.ccy === c.ccy);
       const su = (w.currencies || []).find((x) => x.ccy === c.ccy), sun = su && isNum(su.strength) ? su.strength : null, dv = isNum(sun) && isNum(c.strength) ? c.strength - sun : null;
-      return `<tr class="click" data-go="currencies"><td class="mut">${i + 1}</td><td class="ccy ${cls(c.strength, 4)}">${c.ccy}</td><td class="r b ${cls(c.strength)}">${sg(c.strength)}</td><td>${bar(c.strength, 70)}</td><td class="r">${isNum(sun) ? sg(sun) : "–"}</td><td class="r b ${isNum(dv) && Math.abs(dv) >= 0.05 ? cls(dv) : "mut"}">${isNum(dv) ? (Math.abs(dv) < 0.05 ? "0.0" : (dv > 0 ? "▲ " : "▼ ") + sg(dv)) : "–"}</td><td class="r mut">${lw ? sg(lw.strength) : "–"}</td><td>${biasTxt(c.fundBias)}</td></tr>`;
+      return `<tr class="click" data-go="currencies"><td class="mut">${i + 1}</td><td class="ccy ${cls(c.strength, 4)}">${c.ccy}</td><td class="r b ${cls(c.strength)}">${sg(c.strength)}</td><td>${bar(c.strength, 70)}</td><td class="r">${isNum(sun) ? sg(sun) : "–"}</td><td class="r b ${isNum(dv) && Math.abs(dv) >= 0.05 ? cls(dv) : "mut"}">${isNum(dv) ? (Math.abs(dv) < 0.05 ? "0.0" : (dv > 0 ? "▲ " : "▼ ") + sg(dv)) : "–"}</td><td class="r mut">${lw ? sg(lw.strength) : "–"}</td><td>${biasMove(c)}</td></tr>`;
     }).join("")}</tbody></table></div>`) + `</div>`;
     h += vSetups(w);
     if (w.notes && w.notes.length) h += `<section class="card" style="margin-top:16px"><h2>Notes</h2>${w.notes.map((n) => `<p class="note" style="margin:8px 0">${esc(n)}</p>`).join("")}</section>`;
@@ -319,7 +321,7 @@
       const ch = lw ? c.strength - lw.strength : null;
       const seas = (c.seas1 || 0) + (c.seas2 || 0);
       return `<tr><td class="ccy">${c.ccy}</td><td class="r b">${sg(c.strength)}</td><td class="r mut">${lw ? sg(lw.strength) : "–"}</td><td class="r ${cls(ch)}">${sg(ch)} ${isNum(ch) ? (ch > 0 ? "▲" : ch < 0 ? "▼" : "–") : ""}</td>
-        <td class="r">${f(c.investCurr, 1)}</td><td class="r ${cls(c.investChg)}">${sg(c.investChg, 1)}</td><td class="r ${cls(c.latestNet)}">${sg(c.latestNet, 0)}</td><td class="r ${cls(c.condNet)}">${sg(c.condNet, 0)}</td><td>${biasTxt(c.fundBias)}</td>
+        <td class="r">${f(c.investCurr, 1)}</td><td class="r ${cls(c.investChg)}">${sg(c.investChg, 1)}</td><td class="r ${cls(c.latestNet)}">${sg(c.latestNet, 0)}</td><td class="r ${cls(c.condNet)}">${sg(c.condNet, 0)}</td><td>${biasMove(c)}</td>
         <td class="r ${cls(seas)}">${sg(seas, 0)}</td><td class="r">${kfmt(c.cotCurr)}</td><td class="r mut">${kfmt(c.cotPrev)}</td><td class="r ${cls(c.cotChg)}">${isNum(c.cotChg) ? (c.cotChg > 0 ? "+" : "") + kfmt(c.cotChg) + (c.cotChg > 0 ? " ▲" : " ▼") : "–"}</td>
         <td class="r">${isNum(c.rsi13) ? `${f(c.rsi13, 0)} / ${f(c.rsi26, 0)} / ${f(c.rsi52, 0)}` : "–"}</td><td class="r">${c.rank ? Math.round(c.rank) : "–"}</td></tr>`;
     }).join("");
@@ -362,7 +364,7 @@
     let h = `<div class="toolbar"><div class="seg">${segs.map(([k, l]) => `<button data-factor="${k}" class="${state.factor === k ? "on" : ""}">${l}</button>`).join("")}</div></div>`;
     const cs = CCYS.map((c) => s.ccy[c]).filter(Boolean);
     if (state.factor === "fund") {
-      h += card("Fundamental", esc((w.sources && w.sources.fundamental) || ""), `<div class="tw"><table><thead><tr><th>CCY</th><th class="r">Prev Invest</th><th class="r">Curr Invest</th><th class="r">Change</th><th class="r">Strength</th><th class="r">Latest + / −</th><th>Latest</th><th class="r">Cond + / −</th><th>Cond</th><th class="c">Score</th><th>Bias</th></tr></thead><tbody>${cs.map((c) => `<tr><td class="ccy">${c.ccy}</td><td class="r mut">${f(c.investPrev, 2)}</td><td class="r">${f(c.investCurr, 2)}</td><td class="r b ${cls(c.investChg)}">${sg(c.investChg, 2)}</td><td class="r">${f(c.investStrength, 2)}</td><td class="r">${f(c.latestPlus, 0)} / ${f(c.latestMinus, 0)}</td><td>${stateTag(c.latestState)}</td><td class="r">${f(c.condPlus, 0)} / ${f(c.condMinus, 0)}</td><td>${stateTag(c.condState)}</td><td class="c">${pill(c.fund)}</td><td>${biasTxt(c.fundBias)}</td></tr>`).join("")}</tbody></table></div>`, (w.weights && w.weights.fundMode === "rank" ? "Score = 50% Investogenie strength (direction × tier 25/50/75/100 by size of change, 0 under ±2) + 25% Latest strength (net ÷ total) + 25% Conditional strength (net ÷ total), per Aamir 26-Nov. " : "Investogenie change vs last week = primary direction. Latest and Conditional use this week's net only (plus − minus). ") + "Sarmaaya figures are month-to-date and reset on the 1st.");
+      h += card("Fundamental", esc((w.sources && w.sources.fundamental) || ""), `<div class="tw"><table><thead><tr><th>CCY</th><th class="r">Prev Invest</th><th class="r">Curr Invest</th><th class="r">Change</th><th class="r">Strength</th><th class="r">Latest + / −</th><th>Latest</th><th class="r">Cond + / −</th><th>Cond</th><th class="c">Score</th><th>Bias</th></tr></thead><tbody>${cs.map((c) => `<tr><td class="ccy">${c.ccy}</td><td class="r mut">${f(c.investPrev, 2)}</td><td class="r">${f(c.investCurr, 2)}</td><td class="r b ${cls(c.investChg)}">${sg(c.investChg, 2)}</td><td class="r">${f(c.investStrength, 2)}</td><td class="r">${f(c.latestPlus, 0)} / ${f(c.latestMinus, 0)}</td><td>${stateTag(c.latestState)}</td><td class="r">${f(c.condPlus, 0)} / ${f(c.condMinus, 0)}</td><td>${stateTag(c.condState)}</td><td class="c">${pill(c.fund)}</td><td>${biasMove(c)}</td></tr>`).join("")}</tbody></table></div>`, (w.weights && w.weights.fundMode === "rank" ? "Score = 50% Investogenie strength (direction × tier 25/50/75/100 by size of change, 0 under ±2) + 25% Latest strength (net ÷ total) + 25% Conditional strength (net ÷ total), per Aamir 26-Nov. " : "Investogenie change vs last week = primary direction. Latest and Conditional use this week's net only (plus − minus). ") + "Sarmaaya figures are month-to-date and reset on the 1st.");
     } else if (state.factor === "pulse") {
       h += vPulse(w);
     } else if (state.factor === "cot") {
