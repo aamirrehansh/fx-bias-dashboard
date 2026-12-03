@@ -291,9 +291,27 @@
     const al = ((xs) => { const seen = new Map(); xs.forEach((a) => { const k = a.text, o = seen.get(k); if (!o || (a.at && o.at && a.at < o.at)) seen.set(k, a); }); return xs.filter((a) => seen.get(a.text) === a); })(alertsFor(w));
     let h = `<div class="grid g4">
       <div class="kpi"><div class="l">Week</div><div class="v">${esc(w.label)}</div><div class="s">${s.at ? (s.live ? "Live MT5 data " : "Updated ") + new Date(s.at).toLocaleString() : "Sunday plan"}</div></div>
-      <div class="kpi"><div class="l">Trades / risk</div><div class="v">${trades.length} <span class="mut" style="font-size:15px">· ${(risk * 100).toFixed(1)}%</span></div><div class="s">${short.filter((p) => p.tier === "WATCH").length} watch · ${short.filter((p) => p.tier === "RESERVE").length} reserve</div></div>
+      ${(() => { // 3-Dec (Aamir): count the trades the EA actually took this week (OneRoyal), risk from each trade's band; other accounts + the Sunday plan underneath
+        const wk = new Date(w.id + "T00:00:00Z").getTime() - 2 * 864e5, inWk = (t) => t && new Date(t).getTime() >= wk;
+        const cnt = (F) => { const A = F && F.autoTrade; if (!A || (F.week && F.week !== w.id)) return null; const o = (A.positions || []).filter((p) => inWk(p.since)), c = (A.closed || []).filter((x) => inWk(x.opened));
+          const rk = (cm) => { const m = /FXBM \S+ (FULL|LOW|FLIP|TREND)/.exec(cm || ""); return !m ? 0 : m[1] === "FULL" ? A.full : m[1] === "LOW" ? A.low : m[1] === "FLIP" ? A.low : A.full; };
+          return { n: o.length + c.length, open: o.length, risk: o.reduce((t, p) => t + (+rk(p.comment) || 0), 0) }; };
+        const M = cnt(state.live), F5 = cnt(state.live5), FT = cnt(state.liveF);
+        const oth = [F5 && `5ers ${F5.n}`, FT && `FTMO ${FT.n}`].filter(Boolean).join(" · ");
+        return M ? `<div class="kpi"><div class="l">EA trades this week</div><div class="v">${M.n} <span class="mut" style="font-size:15px">· ${M.open} open · ${M.risk.toFixed(1)}% at risk</span></div><div class="s">OneRoyal${oth ? " · " + oth : ""} · plan: ${trades.length} trade, ${short.filter((p) => p.tier === "WATCH").length} watch</div></div>`
+          : `<div class="kpi"><div class="l">Trades / risk</div><div class="v">${trades.length} <span class="mut" style="font-size:15px">· ${(risk * 100).toFixed(1)}%</span></div><div class="s">${short.filter((p) => p.tier === "WATCH").length} watch · ${short.filter((p) => p.tier === "RESERVE").length} reserve</div></div>`; })()}
       <div class="kpi"><div class="l">Strongest / weakest</div><div class="v"><span class="up">${cs[0] ? cs[0].ccy : "–"}</span> <span class="mut" style="font-size:15px">vs</span> <span class="dn">${cs[cs.length - 1] ? cs[cs.length - 1].ccy : "–"}</span></div><div class="s">${cs[0] ? sg(cs[0].strength) : ""} / ${cs.length ? sg(cs[cs.length - 1].strength) : ""}</div></div>
-      <div class="kpi"><div class="l">Plan result ${perf && perf.plan.length && perf.plan[0].r ? "(" + perf.plan[0].r.src + ")" : ""}</div><div class="v ${perf ? cls(perf.planPips) : "mut"}">${perf && perf.planHit !== null && perf.plan.some((x) => x.r) ? sg(perf.planPips, 0) + " pips" : "–"}</div><div class="s">${perf && perf.planHit !== null && perf.plan.some((x) => x.r) ? Math.round(perf.planHit * 100) + "% of trades in profit (ECB daily)" : "Waiting for price data"}</div></div>
+      ${(() => { // 3-Dec (Aamir): result of the trades the EA actually took this week, in pips (open = live price, closed = exit price)
+        const wk = new Date(w.id + "T00:00:00Z").getTime() - 2 * 864e5, inWk = (t) => t && new Date(t).getTime() >= wk;
+        const pipsOf = (sym, side, a, b) => (side === "BUY" ? b - a : a - b) / (String(sym).slice(0, 6).endsWith("JPY") ? 0.01 : 0.0001);
+        const res = (F) => { const A = F && F.autoTrade; if (!A || (F.week && F.week !== w.id)) return null;
+          const o = (A.positions || []).filter((p) => inWk(p.since)).map((p) => ({ pips: pipsOf(p.sym, p.side, +p.open, +p.now), pl: +p.pl || 0, open: true }));
+          const c = (A.closed || []).filter((x) => inWk(x.opened)).map((x) => ({ pips: pipsOf(x.sym, x.side, +x.open, +x.close), pl: +x.pl || 0, open: false }));
+          const all = o.concat(c); return { all, pips: all.reduce((t, x) => t + x.pips, 0), openP: o.reduce((t, x) => t + x.pips, 0), closedP: c.reduce((t, x) => t + x.pips, 0), pl: all.reduce((t, x) => t + x.pl, 0), ccy: A.ccy || "", won: c.filter((x) => x.pl > 0).length, nc: c.length }; };
+        const M = res(state.live), F5 = res(state.live5), FT = res(state.liveF);
+        const oth = [F5 && F5.all.length && `5ers ${sg(F5.pips, 0)}p`, FT && FT.all.length && `FTMO ${sg(FT.pips, 0)}p`].filter(Boolean).join(" · ");
+        if (M && M.all.length) return `<div class="kpi"><div class="l">EA result this week (OneRoyal)</div><div class="v ${cls(M.pips)}">${sg(M.pips, 1)} pips <span class="mut" style="font-size:15px">· ${(M.pl >= 0 ? "+" : "−") + Math.abs(M.pl).toFixed(2)} ${esc(M.ccy)}</span></div><div class="s">open ${sg(M.openP, 1)}p · closed ${sg(M.closedP, 1)}p (${M.won}/${M.nc} won)${oth ? " · " + oth : ""}</div></div>`;
+        return `<div class="kpi"><div class="l">Plan result ${perf && perf.plan.length && perf.plan[0].r ? "(" + perf.plan[0].r.src + ")" : ""}</div><div class="v ${perf ? cls(perf.planPips) : "mut"}">${perf && perf.planHit !== null && perf.plan.some((x) => x.r) ? sg(perf.planPips, 0) + " pips" : "–"}</div><div class="s">${perf && perf.planHit !== null && perf.plan.some((x) => x.r) ? Math.round(perf.planHit * 100) + "% of trades in profit (ECB daily)" : "Waiting for price data"}</div></div>`; })()}
     </div>`;
     const isKey = (a) => /NEW SETUP|BIAS FLIPPED/.test(a.text);
     const listAl = al.filter((a) => !isKey(a));
