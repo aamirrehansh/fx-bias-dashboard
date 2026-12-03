@@ -863,14 +863,14 @@
     if (!bars.length) return { svg: `<p class="mut" style="font-size:12.5px">No H1 bars for ${esc(T.pair)} in the monitor's last update (the pair is not on this week's scan).</p>`, lg };
     const off = isNum(r.srvOff) ? r.srvOff : 0, dp = T.pair.endsWith("JPY") ? 3 : 5, buy = T.side === "BUY";
     const Lg = biasLeg(Object.assign({}, r, { bias: T.side }), "h1");
-    const W = 900, H = 470, padL = 8, padR = 96, padT = 14, padB = 26;
+    const W = 1000, H = 380, padL = 8, padR = 96, padT = 12, padB = 24, FUT = 14;   // 3-Dec: wider, shorter, 14 empty bars on the right so the live candle and SL/TP sit clear of the labels
     const tU = (iso) => (iso ? new Date(iso).getTime() / 1000 + off : null);   // UTC -> bar (server) time
     const n = bars.length, idxOf = (t) => { if (!t) return -1; let k = -1; for (let i = 0; i < n; i++) if (bars[i][0] <= t) k = i; return k; };
     const i0 = idxOf(tU(T.t0)), i1 = T.open ? n - 1 : Math.max(i0, idxOf(tU(T.t1)));
     let lo = Math.min(...bars.map((b) => b[3])), hi = Math.max(...bars.map((b) => b[2]));
     [T.entry, T.sl, T.tp, T.close, Lg && Lg.lo, Lg && Lg.hi, r.h1Fail].filter((v) => isNum(v) && v > 0).forEach((v) => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
     const mg = (hi - lo) * 0.05 || 1e-4; lo -= mg; hi += mg;
-    const cw = (W - padL - padR) / n, X = (i) => padL + cw * (i + 0.5), Y = (v) => padT + ((hi - v) / (hi - lo)) * (H - padT - padB);
+    const cw = (W - padL - padR) / (n + FUT), X = (i) => padL + cw * (i + 0.5), Y = (v) => padT + ((hi - v) / (hi - lo)) * (H - padT - padB);
     let g = "";
     // Fib of the H1 leg in the trade direction, entry zone 38.2-61.8 shaded
     if (Lg) {
@@ -882,7 +882,7 @@
     }
     // risk / reward boxes from entry to exit
     if (i0 >= 0) {
-      const xa = X(i0) - cw / 2, xb = X(i1) + cw / 2, ye = Y(T.entry);
+      const xa = X(i0) - cw / 2, xb = (T.open ? X(n - 1 + FUT * 0.6) : X(i1) + cw / 2), ye = Y(T.entry);
       if (isNum(T.tp) && T.tp) g += `<rect x="${xa}" y="${Math.min(ye, Y(T.tp))}" width="${xb - xa}" height="${Math.abs(Y(T.tp) - ye)}" fill="var(--up)" opacity=".13"/>`;
       if (isNum(T.sl) && T.sl) g += `<rect x="${xa}" y="${Math.min(ye, Y(T.sl))}" width="${xb - xa}" height="${Math.abs(Y(T.sl) - ye)}" fill="var(--dn)" opacity=".13"/>`;
     }
@@ -909,8 +909,8 @@
       g += `<circle cx="${x}" cy="${y}" r="5" fill="${col}"/><text x="${x + 8}" y="${y + 4}" font-size="10.5" font-weight="700" fill="${col}">${esc(T.why || "EXIT")}</text>`; }
     // text box with the trade logic, placed in the emptiest corner of the plot
     const lines = [["Fundamental", 1]].concat(lg.fund.map((x) => [x, 0]), [["Technical", 1]], lg.tech.map((x) => [x, 0]));
-    const bw = 370, lh = 14.5, bh = lines.length * lh + 14, plotR = W - padR;
-    const cands = [[padL + 6, padT + 4], [padL + 6, H - padB - bh - 4], [plotR - bw - 6, padT + 4], [plotR - bw - 6, H - padB - bh - 4]];
+    const bw = 370, lh = 13.5, bh = lines.length * lh + 14, plotR = W - padR;
+    const mid = (padL + plotR) / 2 - bw / 2, cands = [[padL + 6, padT + 4], [padL + 6, H - padB - bh - 4], [mid, padT + 4], [mid, H - padB - bh - 4]];   // left / middle only: the right side holds the live candle and trade levels
     let best = cands[0], bc = 1e9;
     cands.forEach(([bx, by]) => { let c = 0; bars.forEach((b, i) => { const x = X(i); if (x < bx || x > bx + bw) return; const yH = Y(b[2]), yL = Y(b[3]); if (yL >= by && yH <= by + bh) c += 1; });
       [T.entry, T.sl, T.tp].forEach((v) => { if (isNum(v) && v) { const y = Y(v); if (y >= by && y <= by + bh && bx + bw > (i0 >= 0 ? X(i0) : padL)) c += 4; } }); if (c < bc) { bc = c; best = [bx, by]; } });
