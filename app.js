@@ -302,6 +302,8 @@
     else ab = `<div class="alert ok"><div>✅</div><div>No other changes to the shortlisted pairs since the Sunday plan${s.at ? " (last check " + new Date(s.at).toLocaleString() + ")" : ""}.</div></div>`;
     h += vKeyBox(w, al.filter(isKey));
     h += vAutoTrade(w);
+    // 3-Dec (Aamir): trade charts sit right below the auto-trade cards
+    if (state.live && state.live.week === w.id) h += `<div style="height:16px"></div>` + card("Trade charts", "Every open and closed auto-trade on H1 with Dow Fib v14 HL/LH, Fib, entry, SL and TP · refreshes with each MT5 update (about every 10 minutes)", vTrades(w));
     const LS_ = state.live && state.live.week === w.id && Array.isArray(state.live.setups) ? state.live.setups : null;
     const liveOk = (p) => { const r = LS_ && LS_.find((x) => x.pair === p.pair); return r && (r.entry || r.ready); };
     const shown = LS_ ? short.filter((p) => p.tier === "TRADE" || liveOk(p)) : short;
@@ -832,7 +834,7 @@
         const sl = c.why === "SL" ? x : c.why === "TP" ? e - d : null, tp = c.why === "TP" ? x : c.why === "SL" ? e - d : null;
         out.push({ acct: name, open: false, pair: c.sym.slice(0, 6), sym: c.sym, side: c.side, lots: c.lots, entry: e, close: x, sl, tp, approx: true, pl: c.pl, why: c.why, t0: c.opened, t1: c.at, comment: /FXBM/.test(c.comment || "") ? c.comment : A.role === "SOLO" && /FTMO/i.test(name) ? "FXBM X TREND TR" : "", ccy: A.ccy }); });
     });
-    return out.sort((a, b) => String(b.t1 || b.t0).localeCompare(String(a.t1 || a.t0)));
+    return out.sort((a, b) => (b.open - a.open) || String(b.t1 || b.t0).localeCompare(String(a.t1 || a.t0)));   // open trades first
   }
   function tradeLogic(w, T, r) {
     const S = snapshot(w), p = S.pairs[T.pair] || {}, b = S.ccy[T.pair.slice(0, 3)] || {}, q = S.ccy[T.pair.slice(3, 6)] || {};
@@ -925,9 +927,9 @@
     if (!list.length) return chips + `<div class="empty">No open or closed auto-trades yet. Closed trades appear once the account runs monitor 1.21 or later.</div>`;
     return chips + list.map((T) => { const C = tradeChart(w, T), plc = T.pl >= 0 ? "up" : "dn";
       const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
-      return card(`${esc(T.pair)} <span class="${T.side === "BUY" ? "up" : "dn"}">${T.side}</span> <span class="mut" style="font-weight:500">· ${esc(T.acct)} · ${T.lots} lots</span>`,
+      return `<div class="tradechart" style="margin-top:14px">` + card(`${esc(T.pair)} <span class="${T.side === "BUY" ? "up" : "dn"}">${T.side}</span> <span class="mut" style="font-weight:500">· ${esc(T.acct)} · ${T.lots} lots</span>`,
         `${T.open ? `<span class="tag info">OPEN</span> since ${tm(T.t0)}` : `<span class="tag ${T.why === "TP" ? "up" : T.why === "SL" ? "dn" : ""}">${esc(T.why || "CLOSED")}</span> ${tm(T.t0)} → ${tm(T.t1)}`} PKT · P/L <b class="${plc}">${isNum(T.pl) ? (T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2) : "–"} ${esc(T.ccy || "")}</b>`,
-        C.svg, `Chart: H1 bars and Dow Fib v14 structure from the OneRoyal monitor's last update (${T.acct !== "OneRoyal" ? T.acct + " prices differ slightly" : "same broker"}). Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit.`) + `<div style="height:14px"></div>`; }).join("");
+        C.svg, `Chart: H1 bars and Dow Fib v14 structure from the OneRoyal monitor's last update (${T.acct !== "OneRoyal" ? T.acct + " prices differ slightly" : "same broker"}). Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit.`) + `</div>`; }).join("");
   }
   function vAbout() {
     const L = state.live;
@@ -1059,8 +1061,9 @@
   }
 
   /* ---------- shell ---------- */
-  const TABS = [["overview", "Overview"], ["currencies", "Currencies"], ["factors", "Factors"], ["pairs", "Pairs"], ["news", "News"], ["history", "History"], ["performance", "Performance"], ["trades", "Trades"], ["about", "About"]];
+  const TABS = [["overview", "Overview"], ["currencies", "Currencies"], ["factors", "Factors"], ["pairs", "Pairs"], ["news", "News"], ["history", "History"], ["performance", "Performance"], ["about", "About"]];
   function render() {
+    if (state.tab === "trades") state.tab = "overview";
     const w = week();
     $("#weekSel").innerHTML = WEEKS.slice().reverse().map((x) => `<option value="${x.id}" ${x.id === state.wk ? "selected" : ""}>${esc(x.label)}${x.id === currentWeekId() ? " · current" : ""}${x.missing ? " (no file)" : ""}</option>`).join("");
     const nAl = w ? alertsFor(w).filter((a) => a.lvl !== "ok").length : 0;
@@ -1077,7 +1080,6 @@
     else if (state.tab === "news") html = vNews(w);
     else if (state.tab === "history") html = vHistory();
     else if (state.tab === "performance") html = vPerformance();
-    else if (state.tab === "trades") html = vTrades(w);
     else html = vAbout();
     $("#main").innerHTML = html;
     fitTables();
