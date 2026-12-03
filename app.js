@@ -1027,6 +1027,63 @@
     }
     return null;
   }
+
+  // 3-Dec (Aamir): Forex Factory refuses the EA, so take only the release ACTUALS from the MT5 (MQL5) calendar and run them through
+  // the same Pulse model: tracked Forex Factory events from the plan, actual vs (revised) previous, polarity, Sunday counts + this week.
+  // The EA (1.23) publishes every released MT5 value of the week as live.json "mt5cal"; names are matched here (fixes need no EA reload).
+  let planCache = null, mapCache = null;
+  async function planInfo() {
+    if (planCache && Date.now() - planCache.t < 30 * 60e3) return planCache;
+    const out = { t: Date.now(), T: [], F: {}, fs0: 2, week: "" };
+    try {
+      const r = await fetch("data/plan.csv?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return planCache || out;
+      (await r.text()).split(/\r?\n/).forEach((ln) => { const f = ln.split(","); if (f[0] === "WEEK") out.week = f[1]; else if (f[0] === "T" && f.length >= 4) out.T.push({ ccy: f[1], pol: parseFloat(f[2]) || 1, name: f.slice(3).join(",").trim() }); else if ((f[0] === "F" || f[0] === "FR") && f.length >= 6) out.F[f[1]] = { L: parseFloat(f[2]), cp: parseFloat(f[4]), cm: parseFloat(f[5]) }; else if (f[0] === "FS") out.fs0 = parseFloat(f[1]) || 2; });
+    } catch (e) { return planCache || out; }
+    try { const r = await fetch("data/pulse/mt5_map.json?t=" + Date.now(), { cache: "no-store" }); if (r.ok) mapCache = (await r.json()).map || {}; } catch (e) { }
+    planCache = out; return out;
+  }
+  const pnorm = (s) => { let r = String(s || "").toLowerCase(); const st = r.indexOf("*"); if (st >= 0) r = r.slice(0, st); r = r.replace(/\([^)]*\)/g, " ").replace(/[&/.\-,']/g, " ");
+    r = (" " + r + " ").replace(/ non farm /g, " nonfarm ").replace(/ (prelim|preliminary|flash|final|advance|revised|estimate|hcob|s p global|caixin|au jibun bank|jibun bank|judo bank|nsa|s a|sa) /g, " ").replace(/ (prelim|preliminary|flash|final|advance|revised|estimate) /g, " ");
+    return r.replace(/\s+/g, " ").trim(); };
+  const ADJ = { germany: "german", france: "french", italy: "italian", spain: "spanish" };
+  const KEYTOK = ["core", "m", "q", "y", "german", "french", "italian", "spanish", "services", "manufacturing", "construction", "composite"];
+  function matchTracked(T, v) {
+    const key = (v.ccy + "|" + v.name + "|" + (v.country || "")).toLowerCase();
+    if (mapCache && Object.prototype.hasOwnProperty.call(mapCache, key)) { const n = mapCache[key]; return n ? T.find((t) => t.ccy === v.ccy && t.name.toLowerCase() === n.toLowerCase()) || null : null; }
+    const base = pnorm(v.name), adj = v.ccy === "EUR" ? ADJ[String(v.country || "").toLowerCase()] : "";
+    const nm = adj ? adj + " " + base : base, tk = new Set(nm.split(" "));
+    let best = null, bs = 0;
+    T.forEach((t) => {
+      if (t.ccy !== v.ccy) return;
+      const want = pnorm(t.name), wt = new Set(want.split(" "));
+      if (KEYTOK.some((k) => wt.has(k) !== tk.has(k))) return;
+      const inter = [...wt].filter((x) => tk.has(x)).length, s = want === nm ? 1 : Math.min(inter / wt.size, inter / tk.size);
+      if (s > bs) { bs = s; best = t; }
+    });
+    return bs >= 0.75 ? best : null;
+  }
+  async function pulseFromMt5(j) {
+    const P = await planInfo(); if (!P.T.length || P.week !== j.week) return null;
+    const wStart = new Date(j.week + "T00:00:00Z").getTime() - 5 * 3600e3, days = {}, evs = [], seen = new Set(), unmatched = [];
+    CCYS.forEach((c) => (days[c] = [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]));
+    (j.mt5cal || []).forEach((v) => {
+      if (seen.has(v.id)) return; seen.add(v.id);
+      const t = new Date(v.utc).getTime(), d = Math.floor((t - wStart) / 864e5); if (d < 0 || d > 4 || !days[v.ccy]) return;
+      const prev = isNum(v.rev) ? v.rev : v.prev; if (!isNum(v.actual) || !isNum(prev)) return;
+      const tr = matchTracked(P.T, v); if (!tr) { unmatched.push(v.ccy + " " + v.name + (v.country ? " (" + v.country + ")" : "")); return; }
+      const sign = Math.sign(v.actual - prev) * (tr.pol < 0 ? -1 : 1);
+      if (sign > 0) days[v.ccy][d][0]++; else if (sign < 0) days[v.ccy][d][1]++;
+      evs.push({ utc: v.utc, day: d, ccy: v.ccy, event: tr.name, actual: String(+v.actual.toFixed(2)), previous: String(+prev.toFixed(2)), prevFirst: isNum(v.rev) && isNum(v.prev) ? String(+v.prev.toFixed(2)) : "", sign, src: "MT5", mt5: v.name });
+    });
+    const old = j.pulse && Array.isArray(j.pulse.rows) ? j.pulse.rows : [];
+    const st = (L, net) => (!isNum(L) || Math.abs(L) < P.fs0 ? "n/a" : net === 0 ? "FLAT" : Math.sign(net) === Math.sign(L) ? "CONFIRM" : "OPPOSE");
+    const rows = CCYS.map((c) => {
+      const F = P.F[c] || { cp: 0, cm: 0 }, dd = days[c], dp = dd.reduce((a, x) => a + x[0], 0), dm = dd.reduce((a, x) => a + x[1], 0);
+      const plus = F.cp + dp, minus = F.cm + dm, last = F.cp + F.cm ? (100 * F.cp) / (F.cp + F.cm) : null, cur = plus + minus ? (100 * plus) / (plus + minus) : null, o = old.find((r) => r.ccy === c) || {};
+      return { ccy: c, prevPlus: F.cp, prevMinus: F.cm, days: dd, plus, minus, lastPct: last, curPct: cur, gain: last && cur != null ? (cur / last - 1) * 100 : null, condStatePrev: st(F.L, F.cp - F.cm), condState: st(F.L, plus - minus), fundPlan: o.fundPlan, fund: o.fund };
+    });
+    return { at: j.at, rows, events: evs, src: "MT5 calendar (dashboard)", unmatched };
+  }
   async function loadLive() {
     let j = null;
     try {
@@ -1039,6 +1096,9 @@
     const prevAlerts = new Set(LS.get("fx_seen", []));
     // 3-Dec: Forex Factory refuses the EA (403), so after an EA reload its Pulse comes back empty. Use the last good Pulse
     // (data/pulse_last.json, same week) until the EA has a fresh one, and keep any fresh one as the new fallback.
+    if (j && j.week && Array.isArray(j.mt5cal) && j.mt5cal.length && !(j.pulse && (j.pulse.events || []).some((e) => !e.src))) {
+      try { const p = await pulseFromMt5(j); if (p) j.pulse = p; } catch (e) { }
+    }
     if (j && j.week) {
       const good = (p) => p && Array.isArray(p.rows) && p.rows.some((r) => r.condState);
       if (good(j.pulse)) LS.set("fx_pulse_good", Object.assign({}, j.pulse, { week: j.week }));

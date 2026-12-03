@@ -1,0 +1,1 @@
+{"_note":"Overrides for matching MT5 calendar names to the tracked Forex Factory names. Key: CCY|mt5 name|country (lowercase). Value: tracked FF name, or \"\" to ignore.","map":{}}
