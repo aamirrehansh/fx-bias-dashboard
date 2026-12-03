@@ -1037,6 +1037,17 @@
       state.liveErr = null;
     } catch (e) { state.liveErr = navigator.onLine ? "no live file yet" : "offline"; j = LS.get("fx_live", null); }
     const prevAlerts = new Set(LS.get("fx_seen", []));
+    // 3-Dec: Forex Factory refuses the EA (403), so after an EA reload its Pulse comes back empty. Use the last good Pulse
+    // (data/pulse_last.json, same week) until the EA has a fresh one, and keep any fresh one as the new fallback.
+    if (j && j.week) {
+      const good = (p) => p && Array.isArray(p.rows) && p.rows.some((r) => r.condState);
+      if (good(j.pulse)) LS.set("fx_pulse_good", Object.assign({}, j.pulse, { week: j.week }));
+      else {
+        let fb = LS.get("fx_pulse_good", null);
+        if (!fb || fb.week !== j.week) { try { const r = await fetch("data/pulse_last.json?t=" + Date.now(), { cache: "no-store" }); if (r.ok) fb = await r.json(); } catch (e) { } }
+        if (good(fb) && fb.week === j.week) j.pulse = Object.assign({}, fb, { stale: true });
+      }
+    }
     state.live = j && j.week ? alignLive(j) : null;
     // 1.15: second account (5ers FOLLOWER) publishes its own auto-trades to live_5ers.json
     { const j5 = await fetchLiveFile("live_5ers.json"); if (j5) { state.live5 = j5; LS.set("fx_live5", j5); } else state.live5 = state.live5 || LS.get("fx_live5", null); }
