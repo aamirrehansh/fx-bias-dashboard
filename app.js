@@ -876,7 +876,8 @@
     if (bars.length) {   // zoom: from ~15 bars before the measured leg / the entry (whichever is earlier), at least the last 70 bars
       const off0 = isNum(r.srvOff) ? r.srvOff : 0, ts = [T.t0 ? new Date(T.t0).getTime() / 1000 + off0 : null, Array.isArray(r.h1Leg) ? Math.min(r.h1Leg[2], r.h1Leg[3]) : null].filter(Boolean);
       let k = bars.length; ts.forEach((t) => { const i = bars.findIndex((b) => b[0] >= t); if (i >= 0) k = Math.min(k, i); });
-      bars = bars.slice(Math.max(0, Math.min(k - 15, bars.length - 70)));
+      var full = bars, st0 = Math.max(0, Math.min(k - 15, bars.length - 70));
+      bars = bars.slice(st0);
     }
     if (!bars.length) return { svg: `<p class="mut" style="font-size:12.5px">No H1 bars for ${esc(T.pair)} in the monitor's last update (the pair is not on this week's scan).</p>`, lg };
     const off = isNum(r.srvOff) ? r.srvOff : 0, dp = T.pair.endsWith("JPY") ? 3 : 5, buy = T.side === "BUY";
@@ -903,6 +904,16 @@
       const xa = X(i0) - cw / 2, xb = (T.open ? X(n - 1 + FUT * 0.6) : X(i1) + cw / 2), ye = Y(T.entry);
       if (isNum(T.tp) && T.tp) g += `<rect x="${xa}" y="${Math.min(ye, Y(T.tp))}" width="${xb - xa}" height="${Math.abs(Y(T.tp) - ye)}" fill="var(--up)" opacity=".13"/>`;
       if (isNum(T.sl) && T.sl) g += `<rect x="${xa}" y="${Math.min(ye, Y(T.sl))}" width="${xb - xa}" height="${Math.abs(Y(T.sl) - ye)}" fill="var(--dn)" opacity=".13"/>`;
+    }
+    // 3-Dec (Aamir): Williams Alligator on H1 (SMMA of the median price: jaw 13/8 blue, teeth 8/5 red, lips 5/3 green), shifted forward like MT5
+    if (full && full.length > 20) {
+      const med = full.map((b) => (b[2] + b[3]) / 2);
+      const smma = (p) => { const o = []; let v = null; med.forEach((m, i) => { if (i < p - 1) { o.push(null); return; } v = v === null ? med.slice(0, p).reduce((a, x) => a + x, 0) / p : (v * (p - 1) + m) / p; o.push(v); }); return o; };
+      [[13, 8, "#3b82f6", "Jaw"], [8, 5, "#ef4444", "Teeth"], [5, 3, "#22c55e", "Lips"]].forEach(([p, sh, col, nm]) => {
+        const v = smma(p), pts = [];
+        v.forEach((y, i) => { const j = i + sh - st0; if (y === null || j < 0 || j > n - 1 + sh) return; pts.push(`${X(j).toFixed(1)},${Y(y).toFixed(1)}`); });
+        if (pts.length > 1) g += `<polyline fill="none" stroke="${col}" stroke-width="1.4" opacity=".9" points="${pts.join(" ")}"/>`;
+      });
     }
     // candles
     bars.forEach((b, i) => { const up = b[4] >= b[1], c = up ? "var(--up)" : "var(--dn)", x = X(i), bw = Math.max(1, cw * 0.62);
@@ -947,7 +958,7 @@
       const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
       return `<div class="tradechart" style="margin-top:14px">` + card(`${esc(T.pair)} <span class="${T.side === "BUY" ? "up" : "dn"}">${T.side}</span> <span class="mut" style="font-weight:500">· ${esc(T.acct)} · ${T.lots} lots</span>`,
         `${T.open ? `<span class="tag info">OPEN</span> since ${tm(T.t0)}` : `<span class="tag ${T.why === "TP" ? "up" : T.why === "SL" ? "dn" : ""}">${esc(T.why || "CLOSED")}</span> ${tm(T.t0)} → ${tm(T.t1)}`} PKT · P/L <b class="${plc}">${isNum(T.pl) ? (T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2) : "–"} ${esc(T.ccy || "")}</b>`,
-        C.svg, `Chart: H1 bars and Dow Fib v14 structure from the OneRoyal monitor's last update (${T.acct !== "OneRoyal" ? T.acct + " prices differ slightly" : "same broker"}). Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit.`) + `</div>`; }).join("");
+        C.svg, `Chart: H1 bars and Dow Fib v14 structure from the OneRoyal monitor's last update (${T.acct !== "OneRoyal" ? T.acct + " prices differ slightly" : "same broker"}). Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit. Alligator (H1): blue jaw 13/8, red teeth 8/5, green lips 5/3.`) + `</div>`; }).join("");
   }
   function vAbout() {
     const L = state.live;
