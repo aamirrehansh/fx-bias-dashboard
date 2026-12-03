@@ -818,6 +818,117 @@
     return h;
   }
 
+
+  /* ---------- 3-Dec (Aamir): Trades tab. Every open / closed auto-trade on an H1 chart with Dow Fib v14 structure (HL/LH),
+     the bias-direction Fib, entry, SL and TP, and a text box with the trade logic. Bars + structure come from the OneRoyal
+     monitor's last update (live.json setups); the 5ers / FTMO feeds carry only their trades, so their charts use those bars too. ---------- */
+  function allTrades(w) {
+    const feeds = [["OneRoyal", state.live], ["5ers", state.live5], ["FTMO", state.liveF]], out = [];
+    feeds.forEach(([acct, F]) => {
+      const A = F && F.autoTrade; if (!A) return;
+      const name = A.account || acct, op = Array.isArray(A.opened) ? A.opened : [];
+      (A.positions || []).forEach((p) => out.push({ acct: name, open: true, pair: p.sym.slice(0, 6), sym: p.sym, side: p.side, lots: p.lots, entry: +p.open, sl: +p.sl, tp: +p.tp, now: +p.now, pl: p.pl, t0: p.since, comment: p.comment || "", log: op.find((o) => o.pair === p.sym.slice(0, 6) && Math.abs(new Date(o.at) - new Date(p.since)) < 3 * 3600e3), ccy: A.ccy }));
+      (A.closed || []).forEach((c) => { const e = +c.open, x = +c.close, d = x - e;   // closed deals carry no SL/TP: rebuild them from the exit (TP = 1R)
+        const sl = c.why === "SL" ? x : c.why === "TP" ? e - d : null, tp = c.why === "TP" ? x : c.why === "SL" ? e - d : null;
+        out.push({ acct: name, open: false, pair: c.sym.slice(0, 6), sym: c.sym, side: c.side, lots: c.lots, entry: e, close: x, sl, tp, approx: true, pl: c.pl, why: c.why, t0: c.opened, t1: c.at, comment: /FXBM/.test(c.comment || "") ? c.comment : A.role === "SOLO" && /FTMO/i.test(name) ? "FXBM X TREND TR" : "", ccy: A.ccy }); });
+    });
+    return out.sort((a, b) => String(b.t1 || b.t0).localeCompare(String(a.t1 || a.t0)));
+  }
+  function tradeLogic(w, T, r) {
+    const S = snapshot(w), p = S.pairs[T.pair] || {}, b = S.ccy[T.pair.slice(0, 3)] || {}, q = S.ccy[T.pair.slice(3, 6)] || {};
+    const m = /FXBM \S+ (FULL|LOW|FLIP|TREND)\s+(FB|FL|TR|EG)?/.exec(T.comment || ""), band = T.log ? T.log.band : m ? m[1] : "";
+    const code = T.log ? ({ FIBBREAK: "FB", FLIP: "FL", TREND: "TR", ENGULF: "EG" })[T.log.trig] : m ? m[2] : "";
+    const trig = code === "FB" ? `Fib-break: pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : " 38.2–61.8%"}, close beyond next Fib` : code === "FL" ? "H1 flip to bias + Alligator open" : code === "TR" ? "Trend mode: H1 trend = bias" : code === "EG" ? "Engulfing in the entry zone" : "trigger not in the closed-trade record";
+    const pip = T.pair.endsWith("JPY") ? 0.01 : 0.0001, slP = isNum(T.sl) && T.sl ? Math.abs(T.entry - T.sl) / pip : null, tpP = isNum(T.tp) && T.tp ? Math.abs(T.tp - T.entry) / pip : null;
+    const stTx = (c) => `${c.ccy || ""} ${isNum(c.strength) ? sg(c.strength) : "–"}${c.fundBias ? ` · Fund ${c.fundBias}` : ""}${isNum(c.macro) ? ` · Macro ${sg(c.macro * 100, 0)}` : ""}`;
+    const want = T.side === "BUY" ? "UP" : "DOWN", d1 = r ? r.d1Trend : (p.tech && p.tech.d1), h1 = r ? r.h1Trend : "";
+    const dL = r ? biasLeg(r, "d1") : null;
+    const fund = [`Score ${isNum(p.score) ? sg(p.score) : "–"} now (Sunday ${isNum(p.planScore) ? sg(p.planScore) : "–"}) · ${p.tier || "–"}`, `Base ${stTx(b)}`, `Quote ${stTx(q)}`];
+    const tech = [`D1 Dow trend ${d1 || "–"}${d1 ? (d1 === want ? " (with bias)" : " (against)") : ""}${T.log && isNum(T.log.d1Ret) ? ` · D1 retraced ${T.log.d1Ret.toFixed(0)}%` : dL && isNum(dL.ret) ? ` · D1 retraced ${dL.ret.toFixed(0)}%` : ""}`, `H1 trend ${h1 || "–"} · ${trig}`,
+      `${band ? band + " band · " : ""}SL ${slP != null ? slP.toFixed(1) : "–"} pips · TP ${tpP != null ? tpP.toFixed(1) : "–"} pips${T.approx ? " (1R, rebuilt from exit)" : ` (${slP && tpP ? (tpP / slP).toFixed(1) : "–"}R)`}`];
+    if (!T.open) tech.push(`Closed ${T.why || ""} at ${T.close} · ${(T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2)} ${T.ccy || ""}`);
+    return { fund, tech };
+  }
+  function tradeChart(w, T) {
+    const L0 = state.live, r = L0 && Array.isArray(L0.setups) ? L0.setups.find((x) => x.pair === T.pair) : null;
+    const lg = tradeLogic(w, T, r);
+    let bars = r && r.bars ? (r.bars.h1 || []).filter((b) => Array.isArray(b) && b.length >= 5) : [];
+    if (bars.length) {   // zoom: from ~15 bars before the measured leg / the entry (whichever is earlier), at least the last 70 bars
+      const off0 = isNum(r.srvOff) ? r.srvOff : 0, ts = [T.t0 ? new Date(T.t0).getTime() / 1000 + off0 : null, Array.isArray(r.h1Leg) ? Math.min(r.h1Leg[2], r.h1Leg[3]) : null].filter(Boolean);
+      let k = bars.length; ts.forEach((t) => { const i = bars.findIndex((b) => b[0] >= t); if (i >= 0) k = Math.min(k, i); });
+      bars = bars.slice(Math.max(0, Math.min(k - 15, bars.length - 70)));
+    }
+    if (!bars.length) return { svg: `<p class="mut" style="font-size:12.5px">No H1 bars for ${esc(T.pair)} in the monitor's last update (the pair is not on this week's scan).</p>`, lg };
+    const off = isNum(r.srvOff) ? r.srvOff : 0, dp = T.pair.endsWith("JPY") ? 3 : 5, buy = T.side === "BUY";
+    const Lg = biasLeg(Object.assign({}, r, { bias: T.side }), "h1");
+    const W = 900, H = 470, padL = 8, padR = 96, padT = 14, padB = 26;
+    const tU = (iso) => (iso ? new Date(iso).getTime() / 1000 + off : null);   // UTC -> bar (server) time
+    const n = bars.length, idxOf = (t) => { if (!t) return -1; let k = -1; for (let i = 0; i < n; i++) if (bars[i][0] <= t) k = i; return k; };
+    const i0 = idxOf(tU(T.t0)), i1 = T.open ? n - 1 : Math.max(i0, idxOf(tU(T.t1)));
+    let lo = Math.min(...bars.map((b) => b[3])), hi = Math.max(...bars.map((b) => b[2]));
+    [T.entry, T.sl, T.tp, T.close, Lg && Lg.lo, Lg && Lg.hi, r.h1Fail].filter((v) => isNum(v) && v > 0).forEach((v) => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
+    const mg = (hi - lo) * 0.05 || 1e-4; lo -= mg; hi += mg;
+    const cw = (W - padL - padR) / n, X = (i) => padL + cw * (i + 0.5), Y = (v) => padT + ((hi - v) / (hi - lo)) * (H - padT - padB);
+    let g = "";
+    // Fib of the H1 leg in the trade direction, entry zone 38.2-61.8 shaded
+    if (Lg) {
+      const s0 = Math.max(0, Math.min(idxOf(Lg.loT), idxOf(Lg.hiT)));
+      const zA = Y(Lg.lvl(38.2)), zB = Y(Lg.lvl(61.8));
+      g += `<rect x="${X(s0)}" y="${Math.min(zA, zB)}" width="${W - padR - X(s0)}" height="${Math.abs(zB - zA)}" fill="var(--upbg)" opacity=".7"/>`;
+      FIBP.forEach((pc) => { const y = Y(Lg.lvl(pc)), key = pc === 38.2 || pc === 61.8;
+        g += `<line x1="${X(s0)}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${pc === 0 || pc === 100 ? "var(--ink2)" : key ? "var(--up)" : "var(--faint)"}" stroke-width="${key ? 1.1 : 0.7}" ${pc === 0 || pc === 100 ? "" : 'stroke-dasharray="4 3"'}/><text x="${W - padR + 4}" y="${y + 3.5}" font-size="10" fill="var(--ink2)">${pc} · ${Lg.lvl(pc).toFixed(dp)}</text>`; });
+    }
+    // risk / reward boxes from entry to exit
+    if (i0 >= 0) {
+      const xa = X(i0) - cw / 2, xb = X(i1) + cw / 2, ye = Y(T.entry);
+      if (isNum(T.tp) && T.tp) g += `<rect x="${xa}" y="${Math.min(ye, Y(T.tp))}" width="${xb - xa}" height="${Math.abs(Y(T.tp) - ye)}" fill="var(--up)" opacity=".13"/>`;
+      if (isNum(T.sl) && T.sl) g += `<rect x="${xa}" y="${Math.min(ye, Y(T.sl))}" width="${xb - xa}" height="${Math.abs(Y(T.sl) - ye)}" fill="var(--dn)" opacity=".13"/>`;
+    }
+    // candles
+    bars.forEach((b, i) => { const up = b[4] >= b[1], c = up ? "var(--up)" : "var(--dn)", x = X(i), bw = Math.max(1, cw * 0.62);
+      g += `<line x1="${x}" x2="${x}" y1="${Y(b[2])}" y2="${Y(b[3])}" stroke="${c}" stroke-width="1"/><rect x="${x - bw / 2}" y="${Math.min(Y(b[1]), Y(b[4]))}" width="${bw}" height="${Math.max(1, Math.abs(Y(b[1]) - Y(b[4])))}" fill="${c}"/>`; });
+    // Dow Fib v14 structure: leg ends (HL/HH in an up leg, LH/LL in a down leg), trend-fails level, pending HL/LH
+    const tag = (x, y, t, col, below) => `<rect x="${x - 15}" y="${below ? y + 4 : y - 18}" width="30" height="14" rx="3" fill="${col}"/><text x="${x}" y="${below ? y + 14.5 : y - 7.5}" font-size="10" font-weight="700" fill="#06101f" text-anchor="middle">${t}</text>`;
+    if (Array.isArray(r.h1Leg)) {
+      const [glo, ghi, gloT, ghiT] = r.h1Leg, il = idxOf(gloT), ih = idxOf(ghiT), upLeg = gloT < ghiT;
+      if (il >= 0) g += tag(X(il), Y(glo), upLeg ? "HL" : "LL", "var(--up)", true);
+      if (ih >= 0) g += tag(X(ih), Y(ghi), upLeg ? "HH" : "LH", "var(--dn)", false);
+      if (il >= 0 && ih >= 0) g += `<line x1="${X(il)}" y1="${Y(glo)}" x2="${X(ih)}" y2="${Y(ghi)}" stroke="var(--gold)" stroke-width="1.3" stroke-dasharray="2 3"/>`;
+    }
+    if (isNum(r.h1Fail)) { const y = Y(r.h1Fail); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="6 4"/><text x="${padL + 4}" y="${y - 4}" font-size="10" fill="var(--muted)">H1 trend fails (${r.h1Trend === "UP" ? "HL" : "LH"}) ${r.h1Fail.toFixed(dp)}</text>`; }
+    const ip = idxOf(r.h1PendT); if (isNum(r.h1Pend) && r.h1Pend && ip >= 0) g += `<circle cx="${X(ip)}" cy="${Y(r.h1Pend)}" r="4.5" fill="none" stroke="var(--gold)" stroke-width="2"/><text x="${X(ip) + 7}" y="${Y(r.h1Pend) + 4}" font-size="10" fill="var(--gold)">pending ${r.h1Trend === "UP" ? "HL" : "LH"}</text>`;
+    // entry / SL / TP lines and markers
+    const lvl = (v, col, txt) => { if (!isNum(v) || !v) return; const y = Y(v), xa = i0 >= 0 ? X(i0) - cw / 2 : padL;
+      g += `<line x1="${xa}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${col}" stroke-width="1.6"/><rect x="${W - padR + 1}" y="${y - 8}" width="${padR - 2}" height="16" rx="3" fill="${col}"/><text x="${W - padR + 5}" y="${y + 4}" font-size="10" fill="#06101f" font-weight="700">${txt} ${v.toFixed(dp)}</text>`; };
+    lvl(T.sl, "var(--dn)", "SL"); lvl(T.tp, "var(--up)", "TP"); lvl(T.entry, "var(--info)", "IN");
+    if (i0 >= 0) { const x = X(i0), y = Y(T.entry);
+      g += buy ? `<path d="M${x} ${y + 4} l-7 12 h14 z" fill="var(--info)"/><text x="${x}" y="${y + 28}" font-size="10.5" font-weight="700" fill="var(--info)" text-anchor="middle">ENTRY</text>` : `<path d="M${x} ${y - 4} l-7 -12 h14 z" fill="var(--info)"/><text x="${x}" y="${y - 20}" font-size="10.5" font-weight="700" fill="var(--info)" text-anchor="middle">ENTRY</text>`; }
+    if (!T.open && isNum(T.close) && i1 >= 0) { const x = X(i1), y = Y(T.close), col = T.pl >= 0 ? "var(--up)" : "var(--dn)";
+      g += `<circle cx="${x}" cy="${y}" r="5" fill="${col}"/><text x="${x + 8}" y="${y + 4}" font-size="10.5" font-weight="700" fill="${col}">${esc(T.why || "EXIT")}</text>`; }
+    // text box with the trade logic, placed in the emptiest corner of the plot
+    const lines = [["Fundamental", 1]].concat(lg.fund.map((x) => [x, 0]), [["Technical", 1]], lg.tech.map((x) => [x, 0]));
+    const bw = 370, lh = 14.5, bh = lines.length * lh + 14, plotR = W - padR;
+    const cands = [[padL + 6, padT + 4], [padL + 6, H - padB - bh - 4], [plotR - bw - 6, padT + 4], [plotR - bw - 6, H - padB - bh - 4]];
+    let best = cands[0], bc = 1e9;
+    cands.forEach(([bx, by]) => { let c = 0; bars.forEach((b, i) => { const x = X(i); if (x < bx || x > bx + bw) return; const yH = Y(b[2]), yL = Y(b[3]); if (yL >= by && yH <= by + bh) c += 1; });
+      [T.entry, T.sl, T.tp].forEach((v) => { if (isNum(v) && v) { const y = Y(v); if (y >= by && y <= by + bh && bx + bw > (i0 >= 0 ? X(i0) : padL)) c += 4; } }); if (c < bc) { bc = c; best = [bx, by]; } });
+    const [bx, by] = best;
+    g += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="8" fill="var(--panel)" stroke="var(--line2)" opacity=".94"/>` + lines.map(([t, hd], k) => `<text x="${bx + 10}" y="${by + 16 + k * lh}" font-size="${hd ? 11 : 10.5}" ${hd ? 'font-weight="700" fill="var(--ink)"' : 'fill="var(--ink2)"'}>${hd ? "" : "• "}${esc(t.length > 64 ? t.slice(0, 63) + "…" : t)}</text>`).join("");
+    const step = Math.ceil(n / 7);
+    for (let i = 0; i < n; i += step) g += `<text x="${X(i)}" y="${H - 8}" font-size="10" fill="var(--muted)" text-anchor="middle">${new Date((bars[i][0] - off) * 1000).toLocaleString("en-GB", { timeZone: "Asia/Karachi", day: "numeric", hour: "2-digit", minute: "2-digit" })}</text>`;
+    return { svg: `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;background:var(--bg);border:1px solid var(--line);border-radius:12px">${g}</svg>`, lg };
+  }
+  function vTrades(w) {
+    const all = allTrades(w), accts = [...new Set(all.map((t) => t.acct))], pick = state.tradeAcct && accts.includes(state.tradeAcct) ? state.tradeAcct : "all";
+    const list = all.filter((t) => pick === "all" || t.acct === pick);
+    const chips = `<div class="seg" style="display:inline-flex;margin-bottom:12px">${["all"].concat(accts).map((a) => `<button class="${a === pick ? "on" : ""}" data-tacct="${esc(a)}">${a === "all" ? "All accounts" : esc(a)}</button>`).join("")}</div>`;
+    if (!list.length) return chips + `<div class="empty">No open or closed auto-trades yet. Closed trades appear once the account runs monitor 1.21 or later.</div>`;
+    return chips + list.map((T) => { const C = tradeChart(w, T), plc = T.pl >= 0 ? "up" : "dn";
+      const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+      return card(`${esc(T.pair)} <span class="${T.side === "BUY" ? "up" : "dn"}">${T.side}</span> <span class="mut" style="font-weight:500">· ${esc(T.acct)} · ${T.lots} lots</span>`,
+        `${T.open ? `<span class="tag info">OPEN</span> since ${tm(T.t0)}` : `<span class="tag ${T.why === "TP" ? "up" : T.why === "SL" ? "dn" : ""}">${esc(T.why || "CLOSED")}</span> ${tm(T.t0)} → ${tm(T.t1)}`} PKT · P/L <b class="${plc}">${isNum(T.pl) ? (T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2) : "–"} ${esc(T.ccy || "")}</b>`,
+        C.svg, `Chart: H1 bars and Dow Fib v14 structure from the OneRoyal monitor's last update (${T.acct !== "OneRoyal" ? T.acct + " prices differ slightly" : "same broker"}). Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit.`) + `<div style="height:14px"></div>`; }).join("");
+  }
   function vAbout() {
     const L = state.live;
     return `<div class="grid g2">` + card("Live updates and alerts", "", `<div class="kv"><span>Model data</span><span>${esc(D.generated || "")} · ${WEEKS.length} weeks</span><span>MT5 live feed</span><span>${L ? "Last update " + new Date(L.at).toLocaleString() : state.liveErr ? "Not connected (" + esc(state.liveErr) + ")" : "Checking…"}</span><span>Prices</span><span>${state.rates.at ? "Fetched " + new Date(state.rates.at).toLocaleString() : "Not fetched yet"}</span><span>Notifications</span><span>${"Notification" in window ? Notification.permission : "not supported"}</span></div>
@@ -948,7 +1059,7 @@
   }
 
   /* ---------- shell ---------- */
-  const TABS = [["overview", "Overview"], ["currencies", "Currencies"], ["factors", "Factors"], ["pairs", "Pairs"], ["news", "News"], ["history", "History"], ["performance", "Performance"], ["about", "About"]];
+  const TABS = [["overview", "Overview"], ["currencies", "Currencies"], ["factors", "Factors"], ["pairs", "Pairs"], ["news", "News"], ["history", "History"], ["performance", "Performance"], ["trades", "Trades"], ["about", "About"]];
   function render() {
     const w = week();
     $("#weekSel").innerHTML = WEEKS.slice().reverse().map((x) => `<option value="${x.id}" ${x.id === state.wk ? "selected" : ""}>${esc(x.label)}${x.id === currentWeekId() ? " · current" : ""}${x.missing ? " (no file)" : ""}</option>`).join("");
@@ -966,6 +1077,7 @@
     else if (state.tab === "news") html = vNews(w);
     else if (state.tab === "history") html = vHistory();
     else if (state.tab === "performance") html = vPerformance();
+    else if (state.tab === "trades") html = vTrades(w);
     else html = vAbout();
     $("#main").innerHTML = html;
     fitTables();
@@ -978,6 +1090,7 @@
   window.addEventListener("resize", () => { clearTimeout(fitTables._t); fitTables._t = setTimeout(fitTables, 150); });
 
   document.addEventListener("click", (e) => {
+    const ta = e.target.closest("[data-tacct]"); if (ta) { state.tradeAcct = ta.dataset.tacct; render(); return; }
     const t = e.target.closest("[data-chart],[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#drawer");
     if (!t) return;
     if (t.id === "drawer" && e.target === t) return t.classList.remove("on");
