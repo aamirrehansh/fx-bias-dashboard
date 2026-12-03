@@ -221,7 +221,14 @@
     let rho = null;
     if (real && w.currencies && w.currencies.length === 8) rho = spearman(CCYS.map((c) => (w.currencies.find((x) => x.ccy === c) || {}).strength || 0), CCYS.map((c) => real.v[c]));
     const final = all[0].r.src === "final";
-    return { w, plan, watch, all, top5, planHit: hit(plan), planPips: sum(plan), watchHit: hit(watch), allHit: hit(all), top5Hit: hit(top5), top5Pips: sum(top5), rho, real, final };
+    // 3-Dec (Aamir): bias-only hold = every shortlisted pair (TRADE/WATCH/RESERVE or |plan score| >= 25) held in the bias direction all week,
+    // split by whether the plan's D1 Dow trend agreed with the bias (D1 unknown for weeks that stored D1 as a %).
+    const sl = (w.pairs || []).filter((p) => SHORT.includes(p.tier) || Math.abs(p.score || 0) >= 25).map((p) => ({ p, r: pairResult(w, Object.assign({}, p, { planBias: p.bias })), d1: (p.tech && p.tech.d1) || p.d1 })).filter((x) => x.r);
+    const avgP = (a) => (a.length ? a.reduce((t, x) => t + x.r.pct, 0) / a.length : null);
+    const want = (x) => (x.p.bias === "BUY" ? "UP" : "DOWN"), known = (x) => x.d1 === "UP" || x.d1 === "DOWN";
+    const dW = sl.filter((x) => known(x) && x.d1 === want(x)), dA = sl.filter((x) => known(x) && x.d1 !== want(x));
+    const hold = sl.length ? { n: sl.length, hit: sl.filter((x) => x.r.pips > 0).length / sl.length, avg: avgP(sl), pips: sl.reduce((t, x) => t + x.r.pips, 0), dW: avgP(dW), dWn: dW.length, dA: avgP(dA), dAn: dA.length } : null;
+    return { w, plan, watch, all, top5, hold, planHit: hit(plan), planPips: sum(plan), watchHit: hit(watch), allHit: hit(all), top5Hit: hit(top5), top5Pips: sum(top5), rho, real, final };
   }
 
   /* ---------- small renderers ---------- */
@@ -445,22 +452,24 @@
     if (!L || L.week !== w.id || !L.autoTrade) return "";
     const F = state.live5 && state.live5.autoTrade ? state.live5 : null;
     const fresh = F && F.at && Date.now() - new Date(F.at).getTime() < 3 * 86400e3;
-    return autoTradeBlock(w, L.autoTrade, L.at, true) + (fresh ? autoTradeBlock(w, F.autoTrade, F.at, false) : "");
+    const T = state.liveF && state.liveF.autoTrade ? state.liveF : null; // 3-Dec: FTMO $100K demo, trend-mode forward test (EA V1.20)
+    const freshT = T && T.at && Date.now() - new Date(T.at).getTime() < 3 * 86400e3;
+    return autoTradeBlock(w, L.autoTrade, L.at, true) + (fresh ? autoTradeBlock(w, F.autoTrade, F.at, false) : "") + (freshT ? autoTradeBlock(w, T.autoTrade, T.at, false, true) : "");
   }
-  function autoTradeBlock(w, A, at, master) {
+  function autoTradeBlock(w, A, at, master, trend) {
     const L = { at };
     const pos = Array.isArray(A.positions) ? A.positions : [], op = Array.isArray(A.opened) ? A.opened : [], st = Array.isArray(A.status) ? A.status : [];
     const cur = A.ccy || "", money = (v) => (isNum(v) ? (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2) + " " + cur : "–");
     const tot = pos.reduce((a, p) => a + (isNum(p.pl) ? p.pl : 0), 0);
     const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" }) : "");
     const posT = pos.length ? `<div class="tw"><table><thead><tr><th>Pair</th><th>Side</th><th class="r">Lots</th><th class="r">Open</th><th class="r">SL</th><th class="r">TP</th><th class="r">Now</th><th class="r">P/L</th><th>Since (PKT)</th></tr></thead><tbody>${pos.map((p) => `<tr><td class="ccy">${esc(p.sym)}</td><td><span class="tag ${p.side === "BUY" ? "up" : "dn"}">${p.side}</span></td><td class="r">${p.lots}</td><td class="r">${p.open}</td><td class="r dn">${p.sl}</td><td class="r up">${p.tp}</td><td class="r b">${p.now}</td><td class="r b ${p.pl >= 0 ? "up" : "dn"}">${money(p.pl)}</td><td class="mut">${tm(p.since)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="mut" style="font-size:13px;margin-top:6px">No open auto-trades.</div>`;
-    const opT = op.length ? `<div style="margin-top:10px;font-size:13px"><b>${copy ? "Copied this session" : "Opened this session"}</b>${op.slice().reverse().map((o) => `<div class="kb-row ${o.side === "BUY" ? "up" : "dn"}"><span class="kb-ic">🤖</span><div style="flex:1"><b>${esc(o.pair)} ${o.side}</b> ${o.lots} lots @ ${o.price} · <span class="tag">${esc(o.band)} ${o.risk}%</span><br><span class="mut">SL ${o.sl} · TP ${o.tp} · D1 retraced ${isNum(o.d1Ret) ? o.d1Ret.toFixed(0) : "–"}% · ${o.trig === "FLIP" ? `H1 flip + Alligator trigger` : o.trig === "FIBBREAK" ? `Fib-break trigger, pullback ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}%` : `trigger at ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}% of the H1 leg`}</span></div><time>${tm(o.at)}</time></div>`).join("")}</div>` : "";
+    const opT = op.length ? `<div style="margin-top:10px;font-size:13px"><b>${copy ? "Copied this session" : "Opened this session"}</b>${op.slice().reverse().map((o) => `<div class="kb-row ${o.side === "BUY" ? "up" : "dn"}"><span class="kb-ic">🤖</span><div style="flex:1"><b>${esc(o.pair)} ${o.side}</b> ${o.lots} lots @ ${o.price} · <span class="tag">${esc(o.band)} ${o.risk}%</span><br><span class="mut">SL ${o.sl} · TP ${o.tp} · D1 retraced ${isNum(o.d1Ret) ? o.d1Ret.toFixed(0) : "–"}% · ${o.trig === "TREND" ? `trend mode: H1 trend = bias` : o.trig === "FLIP" ? `H1 flip + Alligator trigger` : o.trig === "FIBBREAK" ? `Fib-break trigger, pullback ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}%` : `trigger at ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}% of the H1 leg`}</span></div><time>${tm(o.at)}</time></div>`).join("")}</div>` : "";
     const nT = st.filter((x) => /TRIGGER|OPENED|in trade/.test(x)).length, nW = st.filter((x) => /waiting/.test(x) && !/TRIGGER/.test(x)).length, nS = st.length - nT - nW;
     const stKey = "fx_at_open_" + (A.account || (master ? "m" : "f")), stOpen = !!LS.get(stKey, false);
     const stT = st.length ? `<details class="at-st" data-k="${esc(stKey)}" ${stOpen ? "open" : ""} style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;padding:6px 2px"><b>Pair status</b> <span class="mut">· ${st.length} pairs · ${nT ? `<span class="warn">${nT} trigger/open</span> · ` : ""}${nW} waiting · ${nS} skipped</span></summary><div class="tw"><table><thead><tr><th>Pair</th><th>Status</th></tr></thead><tbody>${st.map((x) => { const i = x.indexOf(" "), pr = x.slice(0, i), t = x.slice(i + 1), c = /^OPENED|in trade/.test(t) ? "up" : /TRIGGER/.test(t) ? "warn" : /against|flipped|below|failed|beyond/.test(t) ? "mut" : ""; return `<tr><td class="ccy">${esc(pr)}</td><td class="${c}">${esc(t)}</td></tr>`; }).join("")}</tbody></table></div></details>` : `<div class="mut" style="font-size:12px;margin-top:6px">Pair status appears after the next H1 close.</div>`;
-    const copy = !master && A.role === "FOLLOWER", acct = esc(A.account || (master ? "OneRoyal" : "5ers")) + (copy ? " · copies OneRoyal" : master ? "" : " · own signals");
-    const head = A.on ? `ON · FULL ${A.full}% / LOW ${A.low}% · ${pos.length} open${pos.length ? " · " + money(tot) : ""}` : "OFF (AutoTradeOn = false)";
-    return `<section class="keybox ${pos.length ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🤖 Auto-trade · ${acct}</span><span class="mut" style="font-weight:500">${head}</span></div>${posT}${opT}${stT}<div class="mut" style="font-size:11.5px;margin-top:8px">${copy ? "Copies each OneRoyal auto-trade (same pair, side, band, SL and TP) at its own risk. " : master ? "" : "Runs the same rules on its own prices (no copying). "}Triggers: (1) after an H1 pullback into the 38.2–61.8% zone, an H1 body close back beyond the next Fib level (entry next H1 open, SL beyond the Fib level past the deepest point); (2) 1.18: H1 Dow trend flips to the bias (close beyond the H1 trend-fails level) with the H1 Alligator open the same way (SL beyond the 10-candle H1 swing low/high + 0.1 ATR from 1.19, fixed FLIP risk). D1 trend = bias. FULL band when D1 retraced 23.6–61.8%. SL beyond the H1 swing, TP ${"1R"} net. Magic ${A.magic}${isNum(A.balance) ? ` · balance ${A.balance.toFixed(2)} ${cur}` : ""}${L.at ? ` · update ${tm(L.at)} PKT` : ""}.</div></section>`;
+    const copy = !master && A.role === "FOLLOWER", acct = esc(A.account || (master ? "OneRoyal" : "5ers")) + (copy ? " · copies OneRoyal" : master ? "" : trend ? " · trend-mode forward test" : " · own signals");
+    const head = A.on ? `ON · ${trend ? "TREND" : `FULL ${A.full}% / LOW ${A.low}%`} · ${pos.length} open${pos.length ? " · " + money(tot) : ""}` : "OFF (AutoTradeOn = false)";
+    return `<section class="keybox ${pos.length ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🤖 Auto-trade · ${acct}</span><span class="mut" style="font-weight:500">${head}</span></div>${posT}${opT}${stT}<div class="mut" style="font-size:11.5px;margin-top:8px">${trend ? `Forward test (3 Dec): enters every shortlisted pair (|score| ≥ 25) as soon as the H1 Dow trend agrees with the bias, no pullback wait and no D1 gate, at a fixed small risk. SL beyond the 10-candle H1 swing + 0.1 ATR, TP 1R. Compare with the pullback/flip EAs above and the bias-only hold on Performance.` : `${copy ? "Copies each OneRoyal auto-trade (same pair, side, band, SL and TP) at its own risk. " : master ? "" : "Runs the same rules on its own prices (no copying). "}Triggers: (1) after an H1 pullback into the 38.2–61.8% zone, an H1 body close back beyond the next Fib level (entry next H1 open, SL beyond the Fib level past the deepest point); (2) 1.18: H1 Dow trend flips to the bias (close beyond the H1 trend-fails level) with the H1 Alligator open the same way (SL beyond the 10-candle H1 swing low/high + 0.1 ATR from 1.19, fixed FLIP risk). D1 trend = bias. FULL band when D1 retraced 23.6–61.8%. SL beyond the H1 swing, TP ${"1R"} net.`} Magic ${A.magic}${isNum(A.balance) ? ` · balance ${A.balance.toFixed(2)} ${cur}` : ""}${L.at ? ` · update ${tm(L.at)} PKT` : ""}.</div></section>`;
   }
   function vKeyBox(w, keyAl) {
     const L = state.live;
@@ -753,6 +762,11 @@
     return h;
   }
 
+  const pctTx = (v) => (isNum(v) ? `<span class="${cls(v, 0.01)}">${sg(v, 2)}%</span>` : `<span class="mut">–</span>`);
+  function holdCells(H) {
+    if (!H) return `<td class="r mut">–</td><td class="r mut">–</td><td class="r mut">–</td>`;
+    return `<td class="r">${Math.round(H.hit * 100)}% · ${pctTx(H.avg)} <span class="mut" style="font-size:10px">(${H.n})</span></td><td class="r">${pctTx(H.dW)} <span class="mut" style="font-size:10px">(${H.dWn})</span></td><td class="r">${pctTx(H.dA)} <span class="mut" style="font-size:10px">(${H.dAn})</span></td>`;
+  }
   function vPerformance() {
     const ps = WEEKS.map(weekPerf).filter((p) => p && !p.none);
     if (!ps.length) return card("Performance", "", `<div class="empty">${navigator.onLine ? "Loading price history…" : "Price history not downloaded yet. Connect once to fetch it; it's then stored for offline use."}</div>`);
@@ -767,6 +781,15 @@
       <div class="kpi"><div class="l">All 28 pairs bias hit rate</div><div class="v">${allN ? Math.round((allH / allN) * 100) + "%" : "–"}</div><div class="s">${allH}/${allN} pair-weeks</div></div>
       <div class="kpi"><div class="l">Currency rank accuracy</div><div class="v ${cls(rhos.length ? rhos.reduce((a, b) => a + b, 0) / rhos.length : null, 0.1)}">${rhos.length ? (rhos.reduce((a, b) => a + b, 0) / rhos.length).toFixed(2) : "–"}</div><div class="s">avg rank correlation (+1 perfect, 0 random)</div></div>
     </div>`;
+    { const hs = ps.map((p) => p.hold).filter(Boolean), n = hs.reduce((t, x) => t + x.n, 0);
+      const wavg = (k, kn) => { const m = hs.filter((x) => isNum(x[k]) && x[kn]); const c = m.reduce((t, x) => t + x[kn], 0); return c ? { v: m.reduce((t, x) => t + x[k] * x[kn], 0) / c, n: c } : null; };
+      const all = wavg("avg", "n"), dw = wavg("dW", "dWn"), da = wavg("dA", "dAn"), hit = n ? hs.reduce((t, x) => t + x.hit * x.n, 0) / n : null;
+      h += `<div style="height:16px"></div><div class="grid g4">
+        <div class="kpi"><div class="l">Bias-only hold (shortlist)</div><div class="v">${isNum(hit) ? Math.round(hit * 100) + "%" : "–"}</div><div class="s">${n} pair-weeks in profit · avg ${all ? sg(all.v, 2) + "%" : "–"} per pair-week</div></div>
+        <div class="kpi"><div class="l">…when D1 agreed</div><div class="v ${dw ? cls(dw.v, 0.01) : ""}">${dw ? sg(dw.v, 2) + "%" : "–"}</div><div class="s">${dw ? dw.n : 0} pair-weeks</div></div>
+        <div class="kpi"><div class="l">…when D1 was against</div><div class="v ${da ? cls(da.v, 0.01) : ""}">${da ? sg(da.v, 2) + "%" : "–"}</div><div class="s">${da ? da.n : 0} pair-weeks</div></div>
+        <div class="kpi"><div class="l">What it tests</div><div class="s" style="margin-top:6px">Every shortlisted pair held in the bias direction from the prior Friday fix, no technical gate. Compare with the EAs: OneRoyal/5ers (pullback + flip) and FTMO (trend mode).</div></div>
+      </div>`; }
     // bar chart of weekly trade pips
     const mx = Math.max(10, ...ps.map((p) => Math.abs(p.planPips)), ...ps.map((p) => Math.abs(p.top5Pips)));
     const W = 1000, H = 230, bw = W / ps.length;
@@ -777,9 +800,9 @@
       return `<rect x="${x + bw * 0.18}" width="${bw * 0.3}" y="${a >= 0 ? y0 - a : y0}" height="${Math.abs(a)}" rx="3" fill="${a >= 0 ? "var(--up)" : "var(--dn)"}"/><rect x="${x + bw * 0.52}" width="${bw * 0.3}" y="${b >= 0 ? y0 - b : y0}" height="${Math.abs(b)}" rx="3" fill="${b >= 0 ? "rgba(34,211,127,.45)" : "rgba(255,93,98,.45)"}"/><text x="${x + bw / 2}" y="${H - 2}" text-anchor="middle">${esc(p.w.label.replace(/ 2026/, ""))}</text><text x="${x + bw * 0.33}" y="${a >= 0 ? y0 - a - 4 : y0 + Math.abs(a) + 11}" text-anchor="middle">${Math.round(p.planPips)}</text>`;
     }).join("");
     h += `<div style="height:16px"></div>` + card("Pips per week", "Solid = Trade picks · light = top-5 scores (all directions as predicted)", `<svg class="chart" viewBox="0 0 ${W} ${H}" width="100%" style="max-height:260px" preserveAspectRatio="xMidYMid meet"><line x1="0" x2="${W}" y1="${y0}" y2="${y0}" stroke="var(--line2)"/>${bars}</svg>`);
-    const rows = ps.slice().reverse().map((p) => `<tr class="click" data-week="${p.w.id}"><td class="b">${esc(p.w.label)}${p.final ? "" : ' <span class="latest">in progress</span>'}</td><td class="r">${p.plan.filter((x) => x.r).length}</td><td class="r">${p.planHit !== null && p.plan.some((x) => x.r) ? Math.round(p.planHit * 100) + "%" : "–"}</td><td class="r b ${cls(p.planPips)}">${p.plan.length ? sg(p.planPips, 0) : "–"}</td><td class="r">${p.watch.some((x) => x.r) ? Math.round(p.watchHit * 100) + "%" : "–"}</td><td class="r">${Math.round(p.top5Hit * 100)}%</td><td class="r ${cls(p.top5Pips)}">${sg(p.top5Pips, 0)}</td><td class="r">${Math.round(p.allHit * 100)}%</td><td class="r ${cls(p.rho, 0.1)}">${isNum(p.rho) ? p.rho.toFixed(2) : "–"}</td></tr>`).join("");
+    const rows = ps.slice().reverse().map((p) => `<tr class="click" data-week="${p.w.id}"><td class="b">${esc(p.w.label)}${p.final ? "" : ' <span class="latest">in progress</span>'}</td><td class="r">${p.plan.filter((x) => x.r).length}</td><td class="r">${p.planHit !== null && p.plan.some((x) => x.r) ? Math.round(p.planHit * 100) + "%" : "–"}</td><td class="r b ${cls(p.planPips)}">${p.plan.length ? sg(p.planPips, 0) : "–"}</td><td class="r">${p.watch.some((x) => x.r) ? Math.round(p.watchHit * 100) + "%" : "–"}</td><td class="r">${Math.round(p.top5Hit * 100)}%</td><td class="r ${cls(p.top5Pips)}">${sg(p.top5Pips, 0)}</td><td class="r">${Math.round(p.allHit * 100)}%</td><td class="r ${cls(p.rho, 0.1)}">${isNum(p.rho) ? p.rho.toFixed(2) : "–"}</td>${holdCells(p.hold)}</tr>`).join("");
     h += `<div style="height:16px"></div>` + card("By week", "Hit = pair moved in the predicted direction from the prior Friday fix to the week's last fix",
-      `<div class="tw"><table><thead><tr><th>Week</th><th class="r">Trades</th><th class="r">Trade hit</th><th class="r">Trade pips</th><th class="r">Watch hit</th><th class="r">Top-5 hit</th><th class="r">Top-5 pips</th><th class="r">All-28 hit</th><th class="r">Ccy rank ρ</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+      `<div class="tw"><table><thead><tr><th>Week</th><th class="r">Trades</th><th class="r">Trade hit</th><th class="r">Trade pips</th><th class="r">Watch hit</th><th class="r">Top-5 hit</th><th class="r">Top-5 pips</th><th class="r">All-28 hit</th><th class="r">Ccy rank ρ</th><th class="r">Bias-only hold</th><th class="r">D1 with</th><th class="r">D1 against</th></tr></thead><tbody>${rows}</tbody></table></div>`);
     const det = ps.slice().reverse().map((p) => p.plan.concat(p.watch).filter((x) => x.r).map((x) => `<tr><td class="mut">${esc(p.w.label)}</td><td class="b">${x.p.pair}</td><td>${biasTxt(x.p.planBias)}</td><td>${tier(x.p.tier)}</td><td class="r">${f(x.r.open, x.p.pair.endsWith("JPY") ? 3 : 5)}</td><td class="r">${f(x.r.close, x.p.pair.endsWith("JPY") ? 3 : 5)}</td><td class="r b ${cls(x.r.pips)}">${sg(x.r.pips, 0)}</td><td class="r ${cls(x.r.pct)}">${sg(x.r.pct, 2)}%</td><td>${spark(x.r.path.map((q) => q.v), 90, 22)}</td></tr>`).join("")).join("");
     h += `<div style="height:16px"></div>` + card("Shortlisted pairs, every week", "", `<div class="tw"><table><thead><tr><th>Week</th><th>Pair</th><th>Bias</th><th>Tier</th><th class="r">Open</th><th class="r">Close</th><th class="r">Pips</th><th class="r">%</th><th>Path</th></tr></thead><tbody>${det}</tbody></table></div>`,
       "Prices: ECB daily reference rates (~16:00 CET) via frankfurter.dev, cached on this device for offline use; the current week uses MT5 live prices when the monitor EA is running. This measures the model's direction, not your broker fills, entries or stops.");
@@ -998,6 +1021,7 @@
     state.live = j && j.week ? alignLive(j) : null;
     // 1.15: second account (5ers FOLLOWER) publishes its own auto-trades to live_5ers.json
     try { const r5 = await fetch("https://api.github.com/repos/aamirrehansh/fx-bias-dashboard/contents/data/live_5ers.json?ref=live", { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }); if (r5.ok) { state.live5 = await r5.json(); LS.set("fx_live5", state.live5); } } catch (e) { state.live5 = LS.get("fx_live5", null); }
+    try { const rF = await fetch("https://api.github.com/repos/aamirrehansh/fx-bias-dashboard/contents/data/live_ftmo.json?ref=live", { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }); if (rF.ok) { state.liveF = await rF.json(); LS.set("fx_liveF", state.liveF); } } catch (e) { state.liveF = LS.get("fx_liveF", null); }
     const w = WEEKS.find((x) => x.id === currentWeekId());
     if (w) {
       const fresh = alertsFor(w).filter((a) => a.lvl !== "ok").filter((a) => !prevAlerts.has(a.text));
