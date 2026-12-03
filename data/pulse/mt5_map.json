@@ -1,1 +1,12 @@
-{"_note":"Overrides for matching MT5 calendar names to the tracked Forex Factory names. Key: CCY|mt5 name|country (lowercase). Value: tracked FF name, or \"\" to ignore.","map":{}}
+{
+  "_note": "Overrides for matching MT5 (MQL5) calendar names to the tracked Forex Factory names. Key: ccy|mt5 name|country, lowercase. Value: tracked FF name, or \"\" to ignore.",
+  "map": {
+    "usd|mni chicago business barometer|united states": "Chicago PMI",
+    "jpy|consumer confidence index|japan": "Consumer Confidence",
+    "eur|import price index m/m|germany": "German Import Prices m/m",
+    "nzd|anz commodity price index m/m|new zealand": "ANZ Commodity Prices m/m",
+    "nzd|gdt price index|new zealand": "",
+    "usd|dallas fed manufacturing index|united states": "",
+    "eur|unemployment rate|italy": "Italian Monthly Unemployment Rate"
+  }
+}

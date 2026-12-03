@@ -1043,24 +1043,35 @@
     planCache = out; return out;
   }
   const pnorm = (s) => { let r = String(s || "").toLowerCase(); const st = r.indexOf("*"); if (st >= 0) r = r.slice(0, st); r = r.replace(/\([^)]*\)/g, " ").replace(/[&/.\-,']/g, " ");
-    r = (" " + r + " ").replace(/ non farm /g, " nonfarm ").replace(/ (prelim|preliminary|flash|final|advance|revised|estimate|hcob|s p global|caixin|au jibun bank|jibun bank|judo bank|nsa|s a|sa) /g, " ").replace(/ (prelim|preliminary|flash|final|advance|revised|estimate) /g, " ");
+    r = (" " + r.replace(/\s+/g, " ") + " ").replace(/ non farm /g, " nonfarm ");
+    for (let i = 0; i < 3; i++) r = r.replace(/ (prelim|preliminary|flash|final|advance|revised|estimate|hcob|s p global|cips|procure ch|caixin|au jibun bank|jibun bank|judo bank|boe|boj|nsa|s a|sa) /g, " ");
     return r.replace(/\s+/g, " ").trim(); };
   const ADJ = { germany: "german", france: "french", italy: "italian", spain: "spanish" };
   const KEYTOK = ["core", "m", "q", "y", "german", "french", "italian", "spanish", "services", "manufacturing", "construction", "composite"];
+  // flash/prelim vs final releases share one MT5 name: tell them apart by the day of the month they come out
+  const phaseOf = (name) => (/\b(flash|prelim|preliminary|advance)\b/i.test(name) ? "early" : /\b(final|revised)\b/i.test(name) ? "late" : "");
+  function valPhase(v) {
+    const n = String(v.name).toLowerCase(), dom = new Date(new Date(v.utc).getTime() + 5 * 3600e3).getUTCDate();
+    if (/\bpmi\b/.test(n)) return dom <= 10 ? "late" : "early";
+    if (/\b(cpi|hicp)\b/.test(n)) return dom <= 7 || dom >= 25 ? "early" : "late";
+    if (/industrial production/.test(n)) return dom <= 3 || dom >= 25 ? "early" : "late";
+    return "";
+  }
   function matchTracked(T, v) {
     const key = (v.ccy + "|" + v.name + "|" + (v.country || "")).toLowerCase();
     if (mapCache && Object.prototype.hasOwnProperty.call(mapCache, key)) { const n = mapCache[key]; return n ? T.find((t) => t.ccy === v.ccy && t.name.toLowerCase() === n.toLowerCase()) || null : null; }
     const base = pnorm(v.name), adj = v.ccy === "EUR" ? ADJ[String(v.country || "").toLowerCase()] : "";
-    const nm = adj ? adj + " " + base : base, tk = new Set(nm.split(" "));
+    const nm = adj ? adj + " " + base : base, tk = new Set(nm.split(" ")), vp = valPhase(v);
     let best = null, bs = 0;
     T.forEach((t) => {
       if (t.ccy !== v.ccy) return;
       const want = pnorm(t.name), wt = new Set(want.split(" "));
       if (KEYTOK.some((k) => wt.has(k) !== tk.has(k))) return;
+      const tp = phaseOf(t.name); if (tp && vp && tp !== vp) return;
       const inter = [...wt].filter((x) => tk.has(x)).length, s = want === nm ? 1 : Math.min(inter / wt.size, inter / tk.size);
       if (s > bs) { bs = s; best = t; }
     });
-    return bs >= 0.75 ? best : null;
+    return bs >= 0.8 ? best : null;
   }
   async function pulseFromMt5(j) {
     const P = await planInfo(); if (!P.T.length || P.week !== j.week) return null;
