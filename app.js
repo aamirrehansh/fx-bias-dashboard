@@ -1007,12 +1007,22 @@
     });
     return j;
   }
+  // 3-Dec: the GitHub API allows 60 calls/hour per network without sign-in; with 3 feeds polled every 5 min from phone + PC it runs out
+  // and the app fell back to old cached data. Fall back to raw.githubusercontent.com (no API limit, ~5 min CDN cache).
+  async function fetchLiveFile(name) {
+    const api = [`https://api.github.com/repos/aamirrehansh/fx-bias-dashboard/contents/data/${name}?ref=live`, { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }];
+    const raw = [`https://raw.githubusercontent.com/aamirrehansh/fx-bias-dashboard/live/data/${name}?t=${Date.now()}`, { cache: "no-store" }];
+    const order = Date.now() < (state.apiBlockedUntil || 0) ? [raw] : [api, raw];
+    for (const [u, o] of order) {
+      try { const res = await fetch(u, o); if (res.ok) return await res.json(); if (u === api[0] && (res.status === 403 || res.status === 429)) state.apiBlockedUntil = Date.now() + 30 * 60e3; } catch (e) { }
+    }
+    return null;
+  }
   async function loadLive() {
     let j = null;
     try {
       // MT5 monitor commits live.json to the 'live' branch; the contents API is not CDN-cached.
-      const urls = [["https://api.github.com/repos/aamirrehansh/fx-bias-dashboard/contents/data/live.json?ref=live", { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }], ["data/live.json?t=" + Date.now(), { cache: "no-store" }]];
-      for (const [u, o] of urls) { try { const res = await fetch(u, o); if (res.ok) { j = await res.json(); break; } } catch (e) { } }
+      j = await fetchLiveFile("live.json");
       if (!j) throw new Error("none");
       LS.set("fx_live", j);
       state.liveErr = null;
@@ -1020,8 +1030,8 @@
     const prevAlerts = new Set(LS.get("fx_seen", []));
     state.live = j && j.week ? alignLive(j) : null;
     // 1.15: second account (5ers FOLLOWER) publishes its own auto-trades to live_5ers.json
-    try { const r5 = await fetch("https://api.github.com/repos/aamirrehansh/fx-bias-dashboard/contents/data/live_5ers.json?ref=live", { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }); if (r5.ok) { state.live5 = await r5.json(); LS.set("fx_live5", state.live5); } } catch (e) { state.live5 = LS.get("fx_live5", null); }
-    try { const rF = await fetch("https://api.github.com/repos/aamirrehansh/fx-bias-dashboard/contents/data/live_ftmo.json?ref=live", { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }); if (rF.ok) { state.liveF = await rF.json(); LS.set("fx_liveF", state.liveF); } } catch (e) { state.liveF = LS.get("fx_liveF", null); }
+    { const j5 = await fetchLiveFile("live_5ers.json"); if (j5) { state.live5 = j5; LS.set("fx_live5", j5); } else state.live5 = state.live5 || LS.get("fx_live5", null); }
+    { const jF = await fetchLiveFile("live_ftmo.json"); if (jF) { state.liveF = jF; LS.set("fx_liveF", jF); } else state.liveF = state.liveF || LS.get("fx_liveF", null); }
     const w = WEEKS.find((x) => x.id === currentWeekId());
     if (w) {
       const fresh = alertsFor(w).filter((a) => a.lvl !== "ok").filter((a) => !prevAlerts.has(a.text));
