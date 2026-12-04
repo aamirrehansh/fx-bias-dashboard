@@ -565,6 +565,8 @@
     const setupState = (a) => {
       const m = /NEW SETUP ([A-Z]{6}) (BUY|SELL)/.exec(a.text); if (!m) return null;
       const pair = m[1], side = m[2], slm = /SL beyond H1 ([0-9.]+)/.exec(a.text), sl = slm ? parseFloat(slm[1]) : null;
+      // 4-Dec (Aamir): no trade in the last hours before the weekly close. The EA blocks new entries on Friday from 16:00 UTC (21:00 PKT, FridayCutoffUTC)
+      { const d = a.at ? new Date(a.at) : null; if (d && ((d.getUTCDay() === 5 && d.getUTCHours() >= 16) || d.getUTCDay() === 6)) return { exp: true, fake: true, late: true, why: "after the Friday 21:00 PKT cut-off, no new entries before the weekly close" }; }
       // 4-Dec (Aamir): a setup needs an H1 BODY close inside 38.2-61.8 of the bias leg; a wick-only touch (e.g. a news spike) is a false alarm
       const bz = bodyInZone((Array.isArray(L.setups) ? L.setups : []).find((r) => r.pair === pair), side, a.at);
       if (bz && !bz.ok) return { exp: true, fake: true, why: `wick-only touch: ${bz.wick != null ? `wick reached ${bz.wick.toFixed(1)}% but ` : ""}no H1 candle body closed in 38.2–61.8% (deepest close ${bz.close.toFixed(1)}%)` };
@@ -577,7 +579,7 @@
       if (!sNow.entry) return { exp: true, why: sNow.status || "entry conditions no longer met" };
       return { exp: false };
     };
-    const hist = keyAl.map((a) => { const st = setupState(a), flip = /BIAS FLIPPED/.test(a.text); return `<div class="kb-row ${flip ? "dn" : st && st.exp ? "exp" : "up"}"><span class="kb-ic">${flip ? "🔄" : st && st.fake ? "🚫" : st && st.exp ? "⌛" : "🔔"}</span><div style="flex:1">${esc(a.text)}${fibLine(w, (/\b([A-Z]{6})\b/.exec(a.text) || [])[1])}${st && st.exp ? `<div class="mut" style="font-size:12px;margin-top:3px">${st.fake ? "False alarm" : "Expired"}: ${esc(st.why)}</div>` : ""}${(() => { const m = /NEW SETUP ([A-Z]{6}) (BUY|SELL)/.exec(a.text), sl = /SL beyond H1 ([0-9.]+)/.exec(a.text); return m && sl ? `<div>${pBtn(m[1], m[2], parseFloat(sl[1]), a.at)}</div>` : ""; })()}</div>${st ? `<span class="tag ${st.fake ? "dn" : st.exp ? "" : "up"}">${st.fake ? "FALSE · WICK ONLY" : st.exp ? "EXPIRED" : "ACTIVE"}</span>` : ""}${t(a)}</div>`; }).join("");
+    const hist = keyAl.map((a) => { const st = setupState(a), flip = /BIAS FLIPPED/.test(a.text); return `<div class="kb-row ${flip ? "dn" : st && st.exp ? "exp" : "up"}"><span class="kb-ic">${flip ? "🔄" : st && st.fake ? "🚫" : st && st.exp ? "⌛" : "🔔"}</span><div style="flex:1">${esc(a.text)}${fibLine(w, (/\b([A-Z]{6})\b/.exec(a.text) || [])[1])}${st && st.exp ? `<div class="mut" style="font-size:12px;margin-top:3px">${st.late ? "No entry" : st.fake ? "False alarm" : "Expired"}: ${esc(st.why)}</div>` : ""}${(() => { const m = /NEW SETUP ([A-Z]{6}) (BUY|SELL)/.exec(a.text), sl = /SL beyond H1 ([0-9.]+)/.exec(a.text); return m && sl ? `<div>${pBtn(m[1], m[2], parseFloat(sl[1]), a.at)}</div>` : ""; })()}</div>${st ? `<span class="tag ${st.fake ? "dn" : st.exp ? "" : "up"}">${st.late ? "WEEKLY CLOSE" : st.fake ? "FALSE · WICK ONLY" : st.exp ? "EXPIRED" : "ACTIVE"}</span>` : ""}${t(a)}</div>`; }).join("");
     const n = entries.length;
     const head = n ? `${n} entry setup${n === 1 ? "" : "s"} ready now` : "No entry setup right now";
     const empty = !now && !hist ? `<div class="mut" style="font-size:13px">The scanner checks every shortlisted pair, plus any pair with a live |score| ≥ 25, at each H1 close. New setups and bias flips will appear here first${L.at ? " · last update " + new Date(L.at).toLocaleTimeString() : ""}.</div>` : "";
