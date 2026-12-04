@@ -1,8 +1,5 @@
 //+------------------------------------------------------------------+
 //| FX_Bias_Monitor_V1_20_FTMO_MT5.mq5 (SOLO defaults, 0.5% / 0.25%)  |
-//| V1.24 (4-Dec): Forex Factory read again (plain User-Agent; the    |
-//|   Chrome UA was Cloudflare-blocked), actuals within ~2 min of     |
-//|   release incl. events the MT5 calendar never fills (N/D).        |
 //| V1.23 (3-Dec): publishes the week's released MT5 calendar values   |
 //|   (mt5cal) so the dashboard can rebuild the Pulse without FF.    |
 //| V1.22 (3-Dec): Pulse falls back to the MT5 calendar (actual vs   |
@@ -81,7 +78,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.24"
+#property version   "1.23"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -656,8 +653,7 @@ void UpdateFromFF()
       if(best<0.34) continue;
       double a=FFNum(bAct), f=FFNum(bFc);
       if(a==EMPTY_VALUE) continue;
-      if(gNews[i].fc!=EMPTY_VALUE && MathAbs(a-gNews[i].fc)<10*MathMax(1.0,MathAbs(gNews[i].fc))) f=gNews[i].fc;   // 1.24: plan (Sunday FF) forecast first, same as the MT5 path
-      else if(f==EMPTY_VALUE) f=gNews[i].fc;
+      if(f==EMPTY_VALUE) f=gNews[i].fc;
       double s=(f==EMPTY_VALUE ? 0 : Sgn(a-f)*gNews[i].pol*gNews[i].w);
       ApplyRelease(i,a,s,"ForexFactory",f);
       got++;
@@ -669,8 +665,7 @@ bool FetchFF(string &page,const int maxAge)
 {
    if(gFFPage!="" && TimeGMT()-gFFAt<maxAge){ page=gFFPage; return true; }
    char data[], res[]; string rh;
-   // 1.24 (4-Dec): plain UA. Cloudflare 403s a Chrome UA that lacks a browser TLS fingerprint, but serves "FXBiasMonitor" (tested from Aamir PC)
-   string hdr="User-Agent: FXBiasMonitor\r\nAccept: text/html\r\nCache-Control: no-cache\r\n";
+   string hdr="User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36\r\nAccept: text/html\r\nAccept-Language: en-US,en;q=0.9\r\n";
    ResetLastError();
    int code=WebRequest("GET","https://www.forexfactory.com/calendar?week=this",hdr,15000,data,res,rh);
    if(code!=200)
@@ -1545,7 +1540,7 @@ void FollowMaster()
 void FollowerPanel()
 {
    int tot=0; OpenOurs("",tot);
-   string s=StringFormat("FX Bias Monitor 1.24 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
+   string s=StringFormat("FX Bias Monitor 1.23 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
    for(int i=0;i<ArraySize(gTradeStat);i++) s+="  "+gTradeStat[i]+"\n";
    Comment(s);
 }
@@ -1856,7 +1851,7 @@ void PublishGitHub(const string json)
 //+------------------------------------------------------------------+
 void Panel()
 {
-   string s="FX Bias Monitor 1.24 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
+   string s="FX Bias Monitor 1.23 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
    int rel=0, mat=0; for(int i=0;i<ArraySize(gNews);i++){ if(gNews[i].released) rel++; if(gNews[i].matched) mat++; }
    s+=IntegerToString(rel)+"/"+IntegerToString(ArraySize(gNews))+" (matched "+IntegerToString(mat)+")\n";
    s+="Strength: ";
