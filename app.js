@@ -61,10 +61,11 @@
       if (last.news && last.news.length) news = mergeNews(news, last.news);
     }
     // 4-Dec (Aamir): releases the EA missed. Fill actuals from the week's MT5 calendar values (name aliases), then
-    // a release still without an actual 2h after its time counts 0 (not the Sunday forecast-vs-previous score).
+    // a release still without an actual 2h after its time is flagged "late" (it keeps its Sunday score).
     if (L && L.week === w.id && Array.isArray(L.mt5cal)) news = fillFromMt5Cal(news, L.mt5cal);
     const nowMs = Date.now();
-    news.forEach((n) => { if (!isNum(n.actual) && nowMs > relTime(n) + STALE_MS) { n.stale = true; n.liveScore = 0; } });
+    // Aamir 4-Dec (2nd): don't zero a late release, keep its Sunday score and flag it until the actual is read
+    news.forEach((n) => { if (!isNum(n.actual) && nowMs > relTime(n) + STALE_MS) n.stale = true; });
     // Re-score currencies/pairs from this news list, so a backfilled or stale release moves strength even before the EA reloads the plan
     if (last && w.weights && isNum(w.weights.news)) {
       const lc = {}; (last.currencies || []).forEach((c) => (lc[c.ccy] = c));
@@ -813,7 +814,7 @@
     let body = Object.keys(days).sort().map((d) => `<tr><td colspan="9" style="background:var(--bg2);font-weight:700">${new Date(d + "T12:00:00Z").toDateString()}</td></tr>` + days[d].map((n) => {
       const released = isNum(n.actual);
       const sc = curScore(n);
-      return `<tr><td class="mut">${esc(n.time || "")}</td><td class="b ${short.has(n.ccy) ? "warn" : ""}">${esc(n.ccy)}</td><td><span class="tag ${n.impact === "High" ? "dn" : n.impact === "Medium" ? "warn" : ""}">${esc(n.impact || "")}</span></td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${f(n.forecast, 2)}</td><td class="r mut">${f(n.previous, 2)}</td><td class="r b ${released ? cls((n.actual - n.forecast) * (n.polarity || 1)) : "mut"}">${released ? f(n.actual, 2) + (n.actSrc ? `<div class="mut" style="font-size:10px;font-weight:400">${esc(n.actSrc)}</div>` : "") : n.stale ? '<span class="tag warn" title="Release time passed 2h ago and no actual was found, so it counts 0">no actual · 0</span>' : "pending"}</td><td class="r ${cls(sc)}">${sg(sc, 2)}</td><td>${released ? `<button class="tag up relbtn" data-news="${n._i}" title="Show this release's impact on the model">released ›</button>` : ""}</td></tr>`;
+      return `<tr><td class="mut">${esc(n.time || "")}</td><td class="b ${short.has(n.ccy) ? "warn" : ""}">${esc(n.ccy)}</td><td><span class="tag ${n.impact === "High" ? "dn" : n.impact === "Medium" ? "warn" : ""}">${esc(n.impact || "")}</span></td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${f(n.forecast, 2)}</td><td class="r mut">${f(n.previous, 2)}</td><td class="r b ${released ? cls((n.actual - n.forecast) * (n.polarity || 1)) : "mut"}">${released ? f(n.actual, 2) + (n.actSrc ? `<div class="mut" style="font-size:10px;font-weight:400">${esc(n.actSrc)}</div>` : "") : n.stale ? '<span class="tag warn" title="Release time passed over 2h ago and no actual has been read yet. It still counts its Sunday forecast-vs-previous score.">late · no actual</span>' : "pending"}</td><td class="r ${cls(sc)}">${sg(sc, 2)}</td><td>${released ? `<button class="tag up relbtn" data-news="${n._i}" title="Show this release's impact on the model">released ›</button>` : ""}</td></tr>`;
     }).join("")).join("");
     let h = card("News this week", `${esc((w.sources && w.sources.news) || "")} Currencies in your shortlist are highlighted.`,
       `<div class="tw"><table><thead><tr><th>Time (PKT)</th><th>CCY</th><th>Impact</th><th>Event</th><th class="r">Forecast</th><th class="r">Previous</th><th class="r">Actual</th><th class="r">Score</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="9" class="empty">No news list stored for this week.</td></tr>`}</tbody></table></div>`,

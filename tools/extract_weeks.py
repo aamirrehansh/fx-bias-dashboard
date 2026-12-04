@@ -687,9 +687,6 @@ def monday_to_friday(mid):
     return (d + dt.timedelta(days=4)).isoformat()
 
 
-STALE_H = 2  # Aamir 4-Dec: a release with no actual 2h after its time counts 0, not the Sunday forecast-vs-previous score
-
-
 def news_release_utc(e):
     t = str(e.get("time") or "").strip()
     m = re.match(r"^(\d{1,2}):(\d{2})$", t)
@@ -697,17 +694,14 @@ def news_release_utc(e):
     return dt.datetime.strptime(e["date"], "%Y-%m-%d").replace(hour=hh, minute=mm, tzinfo=dt.timezone.utc) - dt.timedelta(hours=5)  # PKT
 
 
-def news_plan_score(e, now=None):
+def news_plan_score(e):
     """Score the EA uses for a news row until the MT5 calendar gives it an actual.
-    Backfilled actual (data/pulse/actuals_<week>.csv) -> actual vs forecast; past release + 2h with no actual -> 0; else Sunday score."""
+    Backfilled actual (data/pulse/actuals_<week>.csv) -> actual vs forecast; otherwise the Sunday score."""
     a, fc = e.get("actual"), e.get("forecast")
     if isinstance(a, (int, float)) and isinstance(fc, (int, float)):
         d = a - fc
         return (1 if d > 0 else -1 if d < 0 else 0) * (e.get("polarity") or 1) * e["weight"] or 0
-    now = now or dt.datetime.now(dt.timezone.utc)
-    if now > news_release_utc(e) + dt.timedelta(hours=STALE_H):
-        return 0
-    return e["score"]
+    return e["score"]   # Aamir 4-Dec (2nd): no zeroing of late releases; the EA reads Forex Factory within ~2 min instead
 
 
 def write_plan(weeks, path):
