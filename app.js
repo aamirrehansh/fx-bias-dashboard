@@ -998,7 +998,7 @@
     return { fund, tech };
   }
   function tradeChart(w, T) {
-    const S0 = tradeSetup(T), r = S0.r;
+    const S0 = tradeSetup(T), es = entryStruct(T), r = S0.r && es ? Object.assign({}, S0.r, es) : S0.r;
     const lg = tradeLogic(w, T, r);
     let bars = r && r.bars ? (r.bars.h1 || []).filter((b) => Array.isArray(b) && b.length >= 5) : [];
     if (bars.length) {   // zoom: from ~15 bars before the measured leg / the entry (whichever is earlier), at least the last 70 bars
@@ -1101,6 +1101,25 @@
       if (hitSL || hitTP) { T.open = false; T.why = hitSL ? "SL" : "TP"; T.close = hitSL ? sl : T.tp; T.t1 = new Date((b[0] - off) * 1000 + 59 * 60e3).toISOString(); break; } }   // same candle = SL first (worst case)
     return T;
   }
+  /* 4-Dec (Aamir): Fib and Dow structure frozen at the entry. Read once from the live branch history (the last live.json
+     committed before the entry / alert), then kept on this device. Candles stay live; only the marking is fixed. */
+  const SK = ["h1Leg", "h1Fail", "h1FailT", "h1Pend", "h1PendT", "h1Trend", "h1Fib", "d1Leg", "d1Fail", "d1FailT", "d1Pend", "d1PendT", "d1Trend", "d1Fib"];
+  const esKey = (T) => "fx_tcs_" + T.pair + "|" + (T.plan ? T.alertAt : T.t0);
+  const esBusy = {};
+  function entryStruct(T) { const v = LS.get(esKey(T), null); return v && v.h1Leg ? v : null; }
+  async function loadEntryStruct(T) {
+    const k = esKey(T); if (entryStruct(T) || esBusy[k]) return false;
+    const when = T.plan ? T.alertAt : T.t0; if (!when) return false;
+    esBusy[k] = "loading";
+    try {
+      const c = await fetch(`https://api.github.com/repos/aamirrehansh/fx-bias-dashboard/commits?sha=live&path=data/live.json&until=${encodeURIComponent(new Date(new Date(when).getTime() + 90e3).toISOString())}&per_page=1`, { cache: "no-store" });
+      const cs = c.ok ? await c.json() : null; if (!cs || !cs[0]) throw new Error("no commit");
+      const j = await (await fetch(`https://raw.githubusercontent.com/aamirrehansh/fx-bias-dashboard/${cs[0].sha}/data/live.json`)).json();
+      const r = (j.setups || []).find((x) => x.pair === T.pair); if (!r || !r.h1Leg) throw new Error("pair not scanned");
+      const v = { at: j.at }; SK.forEach((f) => { if (r[f] !== undefined) v[f] = r[f]; });
+      LS.set(k, v); delete esBusy[k]; return true;
+    } catch (e) { esBusy[k] = "failed"; return false; }
+  }
   function openTradeChart(key) {
     let T;
     if (key.startsWith("plan|")) T = planTrade(key);
@@ -1110,9 +1129,13 @@
     const w = week(), C = tradeChart(w, T), plc = T.pl >= 0 ? "up" : "dn", k = T.plan ? key : tcKey(T);
     const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
     const upd = state.live && state.live.at ? tm(state.live.at) : "";
-    const st = C.mode === "live" ? `<span class="tag info">LIVE</span> redraws with every MT5 update${upd ? ` · last ${upd} PKT` : ""}`
+    const es = entryStruct(T), ek = esKey(T);
+    if (!es && !esBusy[ek]) loadEntryStruct(T).then((ok) => { const tv = $("#drawer.on [data-tcview]"); if (ok && tv && tv.dataset.tcview === k) openTradeChart(key); });
+    const fibNote = es ? `Fib and HL/LH frozen as at ${T.plan ? "the alert" : "entry"} (MT5 update ${tm(es.at)} PKT)` : esBusy[ek] === "failed" ? "Fib and HL/LH from the latest update (the update from the entry time could not be read)" : `Loading the Fib as at ${T.plan ? "the alert" : "entry"}…`;
+    const st0 = C.mode === "live" ? `<span class="tag info">LIVE</span> redraws with every MT5 update${upd ? ` · last ${upd} PKT` : ""}`
       : C.mode === "closing" ? `<span class="tag info">LIVE</span> until the H1 candle after the exit closes, then frozen${upd ? ` · last ${upd} PKT` : ""}`
       : C.mode === "frozen" ? `<span class="tag">FROZEN</span> one H1 candle after the exit, saved on this device` : "";
+    const st = st0 + ` · ${fibNote}`;
     $("#drawer .panel").classList.add("wide");
     $("#drawer .panel").innerHTML = `<button class="iconbtn close" data-close>Close</button><div data-tcview="${esc(k)}"></div>
       <h2 style="margin:0">${esc(T.pair)} <span class="${T.side === "BUY" ? "up" : "dn"}">${T.side}</span> <span class="mut" style="font-size:13px;font-weight:500">${T.plan ? "setup plan (not a trade)" : `${esc(T.acct)} · ${T.lots} lots`}</span></h2>
