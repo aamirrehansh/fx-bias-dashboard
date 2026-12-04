@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| FX_Bias_Monitor_V1_19_MT5.mq5                                    |
+//| FX_Bias_Monitor_V1_24_MT5.mq5                                    |
 //| V1.24 (4-Dec): Forex Factory read again (plain User-Agent; the    |
 //|   Chrome UA was Cloudflare-blocked), actuals within ~2 min of     |
 //|   release incl. events the MT5 calendar never fills (N/D).        |
