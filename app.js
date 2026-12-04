@@ -1045,7 +1045,8 @@
         if (pts.length > 1) g += `<polyline fill="none" stroke="${col}" stroke-width="1.4" opacity=".9" points="${pts.join(" ")}"/>`;
       });
     }
-    // candles
+    // candles (4-Dec, Aamir: trade lines go underneath, markers sit outside the candle, so bodies and wicks stay visible)
+    g += "%%UNDER%%"; let under = "";
     bars.forEach((b, i) => { const up = b[4] >= b[1], c = up ? "var(--up)" : "var(--dn)", x = X(i), bw = Math.max(1, cw * 0.62);
       g += `<line x1="${x}" x2="${x}" y1="${Y(b[2])}" y2="${Y(b[3])}" stroke="${c}" stroke-width="1"/><rect x="${x - bw / 2}" y="${Math.min(Y(b[1]), Y(b[4]))}" width="${bw}" height="${Math.max(1, Math.abs(Y(b[1]) - Y(b[4])))}" fill="${c}"/>`; });
     // Dow Fib v14 structure: leg ends (HL/HH in an up leg, LH/LL in a down leg), trend-fails level, pending HL/LH
@@ -1060,9 +1061,9 @@
     const ip = idxOf(r.h1PendT); if (isNum(r.h1Pend) && r.h1Pend && ip >= 0) g += `<circle cx="${X(ip)}" cy="${Y(r.h1Pend)}" r="4.5" fill="none" stroke="var(--gold)" stroke-width="2"/><text x="${X(ip) + 7}" y="${Y(r.h1Pend) + 4}" font-size="10" fill="var(--gold)">pending ${r.h1Trend === "UP" ? "HL" : "LH"}</text>`;
     // entry / SL / TP lines and markers
     const lvl = (v, col, txt) => { if (!isNum(v) || !v) return; const y = Y(v), xa = i0 >= 0 ? X(i0) - cw / 2 : padL;
-      g += `<line x1="${xa}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${col}" stroke-width="1.6"/>`; labs.push({ y, box: col, txt: `${txt} ${v.toFixed(dp)}` }); };
+      under += `<line x1="${xa}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${col}" stroke-width="1.4" opacity=".85"/>`; labs.push({ y, box: col, txt: `${txt} ${v.toFixed(dp)}` }); };
     lvl(T.sl, "var(--dn)", "SL"); lvl(T.tp, "var(--up)", "TP"); lvl(T.entry, "var(--info)", "IN");
-    if (T.open && isNum(T.now) && T.now) { const y = Y(T.now); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--gold)" stroke-width="1" stroke-dasharray="3 3"/>`; labs.push({ y, box: "var(--gold)", txt: `now ${T.now.toFixed(dp)}` }); }
+    if (T.open && isNum(T.now) && T.now) { const y = Y(T.now); under += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--gold)" stroke-width="1" stroke-dasharray="3 3"/>`; labs.push({ y, box: "var(--gold)", txt: `now ${T.now.toFixed(dp)}` }); }
     { // stack labels: keep order by price, at least 15 px apart, inside the chart; a short tick joins a moved label to its line
       const gap = 15, top = padT + 7, bot = H - padB - 7;
       labs.sort((a, b) => a.y - b.y || (a.box ? 1 : -1)); labs.forEach((l, i) => { l.yy = Math.max(l.y, top, i ? labs[i - 1].yy + gap : top); });
@@ -1072,10 +1073,14 @@
         g += l.box ? `<rect x="${x0 + 4}" y="${l.yy - 7.5}" width="${padR - 5}" height="15" rx="3" fill="${l.box}"/><text x="${x0 + 8}" y="${l.yy + 3.5}" font-size="10" fill="#06101f" font-weight="700">${l.txt}</text>`
           : `<text x="${x0 + 8}" y="${l.yy + 3.5}" font-size="10" fill="var(--ink2)">${l.txt}</text>`; });
     }
-    if (i0 >= 0) { const x = X(i0), y = Y(T.entry);
-      g += buy ? `<path d="M${x} ${y + 4} l-7 12 h14 z" fill="var(--info)"/><text x="${x}" y="${y + 28}" font-size="10.5" font-weight="700" fill="var(--info)" text-anchor="middle">ENTRY</text>` : `<path d="M${x} ${y - 4} l-7 -12 h14 z" fill="var(--info)"/><text x="${x}" y="${y - 20}" font-size="10.5" font-weight="700" fill="var(--info)" text-anchor="middle">ENTRY</text>`; }
-    if (!T.open && isNum(T.close) && i1 >= 0) { const x = X(i1), y = Y(T.close), col = T.pl >= 0 ? "var(--up)" : "var(--dn)";
-      g += `<circle cx="${x}" cy="${y}" r="5" fill="${col}"/><text x="${x + 8}" y="${y + 4}" font-size="10.5" font-weight="700" fill="${col}">${esc(T.why || "EXIT")}</text>`; }
+    if (i0 >= 0) { const x = X(i0), b = bars[i0];   // arrow below the entry candle's low (BUY) / above its high (SELL)
+      if (buy) { const y = Math.max(Y(b[3]), Y(T.entry)) + 4; g += `<path d="M${x} ${y} l-6 10 h12 z" fill="var(--info)"/><text x="${x}" y="${y + 22}" font-size="10.5" font-weight="700" fill="var(--info)" text-anchor="middle">ENTRY</text>`; }
+      else { const y = Math.min(Y(b[2]), Y(T.entry)) - 4; g += `<path d="M${x} ${y} l-6 -10 h12 z" fill="var(--info)"/><text x="${x}" y="${y - 14}" font-size="10.5" font-weight="700" fill="var(--info)" text-anchor="middle">ENTRY</text>`; } }
+    if (!T.open && isNum(T.close) && i1 >= 0) { const x = X(i1), b = bars[i1], col = T.why === "TP" || (T.why !== "SL" && T.pl > 0) ? "var(--up)" : "var(--dn)";
+      const above = T.close >= T.entry, y = above ? Math.min(Y(b[2]), Y(T.close)) - 4 : Math.max(Y(b[3]), Y(T.close)) + 4;   // tag just beyond the exit candle's high / low
+      g += above ? `<path d="M${x} ${y} l-5 -8 h10 z" fill="${col}"/><text x="${x}" y="${y - 12}" font-size="10.5" font-weight="700" fill="${col}" text-anchor="middle">${esc(T.why || "EXIT")}</text>`
+        : `<path d="M${x} ${y} l-5 8 h10 z" fill="${col}"/><text x="${x}" y="${y + 20}" font-size="10.5" font-weight="700" fill="${col}" text-anchor="middle">${esc(T.why || "EXIT")}</text>`; }
+    g = g.replace("%%UNDER%%", under);
     const step = Math.ceil(n / 7);
     for (let i = 0; i < n; i += step) g += `<text x="${X(i)}" y="${H - 8}" font-size="10" fill="var(--muted)" text-anchor="middle">${new Date((bars[i][0] - off) * 1000).toLocaleString("en-GB", { timeZone: "Asia/Karachi", day: "numeric", hour: "2-digit", minute: "2-digit" })}</text>`;
     return { svg: `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;background:var(--bg);border:1px solid var(--line);border-radius:12px">${g}</svg>`, lg, mode: S0.mode };
