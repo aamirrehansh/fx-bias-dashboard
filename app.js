@@ -60,6 +60,28 @@
       (last.pairs || []).forEach((p) => { if (pmap[p.pair]) { pmap[p.pair].score = p.score; pmap[p.pair].bias = p.bias || (p.score >= 0 ? "BUY" : "SELL"); } });
       if (last.news && last.news.length) news = mergeNews(news, last.news);
     }
+    // 4-Dec (Aamir): releases the EA missed. Fill actuals from the week's MT5 calendar values (name aliases), then
+    // a release still without an actual 2h after its time counts 0 (not the Sunday forecast-vs-previous score).
+    if (L && L.week === w.id && Array.isArray(L.mt5cal)) news = fillFromMt5Cal(news, L.mt5cal);
+    const nowMs = Date.now();
+    news.forEach((n) => { if (!isNum(n.actual) && nowMs > relTime(n) + STALE_MS) { n.stale = true; n.liveScore = 0; } });
+    // Re-score currencies/pairs from this news list, so a backfilled or stale release moves strength even before the EA reloads the plan
+    if (last && w.weights && isNum(w.weights.news)) {
+      const lc = {}; (last.currencies || []).forEach((c) => (lc[c.ccy] = c));
+      const nw = w.weights.news, minW = w.weights.newsMinW || 2, dS = {};
+      Object.values(cmap).forEach((c) => {
+        const rows = news.filter((n) => n.ccy === c.ccy && isNum(n.weight)); if (!rows.length) return;
+        const f = rows.reduce((a, n) => a + curScore(n), 0) / Math.max(rows.reduce((a, n) => a + n.weight, 0), minW);
+        const was = lc[c.ccy] && isNum(lc[c.ccy].news) ? lc[c.ccy].news : null;
+        if (was === null || Math.abs(f - was) < 1e-6 || !isNum(c.strength)) return;
+        dS[c.ccy] = 100 * nw * (f - was); c.news = f; c.strength += dS[c.ccy]; c.newsFix = dS[c.ccy];
+      });
+      if (Object.keys(dS).length) {
+        const st = Object.values(cmap).filter((c) => isNum(c.strength)).sort((a, b) => b.strength - a.strength); st.forEach((c, i) => (c.rank = i + 1));
+        Object.values(pmap).forEach((p) => { const b = p.base || p.pair.slice(0, 3), q = p.quote || p.pair.slice(3), d = (dS[b] || 0) - (dS[q] || 0);
+          if (d && isNum(p.score)) { p.score += d; p.bias = p.score >= 0 ? "BUY" : "SELL"; } });
+      }
+    }
     // 2-Dec (Aamir): Fund Bias follows the live Conditional state from the monitor's Investogenie Pulse
     if (L && L.week === w.id && L.pulse && Array.isArray(L.pulse.rows))
       L.pulse.rows.forEach((r) => { const c = cmap[r.ccy]; if (c && r.condState) { c.condStatePlan = c.condState; c.condState = r.condState; if (isNum(r.plus)) c.condPlus = r.plus; if (isNum(r.minus)) c.condMinus = r.minus; } });
@@ -79,8 +101,38 @@
     return n === 2 ? "STRONG " + side : n === 1 ? side : "WEAK " + side;
   }
   function pick(o, ks) { const r = {}; ks.forEach((k) => { if (o[k] !== undefined && o[k] !== null) r[k] = o[k]; }); return r; }
+  // release time in UTC ms (plan times are PKT = UTC+5; "All Day" = end of that day)
+  const STALE_MS = 2 * 3600e3;
+  function relTime(n) { const m = /^(\d{1,2}):(\d{2})$/.exec(String(n.time || "").trim()); return Date.parse(n.date + "T" + (m ? m[1].padStart(2, "0") + ":" + m[2] : "23:59") + ":00Z") - 5 * 3600e3; }
+  // MT5 names that differ from the plan's Forex Factory / MQL5 wording (plan name -> MT5 name, after pnorm)
+  const MT5_ALIAS = { "chicago pmi": "mni chicago business barometer" };
+  const CTRY = (s) => { s = String(s || "").toLowerCase(); return s === "euro area" || s === "eurozone" ? "european union" : s; };
+  function fillFromMt5Cal(news, cal) {
+    const used = new Set();
+    return news.map((n) => {
+      if (isNum(n.actual) || !isNum(n.weight)) return n;
+      const t0 = relTime(n), cm = /\(([^)]*)\)/.exec(n.event || ""), want = pnorm(n.event), alias = MT5_ALIAS[want] || want, ctry = CTRY(cm && cm[1]);
+      const wt = new Set(alias.split(" "));
+      let best = null, bs = 0;
+      cal.forEach((v) => {
+        if (v.ccy !== n.ccy || used.has(v.id) || !isNum(v.actual)) return;
+        if (Math.abs(Date.parse(v.utc) - t0) > 3 * 3600e3 && String(n.time || "") !== "All Day") return;
+        if (ctry && CTRY(v.country) !== ctry) return;
+        const nm = pnorm(v.name), tk = new Set(nm.split(" "));
+        if (KEYTOK.some((k) => wt.has(k) !== tk.has(k))) return;
+        const inter = [...wt].filter((x) => tk.has(x)).length, sc = nm === alias ? 1 : Math.min(inter / wt.size, inter / tk.size);
+        if (sc > bs) { bs = sc; best = v; }
+      });
+      if (!best || bs < 0.8) return n;
+      used.add(best.id);
+      const a = best.actual, fc = isNum(n.forecast) ? n.forecast : null;
+      if (fc === null || Math.abs(a - fc) >= 10 * Math.max(1, Math.abs(fc))) return n;   // unit mismatch (same guard as the EA)
+      return Object.assign({}, n, { actual: a, liveScore: sgnv(a - fc) * (n.polarity || 1) * n.weight, fcSrc: "MT5 calendar '" + best.name + "' (dashboard match)" });
+    });
+  }
   function mergeNews(base, upd) {
-    const key = (n) => (n.date + "|" + n.ccy + "|" + String(n.event || "").toLowerCase().replace(/\s+/g, " ").slice(0, 40));
+    // 4-Dec: plan.csv drops commas from names (", FF red," -> " FF red "), so key on the name up to the first "*" only
+    const key = (n) => (n.date + "|" + n.ccy + "|" + String(n.event || "").toLowerCase().split("*")[0].replace(/[^a-z0-9]+/g, " ").trim());
     const m = {}; upd.forEach((n) => (m[key(n)] = n));
     return base.map((n) => { const u = m[key(n)]; if (!u) return n; const rel = isNum(u.actual);
       const r = Object.assign({}, n, { actual: rel ? u.actual : n.actual, forecast: rel && isNum(u.forecast) ? u.forecast : n.forecast, liveScore: isNum(u.score) ? u.score : null, fcSrc: rel && u.src ? u.src : n.fcSrc }); if (r.liveScore === null && isNum(u.score) && u.score !== n.score) r.liveScore = u.score; return r; });
@@ -760,8 +812,8 @@
     const short = new Set(Object.values(s.pairs).filter((p) => SHORT.includes(p.tier)).flatMap((p) => [p.base || p.pair.slice(0, 3), p.quote || p.pair.slice(3)]));
     let body = Object.keys(days).sort().map((d) => `<tr><td colspan="9" style="background:var(--bg2);font-weight:700">${new Date(d + "T12:00:00Z").toDateString()}</td></tr>` + days[d].map((n) => {
       const released = isNum(n.actual);
-      const sc = isNum(n.liveScore) ? n.liveScore : n.score;
-      return `<tr><td class="mut">${esc(n.time || "")}</td><td class="b ${short.has(n.ccy) ? "warn" : ""}">${esc(n.ccy)}</td><td><span class="tag ${n.impact === "High" ? "dn" : n.impact === "Medium" ? "warn" : ""}">${esc(n.impact || "")}</span></td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${f(n.forecast, 2)}</td><td class="r mut">${f(n.previous, 2)}</td><td class="r b ${released ? cls((n.actual - n.forecast) * (n.polarity || 1)) : "mut"}">${released ? f(n.actual, 2) : "pending"}</td><td class="r ${cls(sc)}">${sg(sc, 2)}</td><td>${released ? `<button class="tag up relbtn" data-news="${n._i}" title="Show this release's impact on the model">released ›</button>` : ""}</td></tr>`;
+      const sc = curScore(n);
+      return `<tr><td class="mut">${esc(n.time || "")}</td><td class="b ${short.has(n.ccy) ? "warn" : ""}">${esc(n.ccy)}</td><td><span class="tag ${n.impact === "High" ? "dn" : n.impact === "Medium" ? "warn" : ""}">${esc(n.impact || "")}</span></td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${f(n.forecast, 2)}</td><td class="r mut">${f(n.previous, 2)}</td><td class="r b ${released ? cls((n.actual - n.forecast) * (n.polarity || 1)) : "mut"}">${released ? f(n.actual, 2) + (n.actSrc ? `<div class="mut" style="font-size:10px;font-weight:400">${esc(n.actSrc)}</div>` : "") : n.stale ? '<span class="tag warn" title="Release time passed 2h ago and no actual was found, so it counts 0">no actual · 0</span>' : "pending"}</td><td class="r ${cls(sc)}">${sg(sc, 2)}</td><td>${released ? `<button class="tag up relbtn" data-news="${n._i}" title="Show this release's impact on the model">released ›</button>` : ""}</td></tr>`;
     }).join("")).join("");
     let h = card("News this week", `${esc((w.sources && w.sources.news) || "")} Currencies in your shortlist are highlighted.`,
       `<div class="tw"><table><thead><tr><th>Time (PKT)</th><th>CCY</th><th>Impact</th><th>Event</th><th class="r">Forecast</th><th class="r">Previous</th><th class="r">Actual</th><th class="r">Score</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="9" class="empty">No news list stored for this week.</td></tr>`}</tbody></table></div>`,
@@ -994,7 +1046,7 @@
       <h3 style="font-size:14px;margin:18px 0 8px">Score history</h3>
       <div class="tw"><table><thead><tr><th>Week</th><th>Bias</th><th class="r">Score</th><th>Tier</th><th class="r">Result</th></tr></thead><tbody>${hist.slice().reverse().map(({ w: x, q }) => { if (!q) return ""; const rr = pairResult(x, Object.assign({}, q, { planBias: q.bias })); return `<tr><td>${esc(x.label)}</td><td>${biasTxt(q.bias)}</td><td class="r ${cls(q.score)}">${sg(q.score)}</td><td>${tier(q.tier)}</td><td class="r ${rr ? cls(rr.pips) : "mut"}">${rr ? sg(rr.pips, 0) : "–"}</td></tr>`; }).join("")}</tbody></table></div>
       <h3 style="font-size:14px;margin:18px 0 8px">News this week</h3>
-      ${news.length ? `<div class="tw"><table><tbody>${news.map((n) => `<tr${isNum(n.actual) ? ` class="click" data-news="${s.news.indexOf(n)}"` : ""}><td class="mut">${esc(n.date.slice(5))} ${esc(n.time || "")}</td><td class="b">${n.ccy}</td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${isNum(n.actual) ? "<b>" + f(n.actual, 2) + "</b>" : "f " + f(n.forecast, 2)}</td><td class="r ${cls(isNum(n.liveScore) ? n.liveScore : n.score)}">${sg(isNum(n.liveScore) ? n.liveScore : n.score, 1)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mut">No scored news.</p>`}`;
+      ${news.length ? `<div class="tw"><table><tbody>${news.map((n) => `<tr${isNum(n.actual) ? ` class="click" data-news="${s.news.indexOf(n)}"` : ""}><td class="mut">${esc(n.date.slice(5))} ${esc(n.time || "")}</td><td class="b">${n.ccy}</td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${isNum(n.actual) ? "<b>" + f(n.actual, 2) + "</b>" : "f " + f(n.forecast, 2)}</td><td class="r ${cls(curScore(n))}">${sg(curScore(n), 1)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mut">No scored news.</p>`}`;
     $("#drawer").classList.add("on");
   }
 
