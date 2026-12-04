@@ -687,6 +687,29 @@ def monday_to_friday(mid):
     return (d + dt.timedelta(days=4)).isoformat()
 
 
+STALE_H = 2  # Aamir 4-Dec: a release with no actual 2h after its time counts 0, not the Sunday forecast-vs-previous score
+
+
+def news_release_utc(e):
+    t = str(e.get("time") or "").strip()
+    m = re.match(r"^(\d{1,2}):(\d{2})$", t)
+    hh, mm = (int(m.group(1)), int(m.group(2))) if m else (23, 59)          # "All Day" = end of day
+    return dt.datetime.strptime(e["date"], "%Y-%m-%d").replace(hour=hh, minute=mm, tzinfo=dt.timezone.utc) - dt.timedelta(hours=5)  # PKT
+
+
+def news_plan_score(e, now=None):
+    """Score the EA uses for a news row until the MT5 calendar gives it an actual.
+    Backfilled actual (data/pulse/actuals_<week>.csv) -> actual vs forecast; past release + 2h with no actual -> 0; else Sunday score."""
+    a, fc = e.get("actual"), e.get("forecast")
+    if isinstance(a, (int, float)) and isinstance(fc, (int, float)):
+        d = a - fc
+        return (1 if d > 0 else -1 if d < 0 else 0) * (e.get("polarity") or 1) * e["weight"] or 0
+    now = now or dt.datetime.now(dt.timezone.utc)
+    if now > news_release_utc(e) + dt.timedelta(hours=STALE_H):
+        return 0
+    return e["score"]
+
+
 def write_plan(weeks, path):
     """plan.csv for the MT5 FX Bias Monitor EA: latest non-missing week, Sunday plan values."""
     w = [x for x in weeks if not x.get("missing")][-1]
@@ -709,7 +732,7 @@ def write_plan(weeks, path):
         if e.get("weight") is None or e.get("ccy") is None:
             continue
         L.append("N,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s" % (e["date"], clean(e["time"]), e["ccy"], clean(e["impact"]), n(e["polarity"]), n(e["weight"]),
-                                                    n(e["forecast"]), n(e["previous"]), n(e["score"]), clean(e["event"])))
+                                                    n(e["forecast"]), n(e["previous"]), n(news_plan_score(e)), clean(e["event"])))
     for p in w["pairs"]:
         t = p.get("tech") or {}
         L.append("P,%s,%s,%s,%s,%s,%s,%s,%s,%s" % (p["pair"], p["bias"], p["tier"], n(p["score"]), n(p.get("risk") or 0), n(t.get("d1Fail")), n(t.get("h1Fail")),
