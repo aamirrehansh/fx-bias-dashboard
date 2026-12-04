@@ -1,5 +1,11 @@
 //+------------------------------------------------------------------+
 //| FX_Bias_Monitor_V1_24_5ers_MT5.mq5 (SOLO defaults, 0.5% / 0.25%)  |
+//| V1.24b (4-Dec, Aamir): NO-HEDGE GUARD. Before every entry (own  |
+//|   trigger, trend mode, FOLLOWER copy) the EA checks ALL open     |
+//|   positions and pending orders on that symbol (any magic,        |
+//|   manual too, other EAs) and skips the entry if one points the   |
+//|   other way (5ers: hedging = hard breach). Always on, no input.  |
+//|   Week counters FXBT_ now per magic; MaxTradesPerPairWeek def 3.|
 //| V1.24 (4-Dec): Forex Factory read again (plain User-Agent; the    |
 //|   Chrome UA was Cloudflare-blocked), actuals within ~2 min of     |
 //|   release incl. events the MT5 calendar never fills (N/D).        |
@@ -137,7 +143,7 @@ input int    FlipSwingBars     = 10;     // 1.19: FLIP SL beyond the extreme of 
 input double SLBufferATR    = 0.10;    // SL beyond the H1 leg's 100% swing by this x H1 ATR(14)
 input double TP_R           = 1.0;     // TP in R, net of commission (Aamir 1-Dec: start with 1R)
 input double CommissionPerLot = 7.0;   // round-turn commission per lot in account currency (counted in risk and TP)
-input int    MaxTradesPerPairWeek = 1; // entries per pair per plan week
+input int    MaxTradesPerPairWeek = 3; // entries per pair per plan week (1.24b: 3, next one only after the previous closed)
 input int    MaxOpenTrades  = 4;       // open trades by this EA at once
 input int    WeekOpenCoolMin= 180;     // no new entry in the first N minutes after week open
 input int    DayOpenCoolMin = 120;     // no new entry in the first N minutes after each day open (server)
@@ -1132,7 +1138,47 @@ bool IsSolo(){ string r=AccountRole; StringToUpper(r); return r=="SOLO"; }   // 
 string   gTradeLog[];                 // JSON rows for live.json
 string   gTradeStat[];                // per pair status line for the panel
 
-string TrGv(const string pair,const string k){ return "FXBT_"+gWeekId+"_"+pair+"_"+k; }
+string TrGv(const string pair,const string k){ return "FXBT_"+gWeekId+"_"+IntegerToString(TradeMagic)+"_"+pair+"_"+k; }   // 1.24b: per magic
+string TrGvOld(const string pair,const string k){ return "FXBT_"+gWeekId+"_"+pair+"_"+k; }   // pre-1.24b key (no magic)
+// 1.24b: carry this week's count / last trigger over from the old terminal-wide key once
+void TrGvMigrate(const string pair,const string k)
+{
+   if(GlobalVariableCheck(TrGv(pair,k)) || !GlobalVariableCheck(TrGvOld(pair,k))) return;
+   if(GlobalVariableCheck(TrGv(pair,"mig_"+k))) return;
+   GlobalVariableSet(TrGv(pair,k),GlobalVariableGet(TrGvOld(pair,k)));
+   GlobalVariableSet(TrGv(pair,"mig_"+k),1);
+}
+
+// 1.24b (Aamir 4-Dec): 5ers treats hedging as a hard breach and other EAs (M1/M5 scalpers) and
+// manual trades share the account. Before ANY entry look at every open position and pending
+// order on the symbol, whatever its magic, and refuse if one points the other way.
+bool HedgeBlocked(const string sym,const bool buy,string &why)
+{
+   why="";
+   for(int i=PositionsTotal()-1;i>=0;i--)
+   {
+      ulong tk=PositionGetTicket(i); if(tk==0) continue;
+      if(PositionGetString(POSITION_SYMBOL)!=sym) continue;
+      bool pBuy=(PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY);
+      if(pBuy==buy) continue;
+      long mg=PositionGetInteger(POSITION_MAGIC);
+      why=StringFormat("opposite %s position open (#%s, %s)",(pBuy?"BUY":"SELL"),(string)tk,(mg==0?"manual":"magic "+IntegerToString(mg)));
+      return true;
+   }
+   for(int i=OrdersTotal()-1;i>=0;i--)
+   {
+      ulong tk=OrderGetTicket(i); if(tk==0) continue;
+      if(OrderGetString(ORDER_SYMBOL)!=sym) continue;
+      ENUM_ORDER_TYPE t=(ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE);
+      bool oBuy =(t==ORDER_TYPE_BUY  || t==ORDER_TYPE_BUY_LIMIT  || t==ORDER_TYPE_BUY_STOP  || t==ORDER_TYPE_BUY_STOP_LIMIT);
+      bool oSell=(t==ORDER_TYPE_SELL || t==ORDER_TYPE_SELL_LIMIT || t==ORDER_TYPE_SELL_STOP || t==ORDER_TYPE_SELL_STOP_LIMIT);
+      if(buy ? !oSell : !oBuy) continue;
+      long mg=OrderGetInteger(ORDER_MAGIC);
+      why=StringFormat("opposite %s pending order (#%s, %s)",(oBuy?"BUY":"SELL"),(string)tk,(mg==0?"manual":"magic "+IntegerToString(mg)));
+      return true;
+   }
+   return false;
+}
 
 int OpenOurs(const string sym,int &total)
 {
@@ -1344,6 +1390,7 @@ void AutoTrade()
       if(nowDir!=p.bias){ TradeNote(p.pair,"live bias flipped, no trade"); continue; }
       if(MathAbs(p.score)<ScanMinScore){ TradeNote(p.pair,StringFormat("score %+.1f below %.0f",p.score,ScanMinScore)); continue; }
       int tot=0; if(OpenOurs(p.sym,tot)>0){ TradeNote(p.pair,"in trade"); continue; }
+      TrGvMigrate(p.pair,"n"); TrGvMigrate(p.pair,"t");
       int done=(GlobalVariableCheck(TrGv(p.pair,"n")) ? (int)GlobalVariableGet(TrGv(p.pair,"n")) : 0);
       if(done>=MaxTradesPerPairWeek){ TradeNote(p.pair,StringFormat("%d trade(s) taken this week",done)); continue; }
       if(tot>=MaxOpenTrades){ TradeNote(p.pair,"max open trades reached"); continue; }
@@ -1423,6 +1470,13 @@ void AutoTrade()
       double tpDist=(TP_R*lossLot+CommissionPerLot)/(tvp/ts)*1.0;
       double tp=NormalizeDouble(buy ? px+tpDist : px-tpDist,dg);
       string cmt=StringFormat("FXBM %s %s %s %s",p.pair,bandTx,(kind=="FIBBREAK"?"FB":(kind=="FLIP"?"FL":"EG")),StringSubstr(gWeekId,5));
+      string hw="";
+      if(HedgeBlocked(p.sym,buy,hw))                                              // 1.24b no-hedge guard (any magic / manual)
+      {
+         TradeNote(p.pair,"TRIGGER, BLOCKED (no hedge): "+hw);
+         static string lastHw=""; if(lastHw!=p.pair+hw){ PrintFormat("AutoTrade %s %s blocked, no hedging: %s",(buy?"BUY":"SELL"),p.pair,hw); lastHw=p.pair+hw; }
+         retry=true; continue;
+      }
       gTrade.SetExpertMagicNumber((ulong)TradeMagic);
       gTrade.SetDeviationInPoints(SlippagePoints);
       gTrade.SetTypeFillingBySymbol(p.sym);
@@ -1502,6 +1556,8 @@ void FollowMaster()
       double step=SymbolInfoDouble(sym,SYMBOL_VOLUME_STEP), vmin=SymbolInfoDouble(sym,SYMBOL_VOLUME_MIN), vmax=SymbolInfoDouble(sym,SYMBOL_VOLUME_MAX);
       double lots=MathMin(MathFloor(AccountInfoDouble(ACCOUNT_BALANCE)*riskPct/100.0/lossLot/step)*step,vmax);
       if(lots<vmin){ GlobalVariableSet(key,-1); TradeNote(pair,StringFormat("risk %.2f%% too small for min lot",riskPct)); continue; }
+      string hw="";
+      if(HedgeBlocked(sym,buy,hw)){ TradeNote(pair,"copy BLOCKED (no hedge): "+hw); continue; }   // 1.24b
       gTrade.SetExpertMagicNumber((ulong)TradeMagic);
       gTrade.SetDeviationInPoints(SlippagePoints);
       gTrade.SetTypeFillingBySymbol(sym);
