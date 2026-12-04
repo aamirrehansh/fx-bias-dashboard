@@ -565,6 +565,11 @@
     const setupState = (a) => {
       const m = /NEW SETUP ([A-Z]{6}) (BUY|SELL)/.exec(a.text); if (!m) return null;
       const pair = m[1], side = m[2], slm = /SL beyond H1 ([0-9.]+)/.exec(a.text), sl = slm ? parseFloat(slm[1]) : null;
+      // 4-Dec (Aamir): no trade in the last hours before the weekly close. The EA blocks new entries on Friday from 16:00 UTC (21:00 PKT, FridayCutoffUTC)
+      { const d = a.at ? new Date(a.at) : null; if (d && ((d.getUTCDay() === 5 && d.getUTCHours() >= 16) || d.getUTCDay() === 6)) return { exp: true, fake: true, late: true, why: "after the Friday 21:00 PKT cut-off, no new entries before the weekly close" }; }
+      // 4-Dec (Aamir): a setup needs an H1 BODY close inside 38.2-61.8 of the bias leg; a wick-only touch (e.g. a news spike) is a false alarm
+      const bz = bodyInZone((Array.isArray(L.setups) ? L.setups : []).find((r) => r.pair === pair), side, a.at);
+      if (bz && !bz.ok) return { exp: true, fake: true, why: `wick-only touch: ${bz.wick != null ? `wick reached ${bz.wick.toFixed(1)}% but ` : ""}no H1 candle body closed in 38.2–61.8% (deepest close ${bz.close.toFixed(1)}%)` };
       const px = L.prices && isNum(L.prices[pair]) ? L.prices[pair] : null;
       if (isNum(sl) && isNum(px) && (side === "SELL" ? px >= sl : px <= sl)) return { exp: true, why: `price ${px} crossed the SL level ${sl}` };
       const sNow = (Array.isArray(L.setups) ? L.setups : []).find((r) => r.pair === pair);
@@ -574,7 +579,7 @@
       if (!sNow.entry) return { exp: true, why: sNow.status || "entry conditions no longer met" };
       return { exp: false };
     };
-    const hist = keyAl.map((a) => { const st = setupState(a), flip = /BIAS FLIPPED/.test(a.text); return `<div class="kb-row ${flip ? "dn" : st && st.exp ? "exp" : "up"}"><span class="kb-ic">${flip ? "🔄" : st && st.exp ? "⌛" : "🔔"}</span><div style="flex:1">${esc(a.text)}${fibLine(w, (/\b([A-Z]{6})\b/.exec(a.text) || [])[1])}${st && st.exp ? `<div class="mut" style="font-size:12px;margin-top:3px">Expired: ${esc(st.why)}</div>` : ""}${(() => { const m = /NEW SETUP ([A-Z]{6}) (BUY|SELL)/.exec(a.text), sl = /SL beyond H1 ([0-9.]+)/.exec(a.text); return m && sl ? `<div>${pBtn(m[1], m[2], parseFloat(sl[1]), a.at)}</div>` : ""; })()}</div>${st ? `<span class="tag ${st.exp ? "" : "up"}">${st.exp ? "EXPIRED" : "ACTIVE"}</span>` : ""}${t(a)}</div>`; }).join("");
+    const hist = keyAl.map((a) => { const st = setupState(a), flip = /BIAS FLIPPED/.test(a.text); return `<div class="kb-row ${flip ? "dn" : st && st.exp ? "exp" : "up"}"><span class="kb-ic">${flip ? "🔄" : st && st.fake ? "🚫" : st && st.exp ? "⌛" : "🔔"}</span><div style="flex:1">${esc(a.text)}${fibLine(w, (/\b([A-Z]{6})\b/.exec(a.text) || [])[1])}${st && st.exp ? `<div class="mut" style="font-size:12px;margin-top:3px">${st.late ? "No entry" : st.fake ? "False alarm" : "Expired"}: ${esc(st.why)}</div>` : ""}${(() => { const m = /NEW SETUP ([A-Z]{6}) (BUY|SELL)/.exec(a.text), sl = /SL beyond H1 ([0-9.]+)/.exec(a.text); return m && sl ? `<div>${pBtn(m[1], m[2], parseFloat(sl[1]), a.at)}</div>` : ""; })()}</div>${st ? `<span class="tag ${st.fake ? "dn" : st.exp ? "" : "up"}">${st.late ? "WEEKLY CLOSE" : st.fake ? "FALSE · WICK ONLY" : st.exp ? "EXPIRED" : "ACTIVE"}</span>` : ""}${t(a)}</div>`; }).join("");
     const n = entries.length;
     const head = n ? `${n} entry setup${n === 1 ? "" : "s"} ready now` : "No entry setup right now";
     const empty = !now && !hist ? `<div class="mut" style="font-size:13px">The scanner checks every shortlisted pair, plus any pair with a live |score| ≥ 25, at each H1 close. New setups and bias flips will appear here first${L.at ? " · last update " + new Date(L.at).toLocaleTimeString() : ""}.</div>` : "";
@@ -1304,6 +1309,20 @@
   // H1 close beyond its fail level = "entry trigger"). The auto-trader's per-pair status is the real rule
   // (Fib-break / H1 flip + Alligator), so ENTRY and setup status follow autoTrade.status, and the old
   // "the entry trigger. Check the setup." alerts are dropped.
+  // H1 body closes in the bias leg's 38.2-61.8 zone between the leg end and time t (UTC ISO; default = now).
+  // Returns null when the bars/leg are missing, else { ok, close: deepest close %, wick: deepest wick % }.
+  function bodyInZone(r, side, t) {
+    if (!r || !r.bars || !Array.isArray(r.bars.h1) || !Array.isArray(r.h1Leg)) return null;
+    const [lo, hi, loT, hiT] = r.h1Leg, buy = side === "BUY", end = buy ? hiT : loT, off = isNum(r.srvOff) ? r.srvOff : 0;
+    if (!(hi > lo) || !isNum(end)) return null;
+    const tE = t ? new Date(t).getTime() / 1000 + off : Infinity;
+    const ret = (v) => (buy ? (hi - v) / (hi - lo) : (v - lo) / (hi - lo)) * 100;
+    let ok = false, dc = -1e9, dw = -1e9, n = 0;
+    r.bars.h1.forEach((b) => { if (!Array.isArray(b) || b[0] < end || b[0] + 3600 > tE) return;   // closed candles only
+      n++; const c = ret(b[4]), w = ret(buy ? b[3] : b[2]); dc = Math.max(dc, c); dw = Math.max(dw, w); if (c >= 38.2 && c <= 61.8) ok = true; });
+    if (!n) return null;
+    return { ok, close: dc, wick: dw };
+  }
   function alignLive(j) {
     const A = j.autoTrade, st = A && Array.isArray(A.status) ? A.status : null;
     if (Array.isArray(j.alerts)) j.alerts = j.alerts.filter((a) => !/the entry trigger\. Check the setup/.test(String(a.text || "")));
