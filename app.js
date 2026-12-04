@@ -373,8 +373,7 @@
     else ab = `<div class="alert ok"><div>✅</div><div>No other changes to the shortlisted pairs since the Sunday plan${s.at ? " (last check " + new Date(s.at).toLocaleString() + ")" : ""}.</div></div>`;
     h += vKeyBox(w, al.filter(isKey));
     h += vAutoTrade(w);
-    // 3-Dec (Aamir): trade charts sit right below the auto-trade cards
-    if (state.live && state.live.week === w.id) h += `<div style="height:16px"></div>` + card("Trade charts", "Every open and closed auto-trade on H1 with Dow Fib v14 HL/LH, Fib, entry, SL and TP · refreshes with each MT5 update (about every 10 minutes)", vTrades(w));
+    // 4-Dec (Aamir): the all-trades chart list is gone; each open trade / result row has its own chart › (drawer)
     const LS_ = state.live && state.live.week === w.id && Array.isArray(state.live.setups) ? state.live.setups : null;
     const liveOk = (p) => { const r = LS_ && LS_.find((x) => x.pair === p.pair); return r && (r.entry || r.ready); };
     const shown = LS_ ? short.filter((p) => p.tier === "TRADE" || liveOk(p)) : short;
@@ -531,12 +530,14 @@
   }
   function autoTradeBlock(w, A, at, master, trend) {
     const L = { at };
+    const TT = tradesOf(A.account || (master ? "OneRoyal" : trend ? "FTMO" : "5ers"), A);
+    const cBtn = (T) => (T && tradeAvail(T) ? `<div><button class="tag info relbtn" data-tc="${esc(tcKey(T))}" title="${T.open ? "Live H1 chart of this trade" : "H1 chart of this trade (frozen one candle after the exit)"}">chart ›</button></div>` : "");
     const copy = !master && A.role === "FOLLOWER", acct = esc(A.account || (master ? "OneRoyal" : "5ers")) + (copy ? " · copies OneRoyal" : master ? "" : trend ? " · trend-mode forward test" : " · own signals");
     const pos = Array.isArray(A.positions) ? A.positions : [], op = Array.isArray(A.opened) ? A.opened : [], st = Array.isArray(A.status) ? A.status : [];
     const cur = A.ccy || "", money = (v) => (isNum(v) ? (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2) + " " + cur : "–");
     const tot = pos.reduce((a, p) => a + (isNum(p.pl) ? p.pl : 0), 0);
     const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" }) : "");
-    const posT = pos.length ? `<div class="tw"><table><thead><tr><th>Pair</th><th>Side</th><th class="r">Lots</th><th class="r">Open</th><th class="r">SL</th><th class="r">TP</th><th class="r">Now</th><th class="r">P/L</th><th>Since (PKT)</th></tr></thead><tbody>${pos.map((p) => `<tr><td class="ccy">${esc(p.sym)}</td><td><span class="tag ${p.side === "BUY" ? "up" : "dn"}">${p.side}</span></td><td class="r">${p.lots}</td><td class="r">${p.open}</td><td class="r dn">${p.sl}</td><td class="r up">${p.tp}</td><td class="r b">${p.now}</td><td class="r b ${p.pl >= 0 ? "up" : "dn"}">${money(p.pl)}</td><td class="mut">${tm(p.since)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="mut" style="font-size:13px;margin-top:6px">No open auto-trades.</div>`;
+    const posT = pos.length ? `<div class="tw"><table><thead><tr><th>Pair</th><th>Side</th><th class="r">Lots</th><th class="r">Open</th><th class="r">SL</th><th class="r">TP</th><th class="r">Now</th><th class="r">P/L</th><th>Since (PKT)</th></tr></thead><tbody>${pos.map((p) => `<tr><td class="ccy">${esc(p.sym)}${cBtn(TT.find((T) => T.open && T.sym === p.sym && T.t0 === p.since))}</td><td><span class="tag ${p.side === "BUY" ? "up" : "dn"}">${p.side}</span></td><td class="r">${p.lots}</td><td class="r">${p.open}</td><td class="r dn">${p.sl}</td><td class="r up">${p.tp}</td><td class="r b">${p.now}</td><td class="r b ${p.pl >= 0 ? "up" : "dn"}">${money(p.pl)}</td><td class="mut">${tm(p.since)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="mut" style="font-size:13px;margin-top:6px">No open auto-trades.</div>`;
     const opT = op.length ? `<div style="margin-top:10px;font-size:13px"><b>${copy ? "Copied this session" : "Opened this session"}</b>${op.slice().reverse().map((o) => `<div class="kb-row ${o.side === "BUY" ? "up" : "dn"}"><span class="kb-ic">🤖</span><div style="flex:1"><b>${esc(o.pair)} ${o.side}</b> ${o.lots} lots @ ${o.price} · <span class="tag">${esc(o.band)} ${o.risk}%</span><br><span class="mut">SL ${o.sl} · TP ${o.tp} · D1 retraced ${isNum(o.d1Ret) ? o.d1Ret.toFixed(0) : "–"}% · ${o.trig === "TREND" ? `trend mode: H1 trend = bias` : o.trig === "FLIP" ? `H1 flip + Alligator trigger` : o.trig === "FIBBREAK" ? `Fib-break trigger, pullback ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}%` : `trigger at ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}% of the H1 leg`}</span></div><time>${tm(o.at)}</time></div>`).join("")}</div>` : "";
     // 1.21 (Aamir 3-Dec): result history of closed auto-trades (EA publishes the last 35 days)
     const cl = Array.isArray(A.closed) ? A.closed : null;
@@ -545,7 +546,7 @@
       const wk = new Date(w.id + "T00:00:00Z").getTime() - 2 * 86400e3, thisW = cl.filter((c) => new Date(c.at).getTime() >= wk);
       const sum = (a) => { const net = a.reduce((t, c) => t + (isNum(c.pl) ? c.pl : 0), 0), won = a.filter((c) => c.pl > 0).length; return `${a.length} closed · ${won} won${a.length ? ` (${Math.round((won / a.length) * 100)}%)` : ""} · net <b class="${net >= 0 ? "up" : "dn"}">${money(net)}</b>`; };
       const hKey = "fx_at_hist_" + (A.account || (master ? "m" : "f")), hOpen = LS.get(hKey, true) !== false;
-      clT = `<details class="at-st" data-k="${esc(hKey)}" ${hOpen ? "open" : ""} style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;padding:6px 2px"><b>Result history</b> <span class="mut">· this week: ${sum(thisW)}${cl.length > thisW.length ? ` · last 35 days: ${sum(cl)}` : ""}</span></summary>${cl.length ? `<div class="tw"><table><thead><tr><th>Closed (PKT)</th><th>Pair</th><th>Side</th><th class="r">Lots</th><th class="r">Open</th><th class="r">Close</th><th>Exit</th><th class="r">P/L</th></tr></thead><tbody>${cl.map((c) => `<tr><td class="mut">${c.at ? new Date(c.at).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</td><td class="ccy">${esc(c.sym)}</td><td><span class="tag ${c.side === "BUY" ? "up" : "dn"}">${c.side}</span></td><td class="r">${c.lots}</td><td class="r">${c.open}</td><td class="r">${c.close}</td><td><span class="tag ${c.why === "TP" ? "up" : c.why === "SL" ? "dn" : ""}">${esc(c.why)}</span></td><td class="r b ${c.pl >= 0 ? "up" : "dn"}">${money(c.pl)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="mut" style="font-size:12px;margin-top:6px">No closed auto-trades yet.</div>`}</details>`;
+      clT = `<details class="at-st" data-k="${esc(hKey)}" ${hOpen ? "open" : ""} style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;padding:6px 2px"><b>Result history</b> <span class="mut">· this week: ${sum(thisW)}${cl.length > thisW.length ? ` · last 35 days: ${sum(cl)}` : ""}</span></summary>${cl.length ? `<div class="tw"><table><thead><tr><th>Closed (PKT)</th><th>Pair</th><th>Side</th><th class="r">Lots</th><th class="r">Open</th><th class="r">Close</th><th>Exit</th><th class="r">P/L</th></tr></thead><tbody>${cl.map((c) => `<tr><td class="mut">${c.at ? new Date(c.at).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</td><td class="ccy">${esc(c.sym)}${cBtn(TT.find((T) => !T.open && T.sym === c.sym && T.t0 === c.opened && T.t1 === c.at))}</td><td><span class="tag ${c.side === "BUY" ? "up" : "dn"}">${c.side}</span></td><td class="r">${c.lots}</td><td class="r">${c.open}</td><td class="r">${c.close}</td><td><span class="tag ${c.why === "TP" ? "up" : c.why === "SL" ? "dn" : ""}">${esc(c.why)}</span></td><td class="r b ${c.pl >= 0 ? "up" : "dn"}">${money(c.pl)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="mut" style="font-size:12px;margin-top:6px">No closed auto-trades yet.</div>`}</details>`;
     }
     const nT = st.filter((x) => /TRIGGER|OPENED|in trade/.test(x)).length, nW = st.filter((x) => /waiting/.test(x) && !/TRIGGER/.test(x)).length, nS = st.length - nT - nW;
     const stKey = "fx_at_open_" + (A.account || (master ? "m" : "f")), stOpen = !!LS.get(stKey, false);
@@ -895,18 +896,44 @@
   /* ---------- 3-Dec (Aamir): Trades tab. Every open / closed auto-trade on an H1 chart with Dow Fib v14 structure (HL/LH),
      the bias-direction Fib, entry, SL and TP, and a text box with the trade logic. Bars + structure come from the OneRoyal
      monitor's last update (live.json setups); the 5ers / FTMO feeds carry only their trades, so their charts use those bars too. ---------- */
-  function allTrades(w) {
-    const feeds = [["OneRoyal", state.live], ["5ers", state.live5], ["FTMO", state.liveF]], out = [];
-    feeds.forEach(([acct, F]) => {
-      const A = F && F.autoTrade; if (!A) return;
-      const name = A.account || acct, op = Array.isArray(A.opened) ? A.opened : [];
-      (A.positions || []).forEach((p) => out.push({ acct: name, open: true, pair: p.sym.slice(0, 6), sym: p.sym, side: p.side, lots: p.lots, entry: +p.open, sl: +p.sl, tp: +p.tp, now: +p.now, pl: p.pl, t0: p.since, comment: p.comment || "", log: op.find((o) => o.pair === p.sym.slice(0, 6) && Math.abs(new Date(o.at) - new Date(p.since)) < 3 * 3600e3), ccy: A.ccy }));
-      (A.closed || []).forEach((c) => { const e = +c.open, x = +c.close, d = x - e;   // closed deals carry no SL/TP: rebuild them from the exit (TP = 1R)
-        const sl = c.why === "SL" ? x : c.why === "TP" ? e - d : null, tp = c.why === "TP" ? x : c.why === "SL" ? e - d : null;
-        out.push({ acct: name, open: false, pair: c.sym.slice(0, 6), sym: c.sym, side: c.side, lots: c.lots, entry: e, close: x, sl, tp, approx: true, pl: c.pl, why: c.why, t0: c.opened, t1: c.at, comment: /FXBM/.test(c.comment || "") ? c.comment : A.role === "SOLO" && /FTMO/i.test(name) ? "FXBM X TREND TR" : "", ccy: A.ccy }); });
-    });
-    return out.sort((a, b) => (b.open - a.open) || String(b.t1 || b.t0).localeCompare(String(a.t1 || a.t0)));   // open trades first
+  function tradesOf(name, A) {
+    const out = [], op = Array.isArray(A.opened) ? A.opened : [];
+    (A.positions || []).forEach((p) => out.push({ acct: name, open: true, pair: p.sym.slice(0, 6), sym: p.sym, side: p.side, lots: p.lots, entry: +p.open, sl: +p.sl, tp: +p.tp, now: +p.now, pl: p.pl, t0: p.since, comment: p.comment || "", log: op.find((o) => o.pair === p.sym.slice(0, 6) && Math.abs(new Date(o.at) - new Date(p.since)) < 3 * 3600e3), ccy: A.ccy }));
+    (A.closed || []).forEach((c) => { const e = +c.open, x = +c.close, d = x - e;   // closed deals carry no SL/TP: rebuild them from the exit (TP = 1R)
+      const sl = c.why === "SL" ? x : c.why === "TP" ? e - d : null, tp = c.why === "TP" ? x : c.why === "SL" ? e - d : null;
+      out.push({ acct: name, open: false, pair: c.sym.slice(0, 6), sym: c.sym, side: c.side, lots: c.lots, entry: e, close: x, sl, tp, approx: true, pl: c.pl, why: c.why, t0: c.opened, t1: c.at, comment: /FXBM/.test(c.comment || "") ? c.comment : A.role === "SOLO" && /FTMO/i.test(name) ? "FXBM X TREND TR" : "", ccy: A.ccy }); });
+    return out;
   }
+  function allTrades() {
+    const feeds = [["OneRoyal", state.live], ["5ers", state.live5], ["FTMO", state.liveF]];
+    let out = [];
+    feeds.forEach(([acct, F]) => { const A = F && F.autoTrade; if (A) out = out.concat(tradesOf(A.account || acct, A)); });
+    return out;
+  }
+  /* 4-Dec (Aamir): per-trade chart. Open trade = live (redrawn with every MT5 update). Closed trade = bars up to one H1 candle
+     after the exit candle; once that candle has closed the chart (bars + Dow Fib structure) is saved on this device and never changes. */
+  const tcKey = (T) => [T.acct, T.sym, T.t0, T.open ? "o" : "c"].join("|");
+  function tradeSetup(T) {
+    const L0 = state.live, r = L0 && L0.week && Array.isArray(L0.setups) ? L0.setups.find((x) => x.pair === T.pair) : null;
+    if (T.open) return { r: r && r.bars ? r : null, mode: "live" };
+    const fk = "fx_tc_" + tcKey(T), saved = LS.get(fk, null);
+    if (saved && saved.bars) return { r: saved, mode: "frozen" };
+    const bars = r && r.bars && Array.isArray(r.bars.h1) ? r.bars.h1.filter((b) => Array.isArray(b) && b.length >= 5) : [];
+    if (!bars.length || !T.t1) return { r: null, mode: "none" };
+    const off = isNum(r.srvOff) ? r.srvOff : 0, tc = new Date(T.t1).getTime() / 1000 + off;
+    let ic = -1; bars.forEach((b, i) => { if (b[0] <= tc) ic = i; });
+    if (ic < 0) return { r: null, mode: "gone" };
+    const cut = Object.assign({}, r, { bars: { h1: bars.slice(0, ic + 2) } });
+    if (bars.length >= ic + 3) {   // the candle after the exit candle has closed: freeze
+      LS.set(fk, cut);
+      const idx = LS.get("fx_tc_idx", []).filter((k) => k !== fk).concat([fk]);
+      while (idx.length > 80) { try { localStorage.removeItem(idx.shift()); } catch (e) { } }
+      LS.set("fx_tc_idx", idx);
+      return { r: cut, mode: "frozen" };
+    }
+    return { r: cut, mode: "closing" };
+  }
+  const tradeAvail = (T) => !!tradeSetup(T).r;
   function tradeLogic(w, T, r) {
     const S = snapshot(w), p = S.pairs[T.pair] || {}, b = S.ccy[T.pair.slice(0, 3)] || {}, q = S.ccy[T.pair.slice(3, 6)] || {};
     const m = /FXBM \S+ (FULL|LOW|FLIP|TREND)\s+(FB|FL|TR|EG)?/.exec(T.comment || ""), band = T.log ? T.log.band : m ? m[1] : "";
@@ -923,7 +950,7 @@
     return { fund, tech };
   }
   function tradeChart(w, T) {
-    const L0 = state.live, r = L0 && Array.isArray(L0.setups) ? L0.setups.find((x) => x.pair === T.pair) : null;
+    const S0 = tradeSetup(T), r = S0.r;
     const lg = tradeLogic(w, T, r);
     let bars = r && r.bars ? (r.bars.h1 || []).filter((b) => Array.isArray(b) && b.length >= 5) : [];
     if (bars.length) {   // zoom: from ~15 bars before the measured leg / the entry (whichever is earlier), at least the last 70 bars
@@ -932,7 +959,7 @@
       var full = bars, st0 = Math.max(0, Math.min(k - 15, bars.length - 70));
       bars = bars.slice(st0);
     }
-    if (!bars.length) return { svg: `<p class="mut" style="font-size:12.5px">No H1 bars for ${esc(T.pair)} in the monitor's last update (the pair is not on this week's scan).</p>`, lg };
+    if (!bars.length) return { svg: `<p class="mut" style="font-size:12.5px">${S0.mode === "gone" ? `This trade closed before the oldest H1 bar in the monitor's update and no chart of it was saved on this device.` : `No H1 bars for ${esc(T.pair)} in the monitor's last update (the pair is not on this week's scan).`}</p>`, lg, mode: S0.mode };
     const off = isNum(r.srvOff) ? r.srvOff : 0, dp = T.pair.endsWith("JPY") ? 3 : 5, buy = T.side === "BUY";
     const Lg = biasLeg(Object.assign({}, r, { bias: T.side }), "h1");
     const W = 1000, H = 380, padL = 8, padR = 96, padT = 12, padB = 24, FUT = 14;   // 3-Dec: wider, shorter, 14 empty bars on the right so the live candle and SL/TP sit clear of the labels
@@ -985,6 +1012,7 @@
     const lvl = (v, col, txt) => { if (!isNum(v) || !v) return; const y = Y(v), xa = i0 >= 0 ? X(i0) - cw / 2 : padL;
       g += `<line x1="${xa}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${col}" stroke-width="1.6"/><rect x="${W - padR + 1}" y="${y - 8}" width="${padR - 2}" height="16" rx="3" fill="${col}"/><text x="${W - padR + 5}" y="${y + 4}" font-size="10" fill="#06101f" font-weight="700">${txt} ${v.toFixed(dp)}</text>`; };
     lvl(T.sl, "var(--dn)", "SL"); lvl(T.tp, "var(--up)", "TP"); lvl(T.entry, "var(--info)", "IN");
+    if (T.open && isNum(T.now) && T.now) { const y = Y(T.now); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--gold)" stroke-width="1" stroke-dasharray="3 3"/><text x="${W - padR - 4}" y="${y - 4}" font-size="10" font-weight="700" fill="var(--gold)" text-anchor="end">now ${T.now.toFixed(dp)}</text>`; }
     if (i0 >= 0) { const x = X(i0), y = Y(T.entry);
       g += buy ? `<path d="M${x} ${y + 4} l-7 12 h14 z" fill="var(--info)"/><text x="${x}" y="${y + 28}" font-size="10.5" font-weight="700" fill="var(--info)" text-anchor="middle">ENTRY</text>` : `<path d="M${x} ${y - 4} l-7 -12 h14 z" fill="var(--info)"/><text x="${x}" y="${y - 20}" font-size="10.5" font-weight="700" fill="var(--info)" text-anchor="middle">ENTRY</text>`; }
     if (!T.open && isNum(T.close) && i1 >= 0) { const x = X(i1), y = Y(T.close), col = T.pl >= 0 ? "var(--up)" : "var(--dn)";
@@ -1000,18 +1028,26 @@
     g += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="8" fill="var(--panel)" stroke="var(--line2)" opacity=".94"/>` + lines.map(([t, hd], k) => `<text x="${bx + 10}" y="${by + 16 + k * lh}" font-size="${hd ? 11 : 10.5}" ${hd ? 'font-weight="700" fill="var(--ink)"' : 'fill="var(--ink2)"'}>${hd ? "" : "• "}${esc(t.length > 64 ? t.slice(0, 63) + "…" : t)}</text>`).join("");
     const step = Math.ceil(n / 7);
     for (let i = 0; i < n; i += step) g += `<text x="${X(i)}" y="${H - 8}" font-size="10" fill="var(--muted)" text-anchor="middle">${new Date((bars[i][0] - off) * 1000).toLocaleString("en-GB", { timeZone: "Asia/Karachi", day: "numeric", hour: "2-digit", minute: "2-digit" })}</text>`;
-    return { svg: `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;background:var(--bg);border:1px solid var(--line);border-radius:12px">${g}</svg>`, lg };
+    return { svg: `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;background:var(--bg);border:1px solid var(--line);border-radius:12px">${g}</svg>`, lg, mode: S0.mode };
   }
-  function vTrades(w) {
-    const all = allTrades(w), accts = [...new Set(all.map((t) => t.acct))], pick = state.tradeAcct && accts.includes(state.tradeAcct) ? state.tradeAcct : "all";
-    const list = all.filter((t) => pick === "all" || t.acct === pick);
-    const chips = `<div class="seg" style="display:inline-flex;margin-bottom:12px">${["all"].concat(accts).map((a) => `<button class="${a === pick ? "on" : ""}" data-tacct="${esc(a)}">${a === "all" ? "All accounts" : esc(a)}</button>`).join("")}</div>`;
-    if (!list.length) return chips + `<div class="empty">No open or closed auto-trades yet. Closed trades appear once the account runs monitor 1.21 or later.</div>`;
-    return chips + list.map((T) => { const C = tradeChart(w, T), plc = T.pl >= 0 ? "up" : "dn";
-      const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
-      return `<div class="tradechart" style="margin-top:14px">` + card(`${esc(T.pair)} <span class="${T.side === "BUY" ? "up" : "dn"}">${T.side}</span> <span class="mut" style="font-weight:500">· ${esc(T.acct)} · ${T.lots} lots</span>`,
-        `${T.open ? `<span class="tag info">OPEN</span> since ${tm(T.t0)}` : `<span class="tag ${T.why === "TP" ? "up" : T.why === "SL" ? "dn" : ""}">${esc(T.why || "CLOSED")}</span> ${tm(T.t0)} → ${tm(T.t1)}`} PKT · P/L <b class="${plc}">${isNum(T.pl) ? (T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2) : "–"} ${esc(T.ccy || "")}</b>`,
-        C.svg, `Chart: H1 bars and Dow Fib v14 structure from the OneRoyal monitor's last update (${T.acct !== "OneRoyal" ? T.acct + " prices differ slightly" : "same broker"}). Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit. Alligator (H1): blue jaw 13/8, red teeth 8/5, green lips 5/3.`) + `</div>`; }).join("");
+  function openTradeChart(key) {
+    const all = allTrades(), base = key.split("|").slice(0, 3).join("|");
+    const T = all.find((x) => tcKey(x) === key) || all.find((x) => tcKey(x).startsWith(base + "|"));   // an open trade that has since closed
+    if (!T) return;
+    const w = week(), C = tradeChart(w, T), plc = T.pl >= 0 ? "up" : "dn", k = tcKey(T);
+    const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+    const upd = state.live && state.live.at ? tm(state.live.at) : "";
+    const st = C.mode === "live" ? `<span class="tag info">LIVE</span> redraws with every MT5 update${upd ? ` · last ${upd} PKT` : ""}`
+      : C.mode === "closing" ? `<span class="tag info">LIVE</span> until the H1 candle after the exit closes, then frozen${upd ? ` · last ${upd} PKT` : ""}`
+      : C.mode === "frozen" ? `<span class="tag">FROZEN</span> one H1 candle after the exit, saved on this device` : "";
+    $("#drawer .panel").classList.add("wide");
+    $("#drawer .panel").innerHTML = `<button class="iconbtn close" data-close>Close</button><div data-tcview="${esc(k)}"></div>
+      <h2 style="margin:0">${esc(T.pair)} <span class="${T.side === "BUY" ? "up" : "dn"}">${T.side}</span> <span class="mut" style="font-size:13px;font-weight:500">${esc(T.acct)} · ${T.lots} lots</span></h2>
+      <p class="mut" style="margin:6px 0 4px">${T.open ? `<span class="tag info">OPEN</span> since ${tm(T.t0)}` : `<span class="tag ${T.why === "TP" ? "up" : T.why === "SL" ? "dn" : ""}">${esc(T.why || "CLOSED")}</span> ${tm(T.t0)} → ${tm(T.t1)}`} PKT · P/L <b class="${plc}">${isNum(T.pl) ? (T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2) : "–"} ${esc(T.ccy || "")}</b></p>
+      <p class="mut" style="margin:0 0 12px;font-size:12.5px">${st}</p>
+      ${C.svg}
+      <p class="mut" style="font-size:12px;margin:10px 0 0">H1 bars and Dow Fib v14 structure from the OneRoyal monitor (${T.acct !== "OneRoyal" ? T.acct + " prices differ slightly" : "same broker"}). Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit${T.open ? "; gold dashed = price now" : ""}. Alligator (H1): blue jaw 13/8, red teeth 8/5, green lips 5/3.${T.approx ? " Closed trades carry no SL/TP in the record, so they are rebuilt from the exit at 1R." : ""}</p>`;
+    $("#drawer").classList.add("on");
   }
   function vAbout() {
     const L = state.live;
@@ -1174,7 +1210,7 @@
   window.addEventListener("resize", () => { clearTimeout(fitTables._t); fitTables._t = setTimeout(fitTables, 150); });
 
   document.addEventListener("click", (e) => {
-    const ta = e.target.closest("[data-tacct]"); if (ta) { state.tradeAcct = ta.dataset.tacct; render(); return; }
+    const tc = e.target.closest("[data-tc]"); if (tc) { openTradeChart(tc.dataset.tc); return; }
     const t = e.target.closest("[data-chart],[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#drawer");
     if (!t) return;
     if (t.id === "drawer" && e.target === t) return t.classList.remove("on");
@@ -1330,6 +1366,7 @@
       LS.set("fx_seen", Array.from(new Set([...prevAlerts, ...fresh.map((a) => a.text)])).slice(-200));
     }
     render();
+    const tv = $("#drawer.on [data-tcview]"); if (tv) openTradeChart(tv.dataset.tcview);   // keep an open trade chart live
   }
 
   // Auto-trade pair status: remember expanded / collapsed per account
