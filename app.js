@@ -1015,12 +1015,14 @@
     const cw = (W - padL - padR) / (n + FUT), X = (i) => padL + cw * (i + 0.5), Y = (v) => padT + ((hi - v) / (hi - lo)) * (H - padT - padB);
     let g = "";
     // Fib of the H1 leg in the trade direction, entry zone 38.2-61.8 shaded
+    const labs = [];   // 4-Dec (Aamir): right-axis labels (Fib % and SL/TP/IN/now) are stacked so none overlap
     if (Lg) {
       const s0 = Math.max(0, Math.min(idxOf(Lg.loT), idxOf(Lg.hiT)));
       const zA = Y(Lg.lvl(38.2)), zB = Y(Lg.lvl(61.8));
       g += `<rect x="${X(s0)}" y="${Math.min(zA, zB)}" width="${W - padR - X(s0)}" height="${Math.abs(zB - zA)}" fill="var(--upbg)" opacity=".7"/>`;
       FIBP.forEach((pc) => { const y = Y(Lg.lvl(pc)), key = pc === 38.2 || pc === 61.8;
-        g += `<line x1="${X(s0)}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${pc === 0 || pc === 100 ? "var(--ink2)" : key ? "var(--up)" : "var(--faint)"}" stroke-width="${key ? 1.1 : 0.7}" ${pc === 0 || pc === 100 ? "" : 'stroke-dasharray="4 3"'}/><text x="${W - padR + 4}" y="${y + 3.5}" font-size="10" fill="var(--ink2)">${pc} · ${Lg.lvl(pc).toFixed(dp)}</text>`; });
+        g += `<line x1="${X(s0)}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${pc === 0 || pc === 100 ? "var(--ink2)" : key ? "var(--up)" : "var(--faint)"}" stroke-width="${key ? 1.1 : 0.7}" ${pc === 0 || pc === 100 ? "" : 'stroke-dasharray="4 3"'}/>`;
+        labs.push({ y, box: null, txt: `${pc} · ${Lg.lvl(pc).toFixed(dp)}` }); });
     }
     // risk / reward boxes from entry to exit
     if (i0 >= 0) {
@@ -1053,9 +1055,18 @@
     const ip = idxOf(r.h1PendT); if (isNum(r.h1Pend) && r.h1Pend && ip >= 0) g += `<circle cx="${X(ip)}" cy="${Y(r.h1Pend)}" r="4.5" fill="none" stroke="var(--gold)" stroke-width="2"/><text x="${X(ip) + 7}" y="${Y(r.h1Pend) + 4}" font-size="10" fill="var(--gold)">pending ${r.h1Trend === "UP" ? "HL" : "LH"}</text>`;
     // entry / SL / TP lines and markers
     const lvl = (v, col, txt) => { if (!isNum(v) || !v) return; const y = Y(v), xa = i0 >= 0 ? X(i0) - cw / 2 : padL;
-      g += `<line x1="${xa}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${col}" stroke-width="1.6"/><rect x="${W - padR + 1}" y="${y - 8}" width="${padR - 2}" height="16" rx="3" fill="${col}"/><text x="${W - padR + 5}" y="${y + 4}" font-size="10" fill="#06101f" font-weight="700">${txt} ${v.toFixed(dp)}</text>`; };
+      g += `<line x1="${xa}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${col}" stroke-width="1.6"/>`; labs.push({ y, box: col, txt: `${txt} ${v.toFixed(dp)}` }); };
     lvl(T.sl, "var(--dn)", "SL"); lvl(T.tp, "var(--up)", "TP"); lvl(T.entry, "var(--info)", "IN");
-    if (T.open && isNum(T.now) && T.now) { const y = Y(T.now); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--gold)" stroke-width="1" stroke-dasharray="3 3"/><text x="${W - padR - 4}" y="${y - 4}" font-size="10" font-weight="700" fill="var(--gold)" text-anchor="end">now ${T.now.toFixed(dp)}</text>`; }
+    if (T.open && isNum(T.now) && T.now) { const y = Y(T.now); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--gold)" stroke-width="1" stroke-dasharray="3 3"/>`; labs.push({ y, box: "var(--gold)", txt: `now ${T.now.toFixed(dp)}` }); }
+    { // stack labels: keep order by price, at least 15 px apart, inside the chart; a short tick joins a moved label to its line
+      const gap = 15, top = padT + 7, bot = H - padB - 7;
+      labs.sort((a, b) => a.y - b.y || (a.box ? 1 : -1)); labs.forEach((l, i) => { l.yy = Math.max(l.y, top, i ? labs[i - 1].yy + gap : top); });
+      for (let i = labs.length - 1; i >= 0; i--) labs[i].yy = Math.min(labs[i].yy, i < labs.length - 1 ? labs[i + 1].yy - gap : bot);
+      labs.forEach((l) => { const x0 = W - padR, mv = Math.abs(l.yy - l.y) > 1;
+        if (mv) g += `<path d="M${x0} ${l.y} L${x0 + 4} ${l.yy}" stroke="${l.box || "var(--faint)"}" stroke-width="1" fill="none"/>`;
+        g += l.box ? `<rect x="${x0 + 4}" y="${l.yy - 7.5}" width="${padR - 5}" height="15" rx="3" fill="${l.box}"/><text x="${x0 + 8}" y="${l.yy + 3.5}" font-size="10" fill="#06101f" font-weight="700">${l.txt}</text>`
+          : `<text x="${x0 + 8}" y="${l.yy + 3.5}" font-size="10" fill="var(--ink2)">${l.txt}</text>`; });
+    }
     if (i0 >= 0) { const x = X(i0), y = Y(T.entry);
       g += buy ? `<path d="M${x} ${y + 4} l-7 12 h14 z" fill="var(--info)"/><text x="${x}" y="${y + 28}" font-size="10.5" font-weight="700" fill="var(--info)" text-anchor="middle">ENTRY</text>` : `<path d="M${x} ${y - 4} l-7 -12 h14 z" fill="var(--info)"/><text x="${x}" y="${y - 20}" font-size="10.5" font-weight="700" fill="var(--info)" text-anchor="middle">ENTRY</text>`; }
     if (!T.open && isNum(T.close) && i1 >= 0) { const x = X(i1), y = Y(T.close), col = T.pl >= 0 ? "var(--up)" : "var(--dn)";
