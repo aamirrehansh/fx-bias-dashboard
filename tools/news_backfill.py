@@ -5,7 +5,7 @@ Usage: python3 tools/news_backfill.py [week_id]      (default: last week in week
 Reads data/pulse/actuals_<week>.csv  (date,ccy,event,actual,source; event = plan name, the part before "*" is enough),
 sets those news rows' actual in data/weeks.js (the dashboard scores them actual vs Forex Factory forecast) and rewrites
 data/plan.csv, whose N-row score the MT5 monitor uses until it finds an actual itself:
-backfilled -> actual vs forecast, release + 2h with no actual -> 0, otherwise the Sunday forecast-vs-previous score.
+backfilled -> actual vs forecast, otherwise the Sunday forecast-vs-previous score.
 The monitor re-downloads plan.csv hourly, so its live strength and pair scores follow without a reload.
 Source for actuals (4-Dec, Aamir): Trading Economics indicator pages, read through Aamir's PC browser (cloud is blocked).
 """

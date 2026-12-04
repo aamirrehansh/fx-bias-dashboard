@@ -249,69 +249,69 @@ T,USD,1,Trade Balance
 T,USD,-1,Unemployment Claims
 T,USD,-1,Unemployment Rate
 N,2026-11-30,04:50,JPY,Low,1,0.5,2,2,0,Industrial Production m/m (Japan)
-N,2026-11-30,04:50,JPY,Low,1,0.5,2.7,2.4,0,Retail Sales y/y (Japan)
-N,2026-11-30,05:30,AUD,Low,1,0.5,1.4,1.8,0,Company Gross Operating Profits q/q (Australia)
+N,2026-11-30,04:50,JPY,Low,1,0.5,2.7,2.4,0.5,Retail Sales y/y (Japan)
+N,2026-11-30,05:30,AUD,Low,1,0.5,1.4,1.8,-0.5,Company Gross Operating Profits q/q (Australia)
 N,2026-11-30,05:30,AUD,Low,1,0.5,0.5,0.6,-0.5,Private Sector Credit m/m (Australia)
-N,2026-11-30,10:00,JPY,Low,1,0.5,-6.8,-2.7,0,Housing Starts y/y (Japan)
-N,2026-11-30,12:00,EUR,Low,1,0.5,1.3,2.1,0,Import Price Index m/m (Germany)
+N,2026-11-30,10:00,JPY,Low,1,0.5,-6.8,-2.7,-0.5,Housing Starts y/y (Japan)
+N,2026-11-30,12:00,EUR,Low,1,0.5,1.3,2.1,-0.5,Import Price Index m/m (Germany)
 N,2026-11-30,12:00,EUR,Low,1,0.5,1.5,-2,-0.5,Retail Sales m/m (Germany)
-N,2026-11-30,13:00,CHF,Low,1,0.5,0.2,1.9,0,GDP q/q (Switzerland)
-N,2026-11-30,13:00,CHF,Low,1,0.5,107.9,107.6,0,KOF Economic Barometer (Switzerland)
-N,2026-11-30,14:30,GBP,Low,1,0.5,0.2,0.1,0,M4 Money Supply m/m (United Kingdom)
+N,2026-11-30,13:00,CHF,Low,1,0.5,0.2,1.9,-0.5,GDP q/q (Switzerland)
+N,2026-11-30,13:00,CHF,Low,1,0.5,107.9,107.6,0.5,KOF Economic Barometer (Switzerland)
+N,2026-11-30,14:30,GBP,Low,1,0.5,0.2,0.1,0.5,M4 Money Supply m/m (United Kingdom)
 N,2026-11-30,14:30,GBP,Low,1,0.5,53,53,0,Mortgage Approvals (United Kingdom)
-N,2026-11-30,14:30,GBP,Low,1,0.5,5.6,5.8,0,Net Lending to Individuals m/m (United Kingdom)
-N,2026-11-30,18:30,CAD,High,1,1,-0.1,0,0,GDP m/m (Canada)
+N,2026-11-30,14:30,GBP,Low,1,0.5,5.6,5.8,-0.5,Net Lending to Individuals m/m (United Kingdom)
+N,2026-11-30,18:30,CAD,High,1,1,-0.1,0,-1,GDP m/m (Canada)
 N,2026-11-30,19:45,USD,High,1,1,54.2,55.3,1,Chicago PMI (United States) *theme
 N,2026-11-30,All Day,EUR,Medium,1,0.5,-0.3,-0.2,-0.5,CPI m/m (Germany)
 N,2026-12-01,04:30,JPY,Low,-1,0.5,2.4,2.4,0,Unemployment Rate (Japan)
 N,2026-12-01,04:50,JPY,Low,1,0.5,4.3,1.6,0.5,Capital Expenditure y/y (Japan)
 N,2026-12-01,05:01,GBP,Low,1,0.5,2.4,2.1,-0.5,BRC Shop Price Index y/y (United Kingdom)
-N,2026-12-01,05:30,AUD,Low,1,0.5,-3.7,5.1,0,Building Approvals m/m (Australia)
-N,2026-12-01,05:30,AUD,Low,1,0.5,-25.2,-27.2,0,Current Account (Australia)
+N,2026-12-01,05:30,AUD,Low,1,0.5,-3.7,5.1,-0.5,Building Approvals m/m (Australia)
+N,2026-12-01,05:30,AUD,Low,1,0.5,-25.2,-27.2,0.5,Current Account (Australia)
 N,2026-12-01,05:30,JPY,Low,1,0.5,53.7,53.7,0,au Jibun Bank Manufacturing PMI (Japan)
 N,2026-12-01,12:00,GBP,Low,1,0.5,-0.2,0,0,Nationwide House Price Index m/m (United Kingdom)
 N,2026-12-01,12:30,CHF,Low,1,0.5,1.3,1.6,0.5,Retail Sales y/y (Switzerland)
-N,2026-12-01,13:15,EUR,High,1,1,52.5,52.2,0,HCOB Manufacturing PMI (Spain) *theme
-N,2026-12-01,13:30,CHF,Low,1,0.5,56.4,56.7,0,procure.ch Manufacturing PMI (Switzerland)
-N,2026-12-01,13:45,EUR,High,1,1,49.9,49.4,0,HCOB Manufacturing PMI (Italy) *theme
-N,2026-12-01,13:50,EUR,High,1,1,48,47.9,0,HCOB Manufacturing PMI (France) *theme
+N,2026-12-01,13:15,EUR,High,1,1,52.5,52.2,1,HCOB Manufacturing PMI (Spain) *theme
+N,2026-12-01,13:30,CHF,Low,1,0.5,56.4,56.7,-0.5,procure.ch Manufacturing PMI (Switzerland)
+N,2026-12-01,13:45,EUR,High,1,1,49.9,49.4,1,HCOB Manufacturing PMI (Italy) *theme
+N,2026-12-01,13:50,EUR,High,1,1,48,47.9,1,HCOB Manufacturing PMI (France) *theme
 N,2026-12-01,13:55,EUR,High,1,1,55,55,0,HCOB Manufacturing PMI (Germany) *theme
 N,2026-12-01,14:00,EUR,High,1,1,52.9,52.9,0,HCOB Manufacturing PMI (Euro Area) *theme
 N,2026-12-01,14:30,GBP,Low,1,0.5,52.7,52.7,0,S&P Global/CIPS Manufacturing PMI (United Kingdom)
 N,2026-12-01,15:00,EUR,Medium,1,0.5,2.6,2.6,0,Core CPI y/y (Euro Area)
-N,2026-12-01,15:00,EUR,Medium,1,0.5,3.8,4,0,CPI y/y (Euro Area)
-N,2026-12-01,20:00,USD,High,1,1,55.2,55.5,0,ISM Manufacturing PMI (United States) *theme
-N,2026-12-01,20:00,USD,Medium,1,0.5,7.49,7.52,0,JOLTS Job Openings (United States) *FF orange  not in PDF
-N,2026-12-02,04:50,JPY,Low,1,0.5,-11.2,-13.6,0,Monetary Base y/y (Japan)
-N,2026-12-02,05:30,AUD,High,1,1,0.5,0.4,0,GDP q/q (Australia)
-N,2026-12-02,10:00,JPY,Low,1,0.5,34.7,35,0,Consumer Confidence Index (Japan)
+N,2026-12-01,15:00,EUR,Medium,1,0.5,3.8,4,-0.5,CPI y/y (Euro Area)
+N,2026-12-01,20:00,USD,High,1,1,55.2,55.5,-1,ISM Manufacturing PMI (United States) *theme
+N,2026-12-01,20:00,USD,Medium,1,0.5,7.49,7.52,-0.5,JOLTS Job Openings (United States) *FF orange  not in PDF
+N,2026-12-02,04:50,JPY,Low,1,0.5,-11.2,-13.6,0.5,Monetary Base y/y (Japan)
+N,2026-12-02,05:30,AUD,High,1,1,0.5,0.4,1,GDP q/q (Australia)
+N,2026-12-02,10:00,JPY,Low,1,0.5,34.7,35,-0.5,Consumer Confidence Index (Japan)
 N,2026-12-02,12:30,CHF,High,1,1,-0.3,0.2,0,CPI m/m (Switzerland)
-N,2026-12-02,13:00,EUR,Low,-1,0.5,-4.8,43.1,0,Unemployment Change (Spain)
+N,2026-12-02,13:00,EUR,Low,-1,0.5,-4.8,43.1,0.5,Unemployment Change (Spain)
 N,2026-12-02,14:00,EUR,Low,-1,0.5,6.3,6.3,0,Unemployment Rate (Italy)
 N,2026-12-02,15:00,EUR,Low,-1,0.5,6.5,6.5,0,Unemployment Rate (Euro Area)
-N,2026-12-02,18:15,USD,High,1,1,80,86,0,ADP Nonfarm Employment Change (United States) *theme
-N,2026-12-03,13:15,EUR,High,1,1,56,57.2,0,HCOB Services PMI (Spain) *theme
-N,2026-12-03,13:45,EUR,High,1,1,51.6,52,0,HCOB Services PMI (Italy) *theme
+N,2026-12-02,18:15,USD,High,1,1,80,86,-1,ADP Nonfarm Employment Change (United States) *theme
+N,2026-12-03,13:15,EUR,High,1,1,56,57.2,-1,HCOB Services PMI (Spain) *theme
+N,2026-12-03,13:45,EUR,High,1,1,51.6,52,-1,HCOB Services PMI (Italy) *theme
 N,2026-12-03,13:50,EUR,High,1,1,46.6,46.6,0,HCOB Services PMI (France) *theme
 N,2026-12-03,13:55,EUR,High,1,1,54,54,0,HCOB Services PMI (Germany) *theme
 N,2026-12-03,14:00,EUR,High,1,1,51.2,51.2,0,HCOB Services PMI (Euro Area) *theme
 N,2026-12-03,14:30,GBP,Low,1,0.5,52,52,0,S&P Global/CIPS Services PMI (United Kingdom)
-N,2026-12-03,15:00,EUR,Low,1,0.5,1.4,2.5,0,PPI m/m (Euro Area)
-N,2026-12-03,18:30,CAD,Low,1,0.5,1.1,1,0,Labor Productivity q/q (Canada)
+N,2026-12-03,15:00,EUR,Low,1,0.5,1.4,2.5,-0.5,PPI m/m (Euro Area)
+N,2026-12-03,18:30,CAD,Low,1,0.5,1.1,1,0.5,Labor Productivity q/q (Canada)
 N,2026-12-03,18:30,USD,High,-1,1,188,189,1,Initial Jobless Claims (United States) *theme
-N,2026-12-03,20:00,USD,High,1,1,54.6,54.5,0,ISM Non-Manufacturing PMI (United States) *theme
-N,2026-12-03,20:00,USD,Low,1,0.5,0.4,1.8,0,Factory Orders m/m (United States)
-N,2026-12-04,14:30,EUR,Low,1,0.5,0.3,-0.5,0,Industrial Production m/m (France)
-N,2026-12-04,14:30,GBP,Low,1,0.5,44.3,43.6,0,S&P Global/CIPS Construction PMI (United Kingdom)
+N,2026-12-03,20:00,USD,High,1,1,54.6,54.5,1,ISM Non-Manufacturing PMI (United States) *theme
+N,2026-12-03,20:00,USD,Low,1,0.5,0.4,1.8,-0.5,Factory Orders m/m (United States)
+N,2026-12-04,14:30,EUR,Low,1,0.5,0.3,-0.5,0.5,Industrial Production m/m (France)
+N,2026-12-04,14:30,GBP,Low,1,0.5,44.3,43.6,0.5,S&P Global/CIPS Construction PMI (United Kingdom)
 N,2026-12-04,15:00,EUR,Low,1,0.5,0.1,0.1,0,Retail Sales m/m (Italy)
-N,2026-12-04,15:00,EUR,Low,1,0.5,0.4,-0.7,0,Retail Sales m/m (Euro Area)
-N,2026-12-04,18:30,CAD,High,1,1,20.3,-4.7,0,Employment Change (Canada)
+N,2026-12-04,15:00,EUR,Low,1,0.5,0.4,-0.7,0.5,Retail Sales m/m (Euro Area)
+N,2026-12-04,18:30,CAD,High,1,1,20.3,-4.7,1,Employment Change (Canada)
 N,2026-12-04,18:30,CAD,High,-1,1,6.7,6.7,0,Unemployment Rate (Canada)
-N,2026-12-04,18:30,USD,High,1,1,0.3,0.4,0,Average Hourly Earnings m/m (United States) *theme
+N,2026-12-04,18:30,USD,High,1,1,0.3,0.4,-1,Average Hourly Earnings m/m (United States) *theme
 N,2026-12-04,18:30,USD,High,-1,1,4.1,4.1,0,Unemployment Rate (United States) *theme
-N,2026-12-04,18:30,USD,High,1,1,92,165,0,Nonfarm Payrolls (United States) *theme  FF red  not in PDF
-N,2026-12-04,20:00,CAD,Low,1,0.5,57.5,58.3,0,Ivey PMI s.a. (Canada)
-N,2026-12-04,20:00,USD,Medium,1,0.5,53.1,51.5,0,Michigan Consumer Sentiment (United States)
+N,2026-12-04,18:30,USD,High,1,1,92,165,-1,Nonfarm Payrolls (United States) *theme  FF red  not in PDF
+N,2026-12-04,20:00,CAD,Low,1,0.5,57.5,58.3,-0.5,Ivey PMI s.a. (Canada)
+N,2026-12-04,20:00,USD,Medium,1,0.5,53.1,51.5,0.5,Michigan Consumer Sentiment (United States)
 P,USDJPY,BUY,WATCH,49.7049,0,156.076,159.598,UP,DOWN
 P,NZDUSD,SELL,WATCH,-48.1227,0,0.57103,0.55052,DOWN,DOWN
 P,GBPUSD,SELL,WATCH,-43.1874,0,1.35032,1.31349,DOWN,DOWN

@@ -1,13 +1,13 @@
 date,ccy,event,actual,source
-2026-11-30,AUD,Private Sector Credit m/m (Australia),0.4,Trading Economics
-2026-11-30,EUR,Retail Sales m/m (Germany),0.5,Trading Economics
-2026-11-30,CHF,GDP q/q (Switzerland),0.2,Trading Economics
-2026-11-30,USD,Chicago PMI (United States),57.4,MT5 'MNI Chicago Business Barometer'
-2026-11-30,EUR,CPI m/m (Germany),-0.5,Trading Economics (prelim)
-2026-12-01,JPY,Unemployment Rate (Japan),2.4,Trading Economics
-2026-12-01,JPY,Capital Expenditure y/y (Japan),5.4,Trading Economics
-2026-12-01,GBP,BRC Shop Price Index y/y (United Kingdom),2.2,Trading Economics
-2026-12-01,GBP,Nationwide House Price Index m/m (United Kingdom),-0.2,Trading Economics
-2026-12-01,CHF,Retail Sales y/y (Switzerland),3.8,Trading Economics
-2026-12-02,CHF,CPI m/m (Switzerland),-0.3,Trading Economics
-2026-12-03,USD,Initial Jobless Claims (United States),181,Trading Economics
+2026-11-30,AUD,Private Sector Credit m/m (Australia),0.4,Forex Factory
+2026-11-30,EUR,Retail Sales m/m (Germany),0.5,Forex Factory
+2026-11-30,CHF,GDP q/q (Switzerland),-0.1,Forex Factory
+2026-11-30,USD,Chicago PMI (United States),57.4,Forex Factory
+2026-11-30,EUR,CPI m/m (Germany),-0.5,Forex Factory (prelim)
+2026-12-01,JPY,Unemployment Rate (Japan),2.4,Forex Factory
+2026-12-01,JPY,Capital Expenditure y/y (Japan),5.4,Forex Factory
+2026-12-01,GBP,BRC Shop Price Index y/y (United Kingdom),2.2,Forex Factory
+2026-12-01,GBP,Nationwide House Price Index m/m (United Kingdom),-0.2,Forex Factory
+2026-12-01,CHF,Retail Sales y/y (Switzerland),3.8,Forex Factory
+2026-12-02,CHF,CPI m/m (Switzerland),-0.3,Forex Factory
+2026-12-03,USD,Initial Jobless Claims (United States),181,Forex Factory
