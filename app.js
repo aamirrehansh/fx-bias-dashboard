@@ -901,7 +901,7 @@
     (A.positions || []).forEach((p) => out.push({ acct: name, open: true, pair: p.sym.slice(0, 6), sym: p.sym, side: p.side, lots: p.lots, entry: +p.open, sl: +p.sl, tp: +p.tp, now: +p.now, pl: p.pl, t0: p.since, comment: p.comment || "", log: op.find((o) => o.pair === p.sym.slice(0, 6) && Math.abs(new Date(o.at) - new Date(p.since)) < 3 * 3600e3), ccy: A.ccy }));
     (A.closed || []).forEach((c) => { const e = +c.open, x = +c.close, d = x - e;   // closed deals carry no SL/TP: rebuild them from the exit (TP = 1R)
       const sl = c.why === "SL" ? x : c.why === "TP" ? e - d : null, tp = c.why === "TP" ? x : c.why === "SL" ? e - d : null;
-      out.push({ acct: name, open: false, pair: c.sym.slice(0, 6), sym: c.sym, side: c.side, lots: c.lots, entry: e, close: x, sl, tp, approx: true, pl: c.pl, why: c.why, t0: c.opened, t1: c.at, comment: /FXBM/.test(c.comment || "") ? c.comment : A.role === "SOLO" && /FTMO/i.test(name) ? "FXBM X TREND TR" : "", ccy: A.ccy }); });
+      out.push({ acct: name, open: false, pair: c.sym.slice(0, 6), sym: c.sym, side: c.side, lots: c.lots, entry: e, close: x, sl, tp, approx: true, pl: c.pl, why: c.why, t0: c.opened, t1: c.at, log: op.find((o) => o.pair === c.sym.slice(0, 6) && Math.abs(new Date(o.at) - new Date(c.opened)) < 3 * 3600e3), comment: /FXBM/.test(c.comment || "") ? c.comment : A.role === "SOLO" && /FTMO/i.test(name) ? "FXBM X TREND TR" : "", ccy: A.ccy }); });
     return out;
   }
   function allTrades() {
@@ -934,19 +934,61 @@
     return { r: cut, mode: "closing" };
   }
   const tradeAvail = (T) => !!tradeSetup(T).r;
+  // 4-Dec (Aamir): one-line BabyPips / COT / seasonal comments per trade
+  function bpNote(w, ccy) {
+    const M = w.macroPulse; if (!M) return null;
+    const r = (M.rows || []).find((x) => x.ccy === ccy);
+    let txt = "", at = "";
+    (M.entries || []).slice().sort((a, b) => String(a.utc).localeCompare(String(b.utc))).forEach((e) => {
+      if (e.kind === "recap") String(e.drivers || "").split(/;\s*/).forEach((seg) => { const i = seg.indexOf(":"); if (i > 0 && seg.slice(0, i).split("/").map((x) => x.trim()).includes(ccy)) { txt = seg.slice(i + 1).trim(); at = e.utc; } });
+      else if (e.score && e.score[ccy] !== undefined) { txt = String(e.drivers || ""); at = e.utc; }
+    });
+    return { score: r ? r.adjRaw : null, net: r ? r.net : null, txt, at };
+  }
+  const short = (t, n) => (t.length > n ? t.slice(0, n - 1).trim() + "…" : t);
+  function fundExtra(w, T, b, q) {
+    const B = T.pair.slice(0, 3), Q = T.pair.slice(3, 6), sgn = T.side === "BUY" ? 1 : -1;
+    const verdict = (d) => (!isNum(d) || Math.abs(d) < 1e-9 ? "neutral" : d * sgn > 0 ? "supports " + T.side : "against " + T.side);
+    // BabyPips
+    const nb = bpNote(w, B), nq = bpNote(w, Q);
+    const bpTx = (c, n) => `${c} ${n && isNum(n.score) ? sg(n.score, 1) : "–"}${n && n.txt ? ` “${short(n.txt, 46)}”` : ""}`;
+    const bp = nb || nq ? `BabyPips: ${bpTx(B, nb)} vs ${bpTx(Q, nq)} → ${verdict(nb && nq && isNum(nb.score) && isNum(nq.score) ? nb.score - nq.score : null)}` : "BabyPips: no pulse this week";
+    // COT
+    const kf = (v) => (Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + "k" : String(Math.round(v)));
+    const ct = (c, x) => `${c} net ${isNum(x.cotCurr) ? kf(x.cotCurr) : "–"}${x.cotParts && isNum(x.cotParts.changePct) ? ` (${sg(x.cotParts.changePct, 1)}% w/w)` : isNum(x.cotChg) ? ` (${sg(x.cotChg, 0)})` : ""}${isNum(x.rsi52) ? `, RSI ${x.rsi52.toFixed(0)}` : ""}`;
+    const cot = `COT: ${ct(B, b)} vs ${ct(Q, q)} → ${verdict(isNum(b.cot) && isNum(q.cot) ? b.cot - q.cot : null)}`;
+    // Seasonal (insights.js 'seasonal' = 10y % of years up for this month; model score = 50% MT5 stretch + 50% 10y score)
+    const I = window.FXINSIGHT, si = (c) => (I && Array.isArray(I.seasonal) ? I.seasonal.find((x) => x.ccy === c) : null);
+    const se = (c, x) => { const s0 = si(c); return `${c} ${s0 && isNum(s0.pctUp10y) ? s0.pctUp10y.toFixed(0) + "% yrs up" : ""}${isNum(x.seas) ? ` (${sg(x.seas * 100, 0)})` : ""}`; };
+    const seas = `Seasonal (10y): ${se(B, b)} vs ${se(Q, q)} → ${verdict(isNum(b.seas) && isNum(q.seas) ? b.seas - q.seas : null)}`;
+    return [bp, cot, seas];
+  }
+  function fibState(ret) {
+    if (!isNum(ret)) return "";
+    if (ret < 0) return "beyond the leg end = continuation (new " + "extreme)";
+    if (ret < 23.6) return "shallow = continuation";
+    if (ret < 38.2) return "pullback starting (23.6–38.2)";
+    if (ret <= 61.8) return "retracement in the 38.2–61.8 entry zone";
+    if (ret <= 100) return "deep retracement (>61.8, late)";
+    return "leg broken (>100)";
+  }
   function tradeLogic(w, T, r) {
     const S = snapshot(w), p = S.pairs[T.pair] || {}, b = S.ccy[T.pair.slice(0, 3)] || {}, q = S.ccy[T.pair.slice(3, 6)] || {};
     const m = /FXBM \S+ (FULL|LOW|FLIP|TREND)\s+(FB|FL|TR|EG)?/.exec(T.comment || ""), band = T.log ? T.log.band : m ? m[1] : "";
     const code = T.log ? ({ FIBBREAK: "FB", FLIP: "FL", TREND: "TR", ENGULF: "EG" })[T.log.trig] : m ? m[2] : "";
-    const trig = code === "FB" ? `Fib-break: pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : " 38.2–61.8%"}, close beyond next Fib` : code === "FL" ? "H1 flip to bias + Alligator open" : code === "TR" ? "Trend mode: H1 trend = bias" : code === "EG" ? "Engulfing in the entry zone" : "trigger not in the closed-trade record";
     const pip = T.pair.endsWith("JPY") ? 0.01 : 0.0001, slP = isNum(T.sl) && T.sl ? Math.abs(T.entry - T.sl) / pip : null, tpP = isNum(T.tp) && T.tp ? Math.abs(T.tp - T.entry) / pip : null;
     const stTx = (c) => `${c.ccy || ""} ${isNum(c.strength) ? sg(c.strength) : "–"}${c.fundBias ? ` · Fund ${c.fundBias}` : ""}${isNum(c.macro) ? ` · Macro ${sg(c.macro * 100, 0)}` : ""}`;
     const want = T.side === "BUY" ? "UP" : "DOWN", d1 = r ? r.d1Trend : (p.tech && p.tech.d1), h1 = r ? r.h1Trend : "";
-    const dL = r ? biasLeg(r, "d1") : null;
-    const fund = [`Score ${isNum(p.score) ? sg(p.score) : "–"} now (Sunday ${isNum(p.planScore) ? sg(p.planScore) : "–"}) · ${p.tier || "–"}`, `Base ${stTx(b)}`, `Quote ${stTx(q)}`];
-    const tech = [`D1 Dow trend ${d1 || "–"}${d1 ? (d1 === want ? " (with bias)" : " (against)") : ""}${T.log && isNum(T.log.d1Ret) ? ` · D1 retraced ${T.log.d1Ret.toFixed(0)}%` : dL && isNum(dL.ret) ? ` · D1 retraced ${dL.ret.toFixed(0)}%` : ""}`, `H1 trend ${h1 || "–"} · ${trig}`,
-      `${band ? band + " band · " : ""}SL ${slP != null ? slP.toFixed(1) : "–"} pips · TP ${tpP != null ? tpP.toFixed(1) : "–"} pips${T.approx ? " (1R, rebuilt from exit)" : ` (${slP && tpP ? (tpP / slP).toFixed(1) : "–"}R)`}`];
-    if (!T.open) tech.push(`Closed ${T.why || ""} at ${T.close} · ${(T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2)} ${T.ccy || ""}`);
+    const dL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "d1") : null, hL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "h1") : null;
+    const fund = [`Score ${isNum(p.score) ? sg(p.score) : "–"} now (Sunday ${isNum(p.planScore) ? sg(p.planScore) : "–"}) · ${p.tier || "–"}`, `Base ${stTx(b)}`, `Quote ${stTx(q)}`].concat(fundExtra(w, T, b, q));
+    const wt = (t) => (t ? (t === want ? " (with the trade)" : " (against the trade)") : "");
+    const entryType = code === "FB" ? `Retracement entry: H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8, then close beyond the next Fib` : code === "FL" ? "Continuation entry: H1 flip to the trade side + Alligator open" : code === "TR" ? "Continuation entry: trend mode, H1 trend = bias" : code === "EG" ? "Retracement entry: engulfing in the entry zone" : "Entry type not in the closed-trade record";
+    const nowFib = hL && isNum(hL.ret) ? ` · ${T.open ? "now" : "at the chart end"} ${hL.ret.toFixed(0)}% of the H1 leg, ${fibState(hL.ret)}` : "";
+    const dp = T.pair.endsWith("JPY") ? 3 : 5, px = (v) => (isNum(v) && v ? (+v).toFixed(dp) : "–");
+    const tech = [`Daily trend: ${d1 || "–"}${wt(d1)}${T.log && isNum(T.log.d1Ret) ? ` · D1 retraced ${T.log.d1Ret.toFixed(0)}% at entry` : dL && isNum(dL.ret) ? ` · D1 retraced ${dL.ret.toFixed(0)}%` : ""}`,
+      `H1 trend: ${h1 || "–"}${wt(h1)}`,
+      `Fib bias: ${entryType}${nowFib}`,
+      `Entry ${px(T.entry)} · SL ${px(T.sl)}${slP != null ? ` (${slP.toFixed(1)}p)` : ""} · TP ${px(T.tp)}${tpP != null ? ` (${tpP.toFixed(1)}p)` : ""} · ${T.approx ? "1R, rebuilt from exit" : slP && tpP ? (tpP / slP).toFixed(1) + "R" : ""}${band ? " · " + band + " band" : ""}${!T.open ? ` · closed ${T.why || ""} at ${T.close} (${(T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2)} ${T.ccy || ""})` : ""}`];
     return { fund, tech };
   }
   function tradeChart(w, T) {
@@ -1017,15 +1059,6 @@
       g += buy ? `<path d="M${x} ${y + 4} l-7 12 h14 z" fill="var(--info)"/><text x="${x}" y="${y + 28}" font-size="10.5" font-weight="700" fill="var(--info)" text-anchor="middle">ENTRY</text>` : `<path d="M${x} ${y - 4} l-7 -12 h14 z" fill="var(--info)"/><text x="${x}" y="${y - 20}" font-size="10.5" font-weight="700" fill="var(--info)" text-anchor="middle">ENTRY</text>`; }
     if (!T.open && isNum(T.close) && i1 >= 0) { const x = X(i1), y = Y(T.close), col = T.pl >= 0 ? "var(--up)" : "var(--dn)";
       g += `<circle cx="${x}" cy="${y}" r="5" fill="${col}"/><text x="${x + 8}" y="${y + 4}" font-size="10.5" font-weight="700" fill="${col}">${esc(T.why || "EXIT")}</text>`; }
-    // text box with the trade logic, placed in the emptiest corner of the plot
-    const lines = [["Fundamental", 1]].concat(lg.fund.map((x) => [x, 0]), [["Technical", 1]], lg.tech.map((x) => [x, 0]));
-    const bw = 370, lh = 13.5, bh = lines.length * lh + 14, plotR = W - padR;
-    const mid = (padL + plotR) / 2 - bw / 2, cands = [[padL + 6, padT + 4], [padL + 6, H - padB - bh - 4], [mid, padT + 4], [mid, H - padB - bh - 4]];   // left / middle only: the right side holds the live candle and trade levels
-    let best = cands[0], bc = 1e9;
-    cands.forEach(([bx, by]) => { let c = 0; bars.forEach((b, i) => { const x = X(i); if (x < bx || x > bx + bw) return; const yH = Y(b[2]), yL = Y(b[3]); if (yL >= by && yH <= by + bh) c += 1; });
-      [T.entry, T.sl, T.tp].forEach((v) => { if (isNum(v) && v) { const y = Y(v); if (y >= by && y <= by + bh && bx + bw > (i0 >= 0 ? X(i0) : padL)) c += 4; } }); if (c < bc) { bc = c; best = [bx, by]; } });
-    const [bx, by] = best;
-    g += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="8" fill="var(--panel)" stroke="var(--line2)" opacity=".94"/>` + lines.map(([t, hd], k) => `<text x="${bx + 10}" y="${by + 16 + k * lh}" font-size="${hd ? 11 : 10.5}" ${hd ? 'font-weight="700" fill="var(--ink)"' : 'fill="var(--ink2)"'}>${hd ? "" : "• "}${esc(t.length > 64 ? t.slice(0, 63) + "…" : t)}</text>`).join("");
     const step = Math.ceil(n / 7);
     for (let i = 0; i < n; i += step) g += `<text x="${X(i)}" y="${H - 8}" font-size="10" fill="var(--muted)" text-anchor="middle">${new Date((bars[i][0] - off) * 1000).toLocaleString("en-GB", { timeZone: "Asia/Karachi", day: "numeric", hour: "2-digit", minute: "2-digit" })}</text>`;
     return { svg: `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;background:var(--bg);border:1px solid var(--line);border-radius:12px">${g}</svg>`, lg, mode: S0.mode };
@@ -1046,6 +1079,7 @@
       <p class="mut" style="margin:6px 0 4px">${T.open ? `<span class="tag info">OPEN</span> since ${tm(T.t0)}` : `<span class="tag ${T.why === "TP" ? "up" : T.why === "SL" ? "dn" : ""}">${esc(T.why || "CLOSED")}</span> ${tm(T.t0)} → ${tm(T.t1)}`} PKT · P/L <b class="${plc}">${isNum(T.pl) ? (T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2) : "–"} ${esc(T.ccy || "")}</b></p>
       <p class="mut" style="margin:0 0 12px;font-size:12.5px">${st}</p>
       ${C.svg}
+      <div class="grid g2" style="margin-top:12px;gap:12px">${[["Fundamental", C.lg.fund], ["Technical", C.lg.tech]].map(([hd, xs]) => `<div style="background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:10px 14px"><b>${hd}</b><ul style="margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.5">${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}</div>
       <p class="mut" style="font-size:12px;margin:10px 0 0">H1 bars and Dow Fib v14 structure from the OneRoyal monitor (${T.acct !== "OneRoyal" ? T.acct + " prices differ slightly" : "same broker"}). Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit${T.open ? "; gold dashed = price now" : ""}. Alligator (H1): blue jaw 13/8, red teeth 8/5, green lips 5/3.${T.approx ? " Closed trades carry no SL/TP in the record, so they are rebuilt from the exit at 1R." : ""}</p>`;
     $("#drawer").classList.add("on");
   }
