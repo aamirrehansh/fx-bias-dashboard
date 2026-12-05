@@ -35,6 +35,9 @@ WEEKS = [
      {"tracked": "data/pulse/tracked_2026-11-29.csv",
       "macro": ("data/pulse/babypips_2026-11-30.csv", "data/pulse/babypips_notes_2026-11-30.csv"),
       "reweight": True}),  # first Sunday build with 40/15/5/10/30 + Fund/COT/Macro blends in the workbook itself
+    ("2026-12-07", "7–11 Dec 2026", "Final_Weekly_Model_7-11_Dec_2026.xlsx", "final",
+     {"calc": "Final_7-11Dec_calc.xlsx", "tracked": "data/pulse/tracked_2026-12-06.csv",
+      "reweight": True}),  # 5-Dec build; macro = last week's final BabyPips until the new weekly BabyPips (Aamir)
 ]
 
 
