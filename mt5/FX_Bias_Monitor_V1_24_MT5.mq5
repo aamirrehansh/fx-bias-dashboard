@@ -96,7 +96,7 @@ input double ScoreAlertDrop = 15.0;    // alert if |score| weakens by this much 
 input double ConvictionLine = 25.0;    // alert if |score| falls below this (from above)
 input bool   AlertWatchPairs= true;    // include WATCH / RESERVE pairs in alerts
 input string GitHubToken    = "";      // fine-grained token: Contents read/write on fx-bias-dashboard only (blank = no upload)
-input string GitHubRepo     = "aamirrehansh/fx-bias-dashboard";
+input string GitHubRepo     = "aamirrehansh/fx-bias-private";   // 6-Dec: account data goes to the PRIVATE repo
 input string GitHubBranch   = "live";
 input int    PublishMinutes = 10;      // upload live.json at most every N minutes (and on any alert)
 input bool   UseForexFactory= true;    // read actuals from forexfactory.com when the MT5 calendar has none
