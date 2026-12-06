@@ -1,0 +1,59 @@
+# 6-Dec-2026 (Aamir): the EAs upload their full live files to the PRIVATE repo aamirrehansh/fx-bias-private (branch 'live').
+# This job copies only the public part (model feed + 5ers trades with entry/SL/TP, no balances, $ P/L, lots or other
+# accounts) to this public repo's 'live' branch, which the shared dashboard reads.
+# Needs the repo secret PRIVATE_DATA_TOKEN: a fine-grained token with Contents: Read-only on fx-bias-private.
+name: Publish public live data
+on:
+  schedule:
+    - cron: "*/5 * * * 0-5"   # every 5 min Sun-Fri (UTC); GitHub may run it a few minutes late
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: public-live
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: src
+          sparse-checkout: tools/publish_public.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          ref: live
+          path: pub
+          fetch-depth: 1
+      - name: Fetch private live files
+        id: fetch
+        env:
+          TOKEN: ${{ secrets.PRIVATE_DATA_TOKEN }}
+        run: |
+          mkdir -p priv
+          if [ -z "$TOKEN" ]; then echo "PRIVATE_DATA_TOKEN not set, skipping"; echo "ok=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          got=0
+          for f in live.json live_5ers.json; do
+            if curl -fsS -o "priv/$f" -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.raw+json" \
+                 "https://api.github.com/repos/aamirrehansh/fx-bias-private/contents/data/$f?ref=live"; then got=1; else rm -f "priv/$f"; echo "$f not available"; fi
+          done
+          echo "ok=$got" >> "$GITHUB_OUTPUT"
+      - name: Build public files
+        if: steps.fetch.outputs.ok == '1'
+        run: python3 -I src/tools/publish_public.py priv pub/data
+      - name: Commit
+        if: steps.fetch.outputs.ok == '1'
+        working-directory: pub
+        run: |
+          git config user.name "fx-bias-public-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A data
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git commit -q -m "public live $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push -q origin HEAD:live
+      - name: Remove fetched private copies
+        if: always()
+        run: rm -rf priv
