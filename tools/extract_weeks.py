@@ -35,6 +35,9 @@ WEEKS = [
      {"tracked": "data/pulse/tracked_2026-11-29.csv",
       "macro": ("data/pulse/babypips_2026-11-30.csv", "data/pulse/babypips_notes_2026-11-30.csv"),
       "reweight": True}),  # first Sunday build with 40/15/5/10/30 + Fund/COT/Macro blends in the workbook itself
+    ("2026-12-07", "7–11 Dec 2026", "Final_Weekly_Model_7-11_Dec_2026.xlsx", "final",
+     {"calc": "Final_7-11Dec_calc.xlsx", "tracked": "data/pulse/tracked_2026-12-06.csv",
+      "reweight": True}),  # 5-Dec build; macro = last week's final BabyPips until the new weekly BabyPips (Aamir)
 ]
 
 
@@ -698,6 +701,9 @@ def news_plan_score(e):
     """Score the EA uses for a news row until the MT5 calendar gives it an actual.
     Backfilled actual (data/pulse/actuals_<week>.csv) -> actual vs forecast; otherwise the Sunday score."""
     a, fc = e.get("actual"), e.get("forecast")
+    if "miss" in e:  # sized News rule (tools/news_sized.py)
+        from news_sized import row_score
+        return row_score(e)
     if isinstance(a, (int, float)) and isinstance(fc, (int, float)):
         d = a - fc
         return (1 if d > 0 else -1 if d < 0 else 0) * (e.get("polarity") or 1) * e["weight"] or 0
@@ -711,7 +717,8 @@ def write_plan(weeks, path):
     n = lambda v: "" if v is None else ("%.6g" % v)
     L = ["WEEK,%s,%s,%s" % (w["id"], w["end"], clean(w["label"]))]
     wt = w["weights"]
-    L.append("W,%s,%s,%s,%s,%s,%s" % (tuple(n(wt[k]) for k in ("fund", "cot", "seas", "news", "macro")) + (n(wt.get("newsMinW", 2)),)))
+    L.append("W,%s,%s,%s,%s,%s,%s" % (tuple(n(wt[k]) for k in ("fund", "cot", "seas", "news", "macro")) + (n(wt.get("newsMinW", 2)),))
+             + (",1" if wt.get("newsRule") == "sized" else ""))  # 8th field 1 = sized News rule (EA V1.25+)
     mpm = {r["ccy"]: r["macro"] for r in (w.get("macroPulse") or {}).get("rows", [])}  # macro pulse replaces Sunday Macro
     for c in w["currencies"]:
         L.append("C,%s,%s,%s,%s,%s,%s,%s" % (c["ccy"], n(c["fund"]), n(c["cot"]), n(c["seas"]), n(c["news"]), n(mpm.get(c["ccy"], c["macro"])), n(c["strength"])))
@@ -727,6 +734,8 @@ def write_plan(weeks, path):
             continue
         L.append("N,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s" % (e["date"], clean(e["time"]), e["ccy"], clean(e["impact"]), n(e["polarity"]), n(e["weight"]),
                                                     n(e["forecast"]), n(e["previous"]), n(news_plan_score(e)), clean(e["event"])))
+        if "miss" in e:  # usual miss in plan units for the row above; -1 = no table entry (sign x tier weight)
+            L.append("NZ,%s" % ("-1" if e["miss"] is None else n(e["miss"])))
     for p in w["pairs"]:
         t = p.get("tech") or {}
         L.append("P,%s,%s,%s,%s,%s,%s,%s,%s,%s" % (p["pair"], p["bias"], p["tier"], n(p["score"]), n(p.get("risk") or 0), n(t.get("d1Fail")), n(t.get("h1Fail")),
@@ -749,6 +758,9 @@ def main(out):
         body = extract_opt2(wb) if kind == "opt2" else extract_final(wb)
         base.update(body)
         base["file"] = fn
+        if wid >= "2026-12-07" and base.get("weights"):
+            from news_sized import apply_sized  # Aamir 6-Dec: High-only, surprise-sized News (same rule in app.js and the EA)
+            apply_sized(base)
         ups = []
         for upd in extra.get("updates", []):
             ts, cfile, note = upd[:3]

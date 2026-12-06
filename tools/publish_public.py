@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Build the PUBLIC live files from the private ones (6-Dec-2026, Aamir).
+
+The MT5 EAs upload their full live files (balances, $ P/L, lots, risk, all accounts) to the PRIVATE repo
+aamirrehansh/fx-bias-private, branch 'live'. This script writes the public copies that the shared dashboard reads:
+
+  data/live.json       model feed (scores, setups, news, alerts...). autoTrade -> only the 5ers per-pair status.
+  data/live_5ers.json  5ers trades: pair, side, entry, SL, TP, now, times, exit reason. No lots / $ / balance.
+  (no FTMO or OneRoyal trade files)
+
+Closed deals carry no SL/TP, so SL/TP seen while a trade was open are kept from the previous public file.
+
+usage: publish_public.py <private_dir> <public_dir>
+"""
+import json, os, re, sys
+
+POS_KEYS = ["sym", "side", "open", "sl", "tp", "now", "since"]
+CLOSED_KEYS = ["sym", "side", "open", "close", "sl", "tp", "why", "opened", "at"]
+PRIVATE_WORDS = re.compile(r"risk|lot|\$|balance|equity|margin", re.I)
+
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def keep(o, keys):
+    return {k: o[k] for k in keys if k in o}
+
+
+def scrub_status(st):
+    out = []
+    for x in st or []:
+        x = str(x)
+        out.append(x.split(" ")[0] + " skipped (size)" if PRIVATE_WORDS.search(x) else x)
+    return out
+
+
+def main(priv, pub):
+    full = load(os.path.join(priv, "live.json"))
+    five = load(os.path.join(priv, "live_5ers.json"))
+    if not full and not five:
+        print("no private files, nothing to publish")
+        return 0
+    os.makedirs(pub, exist_ok=True)
+    A5 = (five or {}).get("autoTrade") or {}
+
+    if full:
+        j = {k: v for k, v in full.items() if k != "autoTrade"}
+        j["autoTrade"] = {"status": scrub_status(A5.get("status"))}
+        with open(os.path.join(pub, "live.json"), "w", encoding="utf-8") as f:
+            json.dump(j, f, separators=(",", ":"))
+
+    if five:
+        prev = load(os.path.join(pub, "live_5ers.json")) or {}
+        pa = prev.get("autoTrade") or {}
+        known = {}  # (sym, opened) -> (sl, tp) recorded while open
+        for p in pa.get("positions") or []:
+            if p.get("sl") and p.get("tp"):
+                known[(p.get("sym"), p.get("since"))] = (p["sl"], p["tp"])
+        for c in pa.get("closed") or []:
+            if c.get("sl") and c.get("tp"):
+                known[(c.get("sym"), c.get("opened"))] = (c["sl"], c["tp"])
+        closed = []
+        for c in A5.get("closed") or []:
+            r = keep(c, CLOSED_KEYS)
+            k = (c.get("sym"), c.get("opened"))
+            if k in known:
+                r["sl"], r["tp"] = known[k]
+            closed.append(r)
+        out = {"week": five.get("week", ""), "at": five.get("at"),
+               "autoTrade": {"account": "5ers", "public": True, "on": A5.get("on", True),
+                             "status": scrub_status(A5.get("status")),
+                             "positions": [keep(p, POS_KEYS) for p in A5.get("positions") or []],
+                             "closed": closed}}
+        with open(os.path.join(pub, "live_5ers.json"), "w", encoding="utf-8") as f:
+            json.dump(out, f, separators=(",", ":"))
+
+    stale = os.path.join(pub, "live_ftmo.json")
+    if os.path.exists(stale):
+        os.remove(stale)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1], sys.argv[2]))

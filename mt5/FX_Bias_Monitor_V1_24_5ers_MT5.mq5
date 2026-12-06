@@ -1,5 +1,10 @@
 //+------------------------------------------------------------------+
 //| FX_Bias_Monitor_V1_24_5ers_MT5.mq5 (SOLO defaults, 0.5% / 0.25%)  |
+//| V1.25 (6-Dec, Aamir): sized High-only News, same as dashboard:  |
+//|   plan W row 8th field 1 + "NZ,<usual miss>" after each N row.   |
+//|   Released High row = (actual-forecast) x pol / usual miss, cap  |
+//|   +-3, x tier weight (2 = jobs/CPI/PCE/rates); Med/Low weight 0. |
+//|   News factor capped +-1. Pulse, Macro, trading rules unchanged. |
 //| V1.24b (4-Dec, Aamir): NO-HEDGE GUARD. Before every entry (own  |
 //|   trigger, trend mode, FOLLOWER copy) the EA checks ALL open     |
 //|   positions and pending orders on that symbol (any magic,        |
@@ -81,7 +86,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.24"
+#property version   "1.25"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -96,8 +101,8 @@ input bool   PushKeyOnly    = true;    // 1.06: phone push + popup only for NEW 
 input double ScoreAlertDrop = 15.0;    // alert if |score| weakens by this much vs plan
 input double ConvictionLine = 25.0;    // alert if |score| falls below this (from above)
 input bool   AlertWatchPairs= true;    // include WATCH / RESERVE pairs in alerts
-input string GitHubToken    = "";      // fine-grained token: Contents read/write on fx-bias-dashboard only (blank = no upload)
-input string GitHubRepo     = "aamirrehansh/fx-bias-dashboard";
+input string GitHubToken    = "";      // fine-grained token: Contents read/write on fx-bias-private (blank = no upload)
+input string GitHubRepo     = "aamirrehansh/fx-bias-private";   // 6-Dec: account data goes to the PRIVATE repo
 input string GitHubBranch   = "live";
 input int    PublishMinutes = 10;      // upload live.json at most every N minutes (and on any alert)
 input bool   UseForexFactory= true;    // read actuals from forexfactory.com when the MT5 calendar has none
@@ -209,9 +214,11 @@ struct NewsRow
    ulong    valueId;
    double   actual, score;
    double   usedFc;       // 1.10: forecast the release was scored against
+   double   miss;         // 1.25: usual miss in plan units (NZ row); EMPTY_VALUE = old rule, -1 = no table entry
    string   src;          // 1.10: MT5 / ForexFactory
 };
 NewsRow  gNews[];
+bool     gNewsSized=false;   // 1.25: plan W row field 8 = 1
 
 struct PairRow
 {
@@ -382,7 +389,8 @@ bool ParsePlan(const string txt)
       string f[]; int k=StringSplit(ln,',',f);
       if(k<2) continue;
       if(f[0]=="WEEK" && k>=4){ gWeekId=f[1]; gWeekEnd=f[2]; gWeekLabel=f[3]; }
-      else if(f[0]=="W" && k>=6){ wFund=Num(f[1]); wCot=Num(f[2]); wSeas=Num(f[3]); wNews=Num(f[4]); wMacro=Num(f[5]); if(k>=7 && Num(f[6])!=EMPTY_VALUE) newsMinW=Num(f[6]); }
+      else if(f[0]=="W" && k>=6){ wFund=Num(f[1]); wCot=Num(f[2]); wSeas=Num(f[3]); wNews=Num(f[4]); wMacro=Num(f[5]); if(k>=7 && Num(f[6])!=EMPTY_VALUE) newsMinW=Num(f[6]); gNewsSized=(k>=8 && StringToInteger(f[7])==1); }
+      else if(f[0]=="NZ" && k>=2){ int m=ArraySize(gNews); if(m>0){ double v=Num(f[1]); gNews[m-1].miss=(v==EMPTY_VALUE ? -1 : v); } }
       else if(f[0]=="C" && k>=8)
       {
          int c=CcyIdx(f[1]); if(c<0) continue;
@@ -411,7 +419,7 @@ bool ParsePlan(const string txt)
          if(r.pol==EMPTY_VALUE) r.pol=1; if(r.w==EMPTY_VALUE) r.w=0.5; if(r.planScore==EMPTY_VALUE) r.planScore=0;
          string dd=r.date; StringReplace(dd,"-",".");
          r.tUtc=StringToTime(dd+" "+(r.time=="" ? "00:00" : r.time))-5*3600;   // PKT = UTC+5
-         r.matched=false; r.released=false; r.diagDone=false; r.valueId=0; r.actual=EMPTY_VALUE; r.score=r.planScore; r.usedFc=EMPTY_VALUE; r.src="";
+         r.matched=false; r.released=false; r.diagDone=false; r.valueId=0; r.actual=EMPTY_VALUE; r.score=r.planScore; r.usedFc=EMPTY_VALUE; r.src=""; r.miss=EMPTY_VALUE;
          int m=ArraySize(gNews); ArrayResize(gNews,m+1); gNews[m]=r;
       }
       else if(f[0]=="P" && k>=8)
@@ -558,8 +566,21 @@ void UpdateNews()
    }
 }
 
-void ApplyRelease(const int i,const double act,const double s,const string src,const double ufc=EMPTY_VALUE)
+// 1.25: sized High-only News (Aamir 6-Dec). s = sign x pol x w from the caller; w is already the tier weight (0 for Med/Low).
+double SizedScore(const int i,const double act,const double s,const double ufc)
 {
+   if(!gNewsSized || gNews[i].miss==EMPTY_VALUE) return s;
+   if(gNews[i].w<=0) return 0;
+   // usual miss is in plan units: only size against the plan forecast (same scale); otherwise keep sign x tier weight
+   if(ufc==EMPTY_VALUE || gNews[i].fc==EMPTY_VALUE || ufc!=gNews[i].fc || gNews[i].miss<0) return s;
+   double d=(act-ufc)*gNews[i].pol;
+   double z=(gNews[i].miss>0 ? d/gNews[i].miss : 3.0*Sgn(d));
+   return MathMax(-3.0,MathMin(3.0,z))*gNews[i].w;
+}
+
+void ApplyRelease(const int i,const double act,const double s0,const string src,const double ufc=EMPTY_VALUE)
+{
+   double s=SizedScore(i,act,s0,ufc);
    {
       gNews[i].released=true; gNews[i].actual=act; gNews[i].score=s; gNews[i].usedFc=ufc; gNews[i].src=src;
       gDirty=true; gLastPublish=0;
@@ -1583,7 +1604,7 @@ void FollowMaster()
 void FollowerPanel()
 {
    int tot=0; OpenOurs("",tot);
-   string s=StringFormat("FX Bias Monitor 1.24 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
+   string s=StringFormat("FX Bias Monitor 1.25 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
    for(int i=0;i<ArraySize(gTradeStat);i++) s+="  "+gTradeStat[i]+"\n";
    Comment(s);
 }
@@ -1678,6 +1699,7 @@ void Recompute()
    for(int c=0;c<8;c++)
    {
       cNews[c]=sum[c]/MathMax(wt[c],newsMinW);   // = News sheet: SUM / MAX(weight, Settings!B41)
+      if(gNewsSized) cNews[c]=MathMax(-1.0,MathMin(1.0,cNews[c]));   // 1.25: sized rule caps the factor at +-1
       cStr[c]=100.0*(wFund*cFund[c]+wCot*cCot[c]+wSeas*cSeas[c]+wNews*cNews[c]+wMacro*cMacro[c]);
    }
    for(int p=0;p<ArraySize(gPairs);p++)
@@ -1894,7 +1916,7 @@ void PublishGitHub(const string json)
 //+------------------------------------------------------------------+
 void Panel()
 {
-   string s="FX Bias Monitor 1.24 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
+   string s="FX Bias Monitor 1.25 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
    int rel=0, mat=0; for(int i=0;i<ArraySize(gNews);i++){ if(gNews[i].released) rel++; if(gNews[i].matched) mat++; }
    s+=IntegerToString(rel)+"/"+IntegerToString(ArraySize(gNews))+" (matched "+IntegerToString(mat)+")\n";
    s+="Strength: ";

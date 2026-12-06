@@ -1,22 +1,22 @@
-WEEK,2026-11-30,2026-12-04,30 Nov–4 Dec 2026
-W,0.4,0.15,0.05,0.1,0.3,2
-C,USD,0.570076,0.144628,0.25,-0.368421,0.75,30.0383
-C,EUR,0.418056,0.232332,0,0.0625,-0.5,13.3322
-C,GBP,-0.119048,-0.475816,0.25,0.125,-0.125,-13.1492
-C,JPY,-0.366667,0.25,-0.5,0.125,0,-19.6667
-C,CHF,-0.23125,0.357143,0.25,-0.666667,-0.25,-1.80953
-C,CAD,-0.566845,0.098744,0.25,0,1,-4.94264
-C,AUD,0.358333,0,-0.25,0,0.5,20.5833
-C,NZD,-0.349432,0.142857,0.25,0,-0.75,-18.0844
+WEEK,2026-12-07,2026-12-11,7–11 Dec 2026
+W,0.4,0.15,0.05,0.1,0.3,2,1
+C,USD,-0.125,0.040188,0.25,-0.333333,0.125,-2.73051
+C,EUR,0.085526,0.155414,0,0,-0.125,2.00225
+C,GBP,0.077778,-0.130881,-0.25,-0.5,-0.125,-8.8521
+C,JPY,0.071429,-0.245462,-0.25,0,0.125,1.67523
+C,CHF,0.016026,-0.611527,0.5,0,-0.25,-13.5319
+C,CAD,0.347727,-0.647171,-0.5,1,0.375,22.9515
+C,AUD,-0.147727,0.085557,0.25,0,-0.125,-7.12573
+C,NZD,0.525,0.305502,0.25,1,-0.25,29.3325
 FS,2,10,25,50,0.25,0.5,0.75,1,1,0.75,0.5,0.5,0.25,0,3,0.25,0.25,0.125,0.375
-FR,USD,82.952,6,17,16,2026-11
-FR,EUR,25.537,4,19,21,2026-11
-FR,GBP,-13.562,5,18,10,2026-11
-FR,JPY,-26.774,2,7,8,2026-11
-FR,CHF,-47.495,6,3,2,2026-11
-FR,CAD,-62.863,-3,10,12,2026-11
-FR,AUD,31.769,0,7,8,2026-11
-FR,NZD,-15.402,-3,7,9,2026-11
+FR,USD,-16.703,6,6,4,2026-12
+FR,EUR,4.245,0,8,11,2026-12
+FR,GBP,-1.067,2,3,2,2026-12
+FR,JPY,1.456,4,2,2,2026-12
+FR,CHF,-2.629,3,2,1,2026-12
+FR,CAD,34.026,1,2,3,2026-12
+FR,AUD,2.274,-1,0,4,2026-12
+FR,NZD,3.623,3,2,0,2026-12
 T,AUD,1,ANZ Job Advertisements m/m
 T,AUD,1,Building Approvals m/m
 T,AUD,1,Cash Rate
@@ -74,6 +74,7 @@ T,CHF,1,Manufacturing PMI
 T,CHF,1,PPI m/m
 T,CHF,1,Retail Sales y/y
 T,CHF,1,SECO Consumer Climate
+T,CHF,1,SNB Policy Rate
 T,CHF,-1,Unemployment Rate
 T,EUR,1,Consumer Confidence
 T,EUR,1,Core CPI Flash Estimate y/y
@@ -248,95 +249,101 @@ T,USD,1,Richmond Manufacturing Index
 T,USD,1,Trade Balance
 T,USD,-1,Unemployment Claims
 T,USD,-1,Unemployment Rate
-N,2026-11-30,04:50,JPY,Low,1,0.5,2,2,0,Industrial Production m/m (Japan)
-N,2026-11-30,04:50,JPY,Low,1,0.5,2.7,2.4,0.5,Retail Sales y/y (Japan)
-N,2026-11-30,05:30,AUD,Low,1,0.5,1.4,1.8,-0.5,Company Gross Operating Profits q/q (Australia)
-N,2026-11-30,05:30,AUD,Low,1,0.5,0.5,0.6,-0.5,Private Sector Credit m/m (Australia)
-N,2026-11-30,10:00,JPY,Low,1,0.5,-6.8,-2.7,-0.5,Housing Starts y/y (Japan)
-N,2026-11-30,12:00,EUR,Low,1,0.5,1.3,2.1,-0.5,Import Price Index m/m (Germany)
-N,2026-11-30,12:00,EUR,Low,1,0.5,1.5,-2,-0.5,Retail Sales m/m (Germany)
-N,2026-11-30,13:00,CHF,Low,1,0.5,0.2,1.9,-0.5,GDP q/q (Switzerland)
-N,2026-11-30,13:00,CHF,Low,1,0.5,107.9,107.6,0.5,KOF Economic Barometer (Switzerland)
-N,2026-11-30,14:30,GBP,Low,1,0.5,0.2,0.1,0.5,M4 Money Supply m/m (United Kingdom)
-N,2026-11-30,14:30,GBP,Low,1,0.5,53,53,0,Mortgage Approvals (United Kingdom)
-N,2026-11-30,14:30,GBP,Low,1,0.5,5.6,5.8,-0.5,Net Lending to Individuals m/m (United Kingdom)
-N,2026-11-30,18:30,CAD,High,1,1,-0.1,0,-1,GDP m/m (Canada)
-N,2026-11-30,19:45,USD,High,1,1,54.2,55.3,1,Chicago PMI (United States) *theme
-N,2026-11-30,All Day,EUR,Medium,1,0.5,-0.3,-0.2,-0.5,CPI m/m (Germany)
-N,2026-12-01,04:30,JPY,Low,-1,0.5,2.4,2.4,0,Unemployment Rate (Japan)
-N,2026-12-01,04:50,JPY,Low,1,0.5,4.3,1.6,0.5,Capital Expenditure y/y (Japan)
-N,2026-12-01,05:01,GBP,Low,1,0.5,2.4,2.1,-0.5,BRC Shop Price Index y/y (United Kingdom)
-N,2026-12-01,05:30,AUD,Low,1,0.5,-3.7,5.1,-0.5,Building Approvals m/m (Australia)
-N,2026-12-01,05:30,AUD,Low,1,0.5,-25.2,-27.2,0.5,Current Account (Australia)
-N,2026-12-01,05:30,JPY,Low,1,0.5,53.7,53.7,0,au Jibun Bank Manufacturing PMI (Japan)
-N,2026-12-01,12:00,GBP,Low,1,0.5,-0.2,0,0,Nationwide House Price Index m/m (United Kingdom)
-N,2026-12-01,12:30,CHF,Low,1,0.5,1.3,1.6,0.5,Retail Sales y/y (Switzerland)
-N,2026-12-01,13:15,EUR,High,1,1,52.5,52.2,1,HCOB Manufacturing PMI (Spain) *theme
-N,2026-12-01,13:30,CHF,Low,1,0.5,56.4,56.7,-0.5,procure.ch Manufacturing PMI (Switzerland)
-N,2026-12-01,13:45,EUR,High,1,1,49.9,49.4,1,HCOB Manufacturing PMI (Italy) *theme
-N,2026-12-01,13:50,EUR,High,1,1,48,47.9,1,HCOB Manufacturing PMI (France) *theme
-N,2026-12-01,13:55,EUR,High,1,1,55,55,0,HCOB Manufacturing PMI (Germany) *theme
-N,2026-12-01,14:00,EUR,High,1,1,52.9,52.9,0,HCOB Manufacturing PMI (Euro Area) *theme
-N,2026-12-01,14:30,GBP,Low,1,0.5,52.7,52.7,0,S&P Global/CIPS Manufacturing PMI (United Kingdom)
-N,2026-12-01,15:00,EUR,Medium,1,0.5,2.6,2.6,0,Core CPI y/y (Euro Area)
-N,2026-12-01,15:00,EUR,Medium,1,0.5,3.8,4,-0.5,CPI y/y (Euro Area)
-N,2026-12-01,20:00,USD,High,1,1,55.2,55.5,-1,ISM Manufacturing PMI (United States) *theme
-N,2026-12-01,20:00,USD,Medium,1,0.5,7.49,7.52,-0.5,JOLTS Job Openings (United States) *FF orange  not in PDF
-N,2026-12-02,04:50,JPY,Low,1,0.5,-11.2,-13.6,0.5,Monetary Base y/y (Japan)
-N,2026-12-02,05:30,AUD,High,1,1,0.5,0.4,1,GDP q/q (Australia)
-N,2026-12-02,10:00,JPY,Low,1,0.5,34.7,35,-0.5,Consumer Confidence Index (Japan)
-N,2026-12-02,12:30,CHF,High,1,1,-0.3,0.2,0,CPI m/m (Switzerland)
-N,2026-12-02,13:00,EUR,Low,-1,0.5,-4.8,43.1,0.5,Unemployment Change (Spain)
-N,2026-12-02,14:00,EUR,Low,-1,0.5,6.3,6.3,0,Unemployment Rate (Italy)
-N,2026-12-02,15:00,EUR,Low,-1,0.5,6.5,6.5,0,Unemployment Rate (Euro Area)
-N,2026-12-02,18:15,USD,High,1,1,80,86,-1,ADP Nonfarm Employment Change (United States) *theme
-N,2026-12-03,13:15,EUR,High,1,1,56,57.2,-1,HCOB Services PMI (Spain) *theme
-N,2026-12-03,13:45,EUR,High,1,1,51.6,52,-1,HCOB Services PMI (Italy) *theme
-N,2026-12-03,13:50,EUR,High,1,1,46.6,46.6,0,HCOB Services PMI (France) *theme
-N,2026-12-03,13:55,EUR,High,1,1,54,54,0,HCOB Services PMI (Germany) *theme
-N,2026-12-03,14:00,EUR,High,1,1,51.2,51.2,0,HCOB Services PMI (Euro Area) *theme
-N,2026-12-03,14:30,GBP,Low,1,0.5,52,52,0,S&P Global/CIPS Services PMI (United Kingdom)
-N,2026-12-03,15:00,EUR,Low,1,0.5,1.4,2.5,-0.5,PPI m/m (Euro Area)
-N,2026-12-03,18:30,CAD,Low,1,0.5,1.1,1,0.5,Labor Productivity q/q (Canada)
-N,2026-12-03,18:30,USD,High,-1,1,188,189,1,Initial Jobless Claims (United States) *theme
-N,2026-12-03,20:00,USD,High,1,1,54.6,54.5,1,ISM Non-Manufacturing PMI (United States) *theme
-N,2026-12-03,20:00,USD,Low,1,0.5,0.4,1.8,-0.5,Factory Orders m/m (United States)
-N,2026-12-04,14:30,EUR,Low,1,0.5,0.3,-0.5,0.5,Industrial Production m/m (France)
-N,2026-12-04,14:30,GBP,Low,1,0.5,44.3,43.6,0.5,S&P Global/CIPS Construction PMI (United Kingdom)
-N,2026-12-04,15:00,EUR,Low,1,0.5,0.1,0.1,0,Retail Sales m/m (Italy)
-N,2026-12-04,15:00,EUR,Low,1,0.5,0.4,-0.7,0.5,Retail Sales m/m (Euro Area)
-N,2026-12-04,18:30,CAD,High,1,1,20.3,-4.7,1,Employment Change (Canada)
-N,2026-12-04,18:30,CAD,High,-1,1,6.7,6.7,0,Unemployment Rate (Canada)
-N,2026-12-04,18:30,USD,High,1,1,0.3,0.4,-1,Average Hourly Earnings m/m (United States) *theme
-N,2026-12-04,18:30,USD,High,-1,1,4.1,4.1,0,Unemployment Rate (United States) *theme
-N,2026-12-04,18:30,USD,High,1,1,92,165,-1,Nonfarm Payrolls (United States) *theme  FF red  not in PDF
-N,2026-12-04,20:00,CAD,Low,1,0.5,57.5,58.3,-0.5,Ivey PMI s.a. (Canada)
-N,2026-12-04,20:00,USD,Medium,1,0.5,53.1,51.5,0.5,Michigan Consumer Sentiment (United States)
-P,USDJPY,BUY,WATCH,49.7049,0,156.076,159.598,UP,DOWN
-P,NZDUSD,SELL,WATCH,-48.1227,0,0.57103,0.55052,DOWN,DOWN
-P,GBPUSD,SELL,WATCH,-43.1874,0,1.35032,1.31349,DOWN,DOWN
-P,AUDJPY,BUY,WATCH,40.25,0,111.568,104.384,DOWN,UP
-P,AUDNZD,BUY,WATCH,38.6677,0,1.26028,1.21926,DOWN,DOWN
-P,USDCAD,BUY,WATCH,34.9809,0,1.39298,1.43848,UP,DOWN
-P,GBPAUD,SELL,WATCH,-33.7325,0,1.8734,1.99326,UP,DOWN
-P,EURJPY,BUY,WATCH,32.9989,0,178.48,175.048,DOWN,DOWN
-P,USDCHF,BUY,WATCH,31.8478,0,0.81276,0.84408,UP,DOWN
-P,EURNZD,BUY,TRADE,31.4166,0.005,1.95414,1.9933,UP,UP
-P,EURGBP,BUY,WATCH,26.4814,0,0.86122,0.83796,DOWN,DOWN
-P,AUDCAD,BUY,WATCH,25.526,0,1.00129,0.9532,DOWN,DOWN
-P,AUDCHF,BUY,NO,22.3928,0,0.58826,0.56023,DOWN,DOWN
-P,EURCAD,BUY,NO,18.2749,0,1.61386,1.57122,DOWN,DOWN
-P,CHFJPY,BUY,NO,17.8572,0,199.082,188.748,DOWN,UP
-P,EURUSD,SELL,NO,-16.706,0,1.12731,1.09928,DOWN,DOWN
-P,NZDCHF,SELL,NO,-16.2749,0,0.45317,0.45951,UP,DOWN
-P,EURCHF,BUY,NO,15.1417,0,0.94862,0.91752,DOWN,DOWN
-P,CADJPY,BUY,NO,14.724,0,113.667,112.141,DOWN,DOWN
-P,NZDCAD,SELL,NO,-13.1418,0,0.77872,0.77638,UP,UP
-P,GBPCHF,SELL,NO,-11.3396,0,1.089,1.09796,UP,DOWN
-P,AUDUSD,SELL,NO,-9.45493,0,0.7238,0.65588,DOWN,UP
-P,GBPCAD,SELL,NO,-8.20652,0,1.89975,1.87785,DOWN,DOWN
-P,EURAUD,SELL,NO,-7.2511,0,1.57761,1.64089,UP,UP
-P,GBPJPY,BUY,NO,6.51752,0,217.478,208.44,DOWN,UP
-P,GBPNZD,BUY,NO,4.93527,0,2.3244,2.40032,UP,DOWN
-P,CADCHF,SELL,NO,-3.13312,0,0.57878,0.58753,UP,DOWN
-P,NZDJPY,BUY,NO,1.58225,0,95.22,87.644,DOWN,DOWN
+N,2026-12-07,12:00,EUR,Low,1,0,0.9,4.4,0,Factory Orders m/m (Germany)
+NZ,-1
+N,2026-12-07,13:00,CHF,Low,-1,0,3.1,3.1,0,Unemployment Rate (Switzerland)
+NZ,-1
+N,2026-12-07,14:30,EUR,Low,1,0,1.9,2.4,0,Sentix Investor Confidence (Euro Area)
+NZ,-1
+N,2026-12-08,04:30,JPY,Low,1,0,3.8,4.6,0,Average Cash Earnings y/y (Japan)
+NZ,-1
+N,2026-12-08,04:30,JPY,Low,1,0,-2.3,-6.8,0,Household Spending y/y (Japan)
+NZ,-1
+N,2026-12-08,04:50,JPY,Low,1,0,2.4,2.4,0,GDP Price Index y/y (Japan)
+NZ,-1
+N,2026-12-08,04:50,JPY,Low,1,0,0,0,0,GDP q/q (Japan)
+NZ,-1
+N,2026-12-08,08:30,AUD,High,1,2,4.85,4.85,0,RBA Interest Rate Decision (Australia)
+NZ,0.014706
+N,2026-12-08,10:00,JPY,Low,1,0,45.8,46.1,0,Economy Watchers Current Index (Japan)
+NZ,-1
+N,2026-12-08,12:00,EUR,Low,1,0,-0.1,0.7,0,Industrial Production m/m (Germany)
+NZ,-1
+N,2026-12-08,12:45,EUR,Low,1,0,-6.9,-7.3,0,Trade Balance (France)
+NZ,-1
+N,2026-12-08,16:00,USD,Low,1,0,98.3,97.8,0,NFIB Small Business Optimism (United States)
+NZ,-1
+N,2026-12-08,18:30,CAD,Low,1,0,4.9,5.4,0,Trade Balance (Canada)
+NZ,-1
+N,2026-12-08,18:30,USD,Low,1,0,-119.4,-105,0,Trade Balance (United States)
+NZ,-1
+N,2026-12-09,06:00,NZD,High,1,2,3,2.75,2,RBNZ Interest Rate Decision (New Zealand)
+NZ,0.033333
+N,2026-12-09,12:00,EUR,Low,1,0,16.7,15.6,0,Trade Balance (Germany)
+NZ,-1
+N,2026-12-09,19:45,CAD,High,1,2,2.75,2.5,2,BoC Interest Rate Decision (Canada)
+NZ,0
+N,2026-12-09,20:00,USD,Low,1,0,3.67,3.75,0,Existing Home Sales (United States)
+NZ,-1
+N,2026-12-10,00:00,USD,High,1,2,4.25,4,2,Fed Interest Rate Decision (United States)
+NZ,0
+N,2026-12-10,04:50,JPY,Low,1,0,8.2,7.6,0,BSI Large Manufacturing Conditions (Japan)
+NZ,-1
+N,2026-12-10,04:50,JPY,Low,1,0,7.2,7.1,0,BoJ Corporate Goods Price Index y/y (Japan)
+NZ,-1
+N,2026-12-10,05:01,GBP,Low,1,0,-38,-36,0,RICS House Price Balance (United Kingdom)
+NZ,-1
+N,2026-12-10,12:00,EUR,Low,1,0,-0.5,-0.5,0,CPI m/m (Germany)
+NZ,-1
+N,2026-12-10,13:30,CHF,High,1,2,0,0,0,SNB Interest Rate Decision (Switzerland)
+NZ,0.03125
+N,2026-12-10,18:30,USD,High,1,2,0.2,0.3,-2,Core CPI m/m (United States)
+NZ,0.083333
+N,2026-12-10,18:30,USD,High,1,2,-0.1,0.4,-2,CPI m/m (United States)
+NZ,0.066667
+N,2026-12-10,18:30,USD,Low,-1,0,193,181,0,Initial Jobless Claims (United States)
+NZ,-1
+N,2026-12-11,12:00,GBP,High,1,1,0.1,0.2,-1,GDP m/m (United Kingdom)
+NZ,0.192308
+N,2026-12-11,12:00,GBP,Low,1,0,-21,-22.3,0,Trade Balance (United Kingdom)
+NZ,-1
+N,2026-12-11,12:00,GBP,Low,1,0,0.6,0.9,0,Index of Services 3m/3m (United Kingdom)
+NZ,-1
+N,2026-12-11,12:00,GBP,Low,1,0,0,0.3,0,Industrial Production m/m (United Kingdom)
+NZ,-1
+N,2026-12-11,12:00,GBP,Low,1,0,0.1,0.7,0,Manufacturing Production m/m (United Kingdom)
+NZ,-1
+N,2026-12-11,12:45,EUR,Low,1,0,-0.7,-0.7,0,CPI m/m (France)
+NZ,-1
+N,2026-12-11,14:00,EUR,Low,1,0,-0.3,1.2,0,Industrial Production m/m (Italy)
+NZ,-1
+N,2026-12-11,18:30,CAD,Low,1,0,1.3,-4.1,0,Building Permits m/m (Canada)
+NZ,-1
+P,NZDCHF,BUY,WATCH,42.8644,0,0.45242,0.45171,UP,UP
+P,GBPNZD,SELL,WATCH,-38.1846,0,2.32428,2.39322,UP,UP
+P,CADCHF,BUY,TRADE,36.4834,0.005,0.5793,0.59496,UP,UP
+P,AUDNZD,SELL,WATCH,-36.4583,0,1.26017,1.21986,DOWN,UP
+P,GBPCAD,SELL,TRADE,-31.8036,0.005,1.89966,1.85094,DOWN,DOWN
+P,NZDUSD,BUY,WATCH,32.063,0,0.57102,0.54374,DOWN,DOWN
+P,AUDCAD,SELL,RESERVE,-30.0772,0,1.00123,0.94985,DOWN,DOWN
+P,EURNZD,SELL,NO,-27.3303,0,1.94381,1.99476,UP,UP
+P,USDCAD,SELL,NO,-25.682,0,1.39295,1.42879,UP,DOWN
+P,NZDJPY,BUY,NO,27.6573,0,95.192,87.749,DOWN,DOWN
+P,EURCAD,SELL,NO,-20.9493,0,1.58791,1.54671,DOWN,DOWN
+P,CHFJPY,SELL,NO,-15.2071,0,194.337,190.334,DOWN,DOWN
+P,CADJPY,BUY,NO,21.2763,0,113.661,111.612,DOWN,UP
+P,GBPJPY,SELL,NO,-10.5273,0,217.471,207.678,DOWN,UP
+P,EURCHF,BUY,NO,15.5341,0,0.94861,0.91737,DOWN,UP
+P,EURGBP,BUY,NO,10.8543,0,0.86124,0.83614,DOWN,DOWN
+P,AUDJPY,SELL,NO,-8.80096,0,111.564,105.195,DOWN,UP
+P,USDCHF,BUY,NO,10.8014,0,0.81273,0.84716,UP,UP
+P,GBPUSD,SELL,NO,-6.12158,0,1.3503,1.30919,DOWN,DOWN
+P,EURAUD,BUY,NO,9.12797,0,1.57758,1.6301,UP,UP
+P,USDJPY,SELL,NO,-4.40574,0,158.412,160.18,UP,UP
+P,AUDCHF,BUY,NO,6.40614,0,0.58823,0.55299,DOWN,UP
+P,NZDCAD,BUY,NO,6.38101,0,0.79727,0.77047,DOWN,DOWN
+P,GBPAUD,SELL,NO,-1.72637,0,1.8733,1.95476,UP,UP
+P,AUDUSD,SELL,NO,-4.39522,0,0.72378,0.66322,DOWN,DOWN
+P,EURJPY,BUY,NO,0.32702,0,178.479,173.43,DOWN,UP
+P,EURUSD,BUY,NO,4.73276,0,1.1273,1.09278,DOWN,DOWN
+P,GBPCHF,BUY,NO,4.67977,0,1.08239,1.09937,UP,UP

@@ -10,6 +10,18 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
   };
+  /* 6-Dec (Aamir): the dashboard link is shared with colleagues. Account data (balances, $ P/L, lots, risk, OneRoyal and FTMO
+     trades) no longer goes to this public repo: the EAs upload to the PRIVATE repo, and a GitHub job (.github/workflows/public-live.yml)
+     publishes only the public part here (5ers trades with entry/SL/TP, no $). Owner view = a read-only GitHub key saved on this
+     device (About tab) that reads the private repo; without it the app is the public view. */
+  const PUB_REPO = "aamirrehansh/fx-bias-dashboard", PRIV_REPO = "aamirrehansh/fx-bias-private";
+  const ownerKey = () => LS.get("fx_owner_key", "");
+  let OWNER = !!ownerKey();
+  const ghHdr = (raw) => Object.assign(raw ? { Accept: "application/vnd.github.raw+json" } : {}, OWNER ? { Authorization: "Bearer " + ownerKey() } : {});
+  if (!OWNER) {   // public view: drop account data an older version of the app cached on this device
+    ["fx_liveF", "fx_live5", "fx_live"].forEach((k) => { try { const v = localStorage.getItem(k); if (v && /"balance"|"lots"|"pl"/.test(v)) localStorage.removeItem(k); } catch (e) { } });
+    try { Object.keys(localStorage).filter((k) => /^fx_tc_/.test(k)).forEach((k) => { const v = localStorage.getItem(k); if (/OneRoyal|FTMO|"lots"|"pl"/.test(k + (v || ""))) localStorage.removeItem(k); }); } catch (e) { }
+  }
   const $ = (s, el) => (el || document).querySelector(s);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const isNum = (v) => typeof v === "number" && isFinite(v);
@@ -66,14 +78,18 @@
     const nowMs = Date.now();
     // Aamir 4-Dec (2nd): don't zero a late release, keep its Sunday score and flag it until the actual is read
     news.forEach((n) => { if (!isNum(n.actual) && nowMs > relTime(n) + STALE_MS) n.stale = true; });
+    const sized = isSized(w);
+    if (sized) news = news.map(sizedPrep);
     // Re-score currencies/pairs from this news list, so a backfilled or stale release moves strength even before the EA reloads the plan
-    if (last && w.weights && isNum(w.weights.news)) {
-      const lc = {}; (last.currencies || []).forEach((c) => (lc[c.ccy] = c));
+    if ((last || sized) && w.weights && isNum(w.weights.news)) {
+      const lc = {}; ((last && last.currencies) || []).forEach((c) => (lc[c.ccy] = c));
       const nw = w.weights.news, minW = w.weights.newsMinW || 2, dS = {};
       Object.values(cmap).forEach((c) => {
         const rows = news.filter((n) => n.ccy === c.ccy && isNum(n.weight)); if (!rows.length) return;
-        const f = rows.reduce((a, n) => a + curScore(n), 0) / Math.max(rows.reduce((a, n) => a + n.weight, 0), minW);
-        const was = lc[c.ccy] && isNum(lc[c.ccy].news) ? lc[c.ccy].news : null;
+        let f = rows.reduce((a, n) => a + curScore(n), 0) / Math.max(rows.reduce((a, n) => a + n.weight, 0), minW);
+        if (sized) f = Math.max(-1, Math.min(1, f));
+        // sized rule: compare with the value now in the snapshot (Sunday plan or the EA's +-1 score), so strength follows the new rule
+        const was = sized ? (isNum(c.news) ? c.news : null) : lc[c.ccy] && isNum(lc[c.ccy].news) ? lc[c.ccy].news : null;
         if (was === null || Math.abs(f - was) < 1e-6 || !isNum(c.strength)) return;
         dS[c.ccy] = 100 * nw * (f - was); c.news = f; c.strength += dS[c.ccy]; c.newsFix = dS[c.ccy];
       });
@@ -349,7 +365,8 @@
         const cnt = (F) => { const A = F && F.autoTrade; if (!A || (F.week && F.week !== w.id)) return null; const o = (A.positions || []).filter((p) => inWk(p.since)), c = (A.closed || []).filter((x) => inWk(x.opened));
           const rk = (cm) => { const m = /FXBM \S+ (FULL|LOW|FLIP|TREND)/.exec(cm || ""); return !m ? 0 : m[1] === "FULL" ? A.full : m[1] === "LOW" ? A.low : m[1] === "FLIP" ? A.low : A.full; };
           return { n: o.length + c.length, open: o.length, risk: o.reduce((t, p) => t + (+rk(p.comment) || 0), 0) }; };
-        const M = cnt(state.live), F5 = cnt(state.live5), FT = cnt(state.liveF);
+        if (!OWNER) { const P = cnt(state.live5); if (P) return `<div class="kpi"><div class="l">EA trades this week</div><div class="v">${P.n} <span class="mut" style="font-size:15px">· ${P.open} open</span></div><div class="s">5ers account · plan: ${trades.length} trade, ${short.filter((p) => p.tier === "WATCH").length} watch</div></div>`; }
+        const M = OWNER ? cnt(state.live) : null, F5 = cnt(state.live5), FT = cnt(state.liveF);
         const oth = [F5 && `5ers ${F5.n}`, FT && `FTMO ${FT.n}`].filter(Boolean).join(" · ");
         return M ? `<div class="kpi"><div class="l">EA trades this week</div><div class="v">${M.n} <span class="mut" style="font-size:15px">· ${M.open} open · ${M.risk.toFixed(1)}% at risk</span></div><div class="s">OneRoyal${oth ? " · " + oth : ""} · plan: ${trades.length} trade, ${short.filter((p) => p.tier === "WATCH").length} watch</div></div>`
           : `<div class="kpi"><div class="l">Trades / risk</div><div class="v">${trades.length} <span class="mut" style="font-size:15px">· ${(risk * 100).toFixed(1)}%</span></div><div class="s">${short.filter((p) => p.tier === "WATCH").length} watch · ${short.filter((p) => p.tier === "RESERVE").length} reserve</div></div>`; })()}
@@ -360,8 +377,9 @@
         const res = (F) => { const A = F && F.autoTrade; if (!A || (F.week && F.week !== w.id)) return null;
           const o = (A.positions || []).filter((p) => inWk(p.since)).map((p) => ({ pips: pipsOf(p.sym, p.side, +p.open, +p.now), pl: +p.pl || 0, open: true }));
           const c = (A.closed || []).filter((x) => inWk(x.opened)).map((x) => ({ pips: pipsOf(x.sym, x.side, +x.open, +x.close), pl: +x.pl || 0, open: false }));
-          const all = o.concat(c); return { all, pips: all.reduce((t, x) => t + x.pips, 0), openP: o.reduce((t, x) => t + x.pips, 0), closedP: c.reduce((t, x) => t + x.pips, 0), pl: all.reduce((t, x) => t + x.pl, 0), ccy: A.ccy || "", won: c.filter((x) => x.pl > 0).length, nc: c.length }; };
-        const M = res(state.live), F5 = res(state.live5), FT = res(state.liveF);
+          const all = o.concat(c); return { all, pips: all.reduce((t, x) => t + x.pips, 0), openP: o.reduce((t, x) => t + x.pips, 0), closedP: c.reduce((t, x) => t + x.pips, 0), pl: all.reduce((t, x) => t + x.pl, 0), ccy: A.ccy || "", won: c.filter((x) => (OWNER ? x.pl > 0 : x.pips > 0)).length, nc: c.length }; };
+        if (!OWNER) { const P = res(state.live5); if (P && P.all.length) return `<div class="kpi"><div class="l">EA result this week (5ers)</div><div class="v ${cls(P.pips)}">${sg(P.pips, 1)} pips</div><div class="s">open ${sg(P.openP, 1)}p · closed ${sg(P.closedP, 1)}p (${P.won}/${P.nc} won)</div></div>`; }
+        const M = OWNER ? res(state.live) : null, F5 = res(state.live5), FT = res(state.liveF);
         const oth = [F5 && F5.all.length && `5ers ${sg(F5.pips, 0)}p`, FT && FT.all.length && `FTMO ${sg(FT.pips, 0)}p`].filter(Boolean).join(" · ");
         if (M && M.all.length) return `<div class="kpi"><div class="l">EA result this week (OneRoyal)</div><div class="v ${cls(M.pips)}">${sg(M.pips, 1)} pips <span class="mut" style="font-size:15px">· ${(M.pl >= 0 ? "+" : "−") + Math.abs(M.pl).toFixed(2)} ${esc(M.ccy)}</span></div><div class="s">open ${sg(M.openP, 1)}p · closed ${sg(M.closedP, 1)}p (${M.won}/${M.nc} won)${oth ? " · " + oth : ""}</div></div>`;
         return `<div class="kpi"><div class="l">Plan result ${perf && perf.plan.length && perf.plan[0].r ? "(" + perf.plan[0].r.src + ")" : ""}</div><div class="v ${perf ? cls(perf.planPips) : "mut"}">${perf && perf.planHit !== null && perf.plan.some((x) => x.r) ? sg(perf.planPips, 0) + " pips" : "–"}</div><div class="s">${perf && perf.planHit !== null && perf.plan.some((x) => x.r) ? Math.round(perf.planHit * 100) + "% of trades in profit (ECB daily)" : "Waiting for price data"}</div></div>`; })()}
@@ -520,6 +538,8 @@
   }
   // Auto-trade card (monitor 1.14): open trades of the EA's magic, trades opened this week, and why each shortlisted pair is / isn't trading
   function vAutoTrade(w) {
+    if (!OWNER) { const F = state.live5 && state.live5.autoTrade ? state.live5 : null;
+      return F && F.at && Date.now() - new Date(F.at).getTime() < 3 * 86400e3 ? publicTradeBlock(w, F.autoTrade, F.at) : ""; }
     const L = state.live;
     if (!L || L.week !== w.id || !L.autoTrade) return "";
     const F = state.live5 && state.live5.autoTrade ? state.live5 : null;
@@ -527,6 +547,21 @@
     const T = state.liveF && state.liveF.autoTrade ? state.liveF : null; // 3-Dec: FTMO $100K demo, trend-mode forward test (EA V1.20)
     const freshT = T && T.at && Date.now() - new Date(T.at).getTime() < 3 * 86400e3;
     return autoTradeBlock(w, L.autoTrade, L.at, true) + (fresh ? autoTradeBlock(w, F.autoTrade, F.at, false) : "") + (freshT ? autoTradeBlock(w, T.autoTrade, T.at, false, true) : "");
+  }
+  // 6-Dec (Aamir): public view = 5ers trades only, with entry / SL / TP and the result in pips. No lots, $, balance or risk.
+  const pipsOf = (sym, side, a, b) => (isNum(a) && isNum(b) ? (side === "BUY" ? b - a : a - b) / (String(sym).slice(0, 6).endsWith("JPY") ? 0.01 : 0.0001) : null);
+  function publicTradeBlock(w, A, at) {
+    const TT = tradesOf("5ers", A), dp = (s) => (String(s).slice(0, 6).endsWith("JPY") ? 3 : 5), px = (s, v) => (isNum(+v) && +v ? (+v).toFixed(dp(s)) : "–");
+    const cBtn = (T) => (T && tradeAvail(T) ? `<div><button class="tag info relbtn" data-tc="${esc(tcKey(T))}" title="H1 chart of this trade">chart ›</button></div>` : "");
+    const tm = (t, d) => (t ? new Date(t).toLocaleString("en-GB", Object.assign({ timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" }, d ? { day: "numeric", month: "short" } : {})) : "");
+    const pp = (v) => (isNum(v) ? `<span class="${v >= 0 ? "up" : "dn"}">${sg(v, 1)}p</span>` : "–");
+    const pos = TT.filter((T) => T.open), cl = TT.filter((T) => !T.open);
+    const posT = pos.length ? `<div class="tw"><table><thead><tr><th>Pair</th><th>Side</th><th class="r">Entry</th><th class="r">SL</th><th class="r">TP</th><th class="r">Now</th><th class="r">Pips</th><th>Since (PKT)</th></tr></thead><tbody>${pos.map((T) => `<tr><td class="ccy">${esc(T.sym)}${cBtn(T)}</td><td><span class="tag ${T.side === "BUY" ? "up" : "dn"}">${T.side}</span></td><td class="r">${px(T.sym, T.entry)}</td><td class="r dn">${px(T.sym, T.sl)}</td><td class="r up">${px(T.sym, T.tp)}</td><td class="r b">${px(T.sym, T.now)}</td><td class="r b">${pp(pipsOf(T.sym, T.side, T.entry, T.now))}</td><td class="mut">${tm(T.t0)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="mut" style="font-size:13px;margin-top:6px">No open trades.</div>`;
+    const wk = new Date(w.id + "T00:00:00Z").getTime() - 2 * 86400e3, thisW = cl.filter((T) => new Date(T.t1).getTime() >= wk);
+    const sum = (a) => { const won = a.filter((T) => T.why === "TP" || pipsOf(T.sym, T.side, T.entry, T.close) > 0).length, net = a.reduce((t, T) => t + (pipsOf(T.sym, T.side, T.entry, T.close) || 0), 0); return `${a.length} closed · ${won} won${a.length ? ` (${Math.round((won / a.length) * 100)}%)` : ""} · net <b class="${net >= 0 ? "up" : "dn"}">${sg(net, 1)} pips</b>`; };
+    const hKey = "fx_at_hist_pub", hOpen = LS.get(hKey, true) !== false;
+    const clT = `<details class="at-st" data-k="${hKey}" ${hOpen ? "open" : ""} style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;padding:6px 2px"><b>Result history</b> <span class="mut">· this week: ${sum(thisW)}${cl.length > thisW.length ? ` · last 35 days: ${sum(cl)}` : ""}</span></summary>${cl.length ? `<div class="tw"><table><thead><tr><th>Closed (PKT)</th><th>Pair</th><th>Side</th><th class="r">Entry</th><th class="r">SL</th><th class="r">TP</th><th>Exit</th><th class="r">Pips</th></tr></thead><tbody>${cl.slice().sort((a, b) => String(b.t1).localeCompare(String(a.t1))).map((T) => `<tr><td class="mut">${tm(T.t1, true)}</td><td class="ccy">${esc(T.sym)}${cBtn(T)}</td><td><span class="tag ${T.side === "BUY" ? "up" : "dn"}">${T.side}</span></td><td class="r">${px(T.sym, T.entry)}</td><td class="r dn">${px(T.sym, T.sl)}</td><td class="r up">${px(T.sym, T.tp)}</td><td><span class="tag ${T.why === "TP" ? "up" : T.why === "SL" ? "dn" : ""}">${esc(T.why || "")}</span></td><td class="r b">${pp(pipsOf(T.sym, T.side, T.entry, T.close))}</td></tr>`).join("")}</tbody></table></div>` : `<div class="mut" style="font-size:12px;margin-top:6px">No closed trades yet.</div>`}</details>`;
+    return `<section class="keybox ${pos.length ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🤖 Live trades · 5ers account</span><span class="mut" style="font-weight:500">${A.on === false ? "OFF" : "ON"} · ${pos.length} open</span></div>${posT}${clT}<div class="mut" style="font-size:11.5px;margin-top:8px">Trades the EA takes on the bias plan: after an H1 pullback into the 38.2–61.8% zone, an H1 body close back beyond the next Fib level, or an H1 Dow trend flip to the bias with the Alligator open. D1 trend = bias. SL beyond the H1 swing, TP 1R. Results in pips. Closed-trade SL/TP marked from the exit when not recorded.${at ? ` · update ${tm(at)} PKT` : ""}</div></section>`;
   }
   function autoTradeBlock(w, A, at, master, trend) {
     const L = { at };
@@ -825,7 +860,7 @@
     }).join("")).join("");
     let h = card("News this week", `${esc((w.sources && w.sources.news) || "")} Currencies in your shortlist are highlighted.`,
       `<div class="tw"><table><thead><tr><th>Time (PKT)</th><th>CCY</th><th>Impact</th><th>Event</th><th class="r">Forecast</th><th class="r">Previous</th><th class="r">Actual</th><th class="r">Score</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="9" class="empty">No news list stored for this week.</td></tr>`}</tbody></table></div>`,
-      `Before release, score = forecast vs previous. After release, score = actual vs forecast (MT5 monitor or a saved re-score). News is ${Math.round(((w.weights && w.weights.news) || 0) * 100)}% of currency strength. Tap <b>released ›</b> to see what a release did to the currency and pair scores.<br>This tab scores the surprise (actual vs forecast). The Pulse tab counts the same release against the previous figure, like the mentor's Investogenie Pulse, so one release can be +1 here and −1 there (ISM Manufacturing PMI 1 Dec: 55.4 beat the 55.2 forecast but was below the previous 55.5).`);
+      `Before release, score = forecast vs previous. After release, score = actual vs forecast (MT5 monitor or a saved re-score). News is ${Math.round(((w.weights && w.weights.news) || 0) * 100)}% of currency strength.${isSized(w) ? " <b>Sized rule (from 7 Dec):</b> only High-impact releases count. A released score = surprise ÷ that indicator's usual miss (Forex Factory, Oct 2024–Dec 2026), capped ±3, doubled for payrolls/jobs, CPI, PCE and rate decisions. Medium and Low rows show 0. The MT5 EA still trades on the old ±1 scores." : ""} Tap <b>released ›</b> to see what a release did to the currency and pair scores.<br>This tab scores the surprise (actual vs forecast). The Pulse tab counts the same release against the previous figure, like the mentor's Investogenie Pulse, so one release can be +1 here and −1 there (ISM Manufacturing PMI 1 Dec: 55.4 beat the 55.2 forecast but was below the previous 55.5).`);
     if (w.caution && w.caution.length) h += `<div style="height:16px"></div>` + card("Event-risk only (not scored)", "No numeric forecast", `<div class="tw"><table><tbody>${w.caution.map((c) => `<tr><td class="mut">${esc(c.date)}</td><td class="b">${esc(c.ccy)}</td><td>${esc(c.impact)}</td><td class="wrap" style="white-space:normal">${esc(c.event)}</td></tr>`).join("")}</tbody></table></div>`);
     return h;
   }
@@ -906,12 +941,13 @@
     const out = [], op = Array.isArray(A.opened) ? A.opened : [];
     (A.positions || []).forEach((p) => out.push({ acct: name, open: true, pair: p.sym.slice(0, 6), sym: p.sym, side: p.side, lots: p.lots, entry: +p.open, sl: +p.sl, tp: +p.tp, now: +p.now, pl: p.pl, t0: p.since, comment: p.comment || "", log: op.find((o) => o.pair === p.sym.slice(0, 6) && Math.abs(new Date(o.at) - new Date(p.since)) < 3 * 3600e3), ccy: A.ccy }));
     (A.closed || []).forEach((c) => { const e = +c.open, x = +c.close, d = x - e;   // closed deals carry no SL/TP: rebuild them from the exit (TP = 1R)
-      const sl = c.why === "SL" ? x : c.why === "TP" ? e - d : null, tp = c.why === "TP" ? x : c.why === "SL" ? e - d : null;
-      out.push({ acct: name, open: false, pair: c.sym.slice(0, 6), sym: c.sym, side: c.side, lots: c.lots, entry: e, close: x, sl, tp, approx: true, pl: c.pl, why: c.why, t0: c.opened, t1: c.at, log: op.find((o) => o.pair === c.sym.slice(0, 6) && Math.abs(new Date(o.at) - new Date(c.opened)) < 3 * 3600e3), comment: /FXBM/.test(c.comment || "") ? c.comment : A.role === "SOLO" && /FTMO/i.test(name) ? "FXBM X TREND TR" : "", ccy: A.ccy }); });
+      const known = isNum(+c.sl) && +c.sl && isNum(+c.tp) && +c.tp;   // 6-Dec: the public feed carries SL/TP recorded while the trade was open
+      const sl = known ? +c.sl : c.why === "SL" ? x : c.why === "TP" ? e - d : null, tp = known ? +c.tp : c.why === "TP" ? x : c.why === "SL" ? e - d : null;
+      out.push({ acct: name, open: false, pair: c.sym.slice(0, 6), sym: c.sym, side: c.side, lots: c.lots, entry: e, close: x, sl, tp, approx: !known, pl: c.pl, why: c.why, t0: c.opened, t1: c.at, log: op.find((o) => o.pair === c.sym.slice(0, 6) && Math.abs(new Date(o.at) - new Date(c.opened)) < 3 * 3600e3), comment: /FXBM/.test(c.comment || "") ? c.comment : A.role === "SOLO" && /FTMO/i.test(name) ? "FXBM X TREND TR" : "", ccy: A.ccy }); });
     return out;
   }
   function allTrades() {
-    const feeds = [["OneRoyal", state.live], ["5ers", state.live5], ["FTMO", state.liveF]];
+    const feeds = OWNER ? [["OneRoyal", state.live], ["5ers", state.live5], ["FTMO", state.liveF]] : [["5ers", state.live5]];
     let out = [];
     feeds.forEach(([acct, F]) => { const A = F && F.autoTrade; if (A) out = out.concat(tradesOf(A.account || acct, A)); });
     return out;
@@ -994,7 +1030,7 @@
     const tech = [`Daily trend: ${d1 || "–"}${wt(d1)}${T.log && isNum(T.log.d1Ret) ? ` · D1 retraced ${T.log.d1Ret.toFixed(0)}% at entry` : dL && isNum(dL.ret) ? ` · D1 retraced ${dL.ret.toFixed(0)}%` : ""}`,
       `H1 trend: ${h1 || "–"}${wt(h1)}`,
       `Fib bias: ${entryType}${nowFib}`,
-      `Entry ${px(T.entry)} · SL ${px(T.sl)}${slP != null ? ` (${slP.toFixed(1)}p)` : ""} · TP ${px(T.tp)}${tpP != null ? ` (${tpP.toFixed(1)}p)` : ""} · ${T.approx ? "1R, rebuilt from exit" : slP && tpP ? (tpP / slP).toFixed(1) + "R" : ""}${band ? " · " + band + " band" : ""}${!T.open ? (T.plan ? ` · would hit ${T.why} at ${px(T.close)}` : ` · closed ${T.why || ""} at ${T.close} (${(T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2)} ${T.ccy || ""})`) : ""}`];
+      `Entry ${px(T.entry)} · SL ${px(T.sl)}${slP != null ? ` (${slP.toFixed(1)}p)` : ""} · TP ${px(T.tp)}${tpP != null ? ` (${tpP.toFixed(1)}p)` : ""} · ${T.approx ? "1R, rebuilt from exit" : slP && tpP ? (tpP / slP).toFixed(1) + "R" : ""}${band ? " · " + band + " band" : ""}${!T.open ? (T.plan ? ` · would hit ${T.why} at ${px(T.close)}` : ` · closed ${T.why || ""} at ${T.close} (${OWNER ? (T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2) + " " + (T.ccy || "") : sg(pipsOf(T.sym, T.side, T.entry, T.close), 1) + " pips"})`) : ""}`];
     return { fund, tech };
   }
   function tradeChart(w, T) {
@@ -1117,9 +1153,11 @@
     const when = T.plan ? T.alertAt : T.t0; if (!when) return false;
     esBusy[k] = "loading";
     try {
-      const c = await fetch(`https://api.github.com/repos/aamirrehansh/fx-bias-dashboard/commits?sha=live&path=data/live.json&until=${encodeURIComponent(new Date(new Date(when).getTime() + 90e3).toISOString())}&per_page=1`, { cache: "no-store" });
+      const repo = OWNER && state.ownerSrc === "private" ? PRIV_REPO : PUB_REPO;
+      const c = await fetch(`https://api.github.com/repos/${repo}/commits?sha=live&path=data/live.json&until=${encodeURIComponent(new Date(new Date(when).getTime() + 90e3).toISOString())}&per_page=1`, { headers: repo === PRIV_REPO ? ghHdr(false) : {}, cache: "no-store" });
       const cs = c.ok ? await c.json() : null; if (!cs || !cs[0]) throw new Error("no commit");
-      const j = await (await fetch(`https://raw.githubusercontent.com/aamirrehansh/fx-bias-dashboard/${cs[0].sha}/data/live.json`)).json();
+      const j = repo === PRIV_REPO ? await (await fetch(`https://api.github.com/repos/${repo}/contents/data/live.json?ref=${cs[0].sha}`, { headers: ghHdr(true) })).json()
+        : await (await fetch(`https://raw.githubusercontent.com/${repo}/${cs[0].sha}/data/live.json`)).json();
       const r = (j.setups || []).find((x) => x.pair === T.pair); if (!r || !r.h1Leg) throw new Error("pair not scanned");
       const v = { at: j.at }; SK.forEach((f) => { if (r[f] !== undefined) v[f] = r[f]; });
       LS.set(k, v); delete esBusy[k]; return true;
@@ -1131,7 +1169,7 @@
     else { const all = allTrades(), base = key.split("|").slice(0, 3).join("|");
       T = all.find((x) => tcKey(x) === key) || all.find((x) => tcKey(x).startsWith(base + "|")); }   // an open trade that has since closed
     if (!T || (T.plan && !isNum(T.entry))) return;
-    const w = week(), C = tradeChart(w, T), plc = T.pl >= 0 ? "up" : "dn", k = T.plan ? key : tcKey(T);
+    const w = week(), C = tradeChart(w, T), plc = (OWNER ? T.pl : pipsOf(T.sym, T.side, T.entry, T.open ? T.now : T.close)) >= 0 ? "up" : "dn", k = T.plan ? key : tcKey(T);
     const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
     const upd = state.live && state.live.at ? tm(state.live.at) : "";
     const es = entryStruct(T), ek = esKey(T);
@@ -1143,17 +1181,20 @@
     const st = st0 + ` · ${fibNote}`;
     $("#drawer .panel").classList.add("wide");
     $("#drawer .panel").innerHTML = `<button class="iconbtn close" data-close>Close</button><div data-tcview="${esc(k)}"></div>
-      <h2 style="margin:0">${esc(T.pair)} <span class="${T.side === "BUY" ? "up" : "dn"}">${T.side}</span> <span class="mut" style="font-size:13px;font-weight:500">${T.plan ? "setup plan (not a trade)" : `${esc(T.acct)} · ${T.lots} lots`}</span></h2>
-      <p class="mut" style="margin:6px 0 4px">${T.plan ? `Alert ${tm(T.alertAt)} PKT · ${T.open ? `<span class="tag info">WAITING</span> neither TP nor SL hit yet` : `<span class="tag ${T.why === "TP" ? "up" : "dn"}">would hit ${T.why}</span> ${tm(T.t1)} PKT`}</p><p style="display:none">` : ""}${T.open ? `<span class="tag info">OPEN</span> since ${tm(T.t0)}` : `<span class="tag ${T.why === "TP" ? "up" : T.why === "SL" ? "dn" : ""}">${esc(T.why || "CLOSED")}</span> ${tm(T.t0)} → ${tm(T.t1)}`} PKT · P/L <b class="${plc}">${isNum(T.pl) ? (T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2) : "–"} ${esc(T.ccy || "")}</b></p>
+      <h2 style="margin:0">${esc(T.pair)} <span class="${T.side === "BUY" ? "up" : "dn"}">${T.side}</span> <span class="mut" style="font-size:13px;font-weight:500">${T.plan ? "setup plan (not a trade)" : OWNER ? `${esc(T.acct)} · ${T.lots} lots` : esc(T.acct) + " account"}</span></h2>
+      <p class="mut" style="margin:6px 0 4px">${T.plan ? `Alert ${tm(T.alertAt)} PKT · ${T.open ? `<span class="tag info">WAITING</span> neither TP nor SL hit yet` : `<span class="tag ${T.why === "TP" ? "up" : "dn"}">would hit ${T.why}</span> ${tm(T.t1)} PKT`}</p><p style="display:none">` : ""}${T.open ? `<span class="tag info">OPEN</span> since ${tm(T.t0)}` : `<span class="tag ${T.why === "TP" ? "up" : T.why === "SL" ? "dn" : ""}">${esc(T.why || "CLOSED")}</span> ${tm(T.t0)} → ${tm(T.t1)}`} PKT · ${OWNER ? `P/L <b class="${plc}">${isNum(T.pl) ? (T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2) : "–"} ${esc(T.ccy || "")}</b>` : `Result <b class="${plc}">${sg(pipsOf(T.sym, T.side, T.entry, T.open ? T.now : T.close), 1)} pips</b>`}</p>
       <p class="mut" style="margin:0 0 12px;font-size:12.5px">${st}</p>
       ${C.svg}
       <div class="grid g2" style="margin-top:12px;gap:12px">${[["Fundamental", C.lg.fund], ["Technical", C.lg.tech]].map(([hd, xs]) => `<div style="background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:10px 14px"><b>${hd}</b><ul style="margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.5">${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}</div>
-      <p class="mut" style="font-size:12px;margin:10px 0 0">H1 bars and Dow Fib v14 structure from the OneRoyal monitor (${T.acct !== "OneRoyal" && !T.plan ? T.acct + " prices differ slightly" : "same broker"}). Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit${T.open ? "; gold dashed = price now" : ""}. Alligator (H1): blue jaw 13/8, red teeth 8/5, green lips 5/3.${T.approx ? " Closed trades carry no SL/TP in the record, so they are rebuilt from the exit at 1R." : ""}</p>`;
+      <p class="mut" style="font-size:12px;margin:10px 0 0">H1 bars and Dow Fib v14 structure from the ${OWNER ? `OneRoyal monitor (${T.acct !== "OneRoyal" && !T.plan ? T.acct + " prices differ slightly" : "same broker"})` : "model monitor (broker prices differ slightly)"}. Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit${T.open ? "; gold dashed = price now" : ""}. Alligator (H1): blue jaw 13/8, red teeth 8/5, green lips 5/3.${T.approx ? " Closed trades carry no SL/TP in the record, so they are rebuilt from the exit at 1R." : ""}</p>`;
     $("#drawer").classList.add("on");
   }
   function vAbout() {
     const L = state.live;
-    return `<div class="grid g2">` + card("Live updates and alerts", "", `<div class="kv"><span>Model data</span><span>${esc(D.generated || "")} · ${WEEKS.length} weeks</span><span>MT5 live feed</span><span>${L ? "Last update " + new Date(L.at).toLocaleString() : state.liveErr ? "Not connected (" + esc(state.liveErr) + ")" : "Checking…"}</span><span>Prices</span><span>${state.rates.at ? "Fetched " + new Date(state.rates.at).toLocaleString() : "Not fetched yet"}</span><span>Notifications</span><span>${"Notification" in window ? Notification.permission : "not supported"}</span></div>
+    const own = OWNER
+      ? `<p class="note"><span class="tag up">OWNER VIEW</span> on this device · data from ${state.ownerSrc === "private" ? "the private repo (all accounts, balances and $ P/L)" : `<b>the public files</b>${state.ownerErr ? " — private repo: " + esc(state.ownerErr) : ""}`}.</p><div class="toolbar"><button class="iconbtn" id="btnOwnerLock">Lock (switch this device to the public view)</button></div>`
+      : `<p class="note">Public view: live trades of the 5ers account with entry, SL and TP, results in pips. Account balances, $ P/L, lot sizes and the other accounts are private.</p><details style="margin-top:6px"><summary class="mut" style="cursor:pointer;font-size:12.5px">Owner unlock</summary><div class="toolbar" style="margin-top:8px"><input id="ownerKeyIn" type="password" autocomplete="off" placeholder="read-only GitHub key" style="flex:1;min-width:180px;padding:8px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);color:inherit"><button class="iconbtn" id="btnOwnerSave">Unlock</button></div><p class="mut" style="font-size:11.5px">The key is kept only in this browser. It needs read access to the private data repo.</p></details>`;
+    return `<div class="grid g2">` + card("Access", "", own) + card("Live updates and alerts", "", `<div class="kv"><span>Model data</span><span>${esc(D.generated || "")} · ${WEEKS.length} weeks</span><span>MT5 live feed</span><span>${L ? "Last update " + new Date(L.at).toLocaleString() : state.liveErr ? "Not connected (" + esc(state.liveErr) + ")" : "Checking…"}</span><span>Prices</span><span>${state.rates.at ? "Fetched " + new Date(state.rates.at).toLocaleString() : "Not fetched yet"}</span><span>Notifications</span><span>${"Notification" in window ? Notification.permission : "not supported"}</span></div>
       <div class="toolbar"><button class="iconbtn" id="btnNotif">Enable notifications</button><button class="iconbtn" id="btnRefresh">Refresh now</button></div>
       <p class="note">The MT5 <b>FX Bias Monitor</b> EA runs on your PC terminal. It reads news actuals from the MT5 calendar, re-scores the model, and sends a push notification to the MetaTrader app on your phone when a shortlisted pair's bias flips or its score weakens, or when price closes beyond the D1 invalidation level. It also publishes <code>live.json</code> so this dashboard shows the same values on your phone. If the PC is off, the dashboard still works offline with the last saved data.</p>`) +
       card("Install on phone and PC", "", `<p class="note"><b>Android (Chrome):</b> open the link → menu ⋮ → <i>Install app</i>.<br><b>iPhone (Safari):</b> Share → <i>Add to Home Screen</i>.<br><b>Windows (Chrome/Edge):</b> install icon in the address bar.<br>After the first open, it works offline. Each Sunday the new week is added automatically the next time you're online.</p>
@@ -1190,16 +1231,62 @@
   }
 
 
+  /* ---------- sized News rule (Aamir 6-Dec, news surprise backtest) ----------
+     Only High-impact releases count. Released: z = (actual - FF forecast) x polarity / that indicator's usual miss
+     (data/news_scale.js), capped +-3, x2 for tier-1 (payrolls / headline jobs, CPI, PCE, rate decisions).
+     Before release: forecast vs previous sign x tier weight. Factor = sum / max(sum of tier weights, newsMinW), capped +-1. */
+  const NS = window.NEWS_SCALE || {};
+  const RATE_NAME = { USD: "federal funds rate", EUR: "main refinancing rate", GBP: "official bank rate", JPY: "boj policy rate", AUD: "cash rate", NZD: "official cash rate", CAD: "overnight rate", CHF: "snb policy rate" };
+  const EU_ADJ = { germany: "german ", france: "french ", italy: "italian ", spain: "spanish ", "euro area": "", eurozone: "" };
+  const NEWS_SYN = [[/^nonfarm payrolls$/, "non-farm employment change"], [/^adp nonfarm employment change$/, "adp non-farm employment change"], [/^initial jobless claims$/, "unemployment claims"],
+    [/^ism non-manufacturing pmi$/, "ism services pmi"], [/^ism non-manufacturing prices paid$/, "ism services prices"], [/^ism manufacturing prices paid$/, "ism manufacturing prices"],
+    [/^philadelphia fed manufacturing index$/, "philly fed manufacturing index"], [/^(hcob|s&p global\/cips|s&p global|jibun bank|au jibun bank) /, ""]];
+  function newsScaleFor(n) {
+    const raw = String(n.event || "").replace(/\s*\*.*$/, "").trim(), cm = /\(([^)]*)\)\s*$/.exec(raw);
+    const ctry = cm ? cm[1].toLowerCase() : "", ccy = n.ccy;
+    let nm = raw.replace(/\s*\([^)]*\)\s*$/, "").trim().toLowerCase();
+    if (/interest rate decision/.test(nm)) nm = RATE_NAME[ccy] || nm;
+    NEWS_SYN.forEach(([re, to]) => (nm = nm.replace(re, to)));
+    const pre = ccy === "EUR" && EU_ADJ[ctry] !== undefined ? EU_ADJ[ctry] : "";
+    for (const v of ["", "flash ", "final ", "prelim ", "advance ", "revised "]) {
+      const k = ccy + "|" + pre + v + nm; if (NS[k]) return { key: k, miss: NS[k][0], medF: NS[k][1] };
+    }
+    return null;
+  }
+  const TIER1 = /(non-?farm payrolls|non-farm employment change|^employment change|\bcpi\b|pce price|interest rate decision)/i;
+  function sizedPrep(n) {
+    if (n.sized) return n;
+    const hi = n.impact === "High", ev = String(n.event || "").replace(/\s*\*.*$/, "");
+    const t1 = hi && TIER1.test(ev) && !/^adp/i.test(ev);
+    const tw = hi ? (t1 ? 2 : 1) : 0, sc = hi ? newsScaleFor(n) : null;
+    const pol = n.polarity || 1, fc = isNum(n.planForecast) ? n.planForecast : n.forecast;
+    const r = Object.assign({}, n, { sized: true, weightOld: n.weight, weight: tw, tier1: t1, scale: sc, eaScore: n.liveScore, liveScore: null,
+      score: hi && isNum(fc) && isNum(n.previous) ? sgnv(fc - n.previous) * pol * tw : 0 });
+    if (hi && isNum(n.actual) && isNum(n.forecast)) {
+      let z = sgnv(n.actual - n.forecast);
+      if (sc) {
+        const k = sc.medF > 0 && n.forecast ? Math.round(Math.log10(sc.medF / Math.abs(n.forecast)) / 3) * 3 : 0;
+        const d = (n.actual - n.forecast) * Math.pow(10, k);
+        z = sc.miss > 0 ? d / sc.miss : 3 * sgnv(d);
+      }
+      r.z = Math.max(-3, Math.min(3, z * pol)); r.sizedScore = r.z * tw;
+    }
+    return r;
+  }
+  const isSized = (w) => !!(w && w.weights && w.weights.newsRule === "sized");
+
   /* ---------- release drawer: what one news release did to the model ---------- */
   const sgnv = (v) => (v > 0 ? 1 : v < 0 ? -1 : 0);
   // event score before the release = forecast vs previous (the Sunday plan's rule)
   function preScore(n) {
+    if (n.sized) return n.score || 0;
     const fc = isNum(n.planForecast) ? n.planForecast : n.forecast;
     if (isNum(fc) && isNum(n.previous) && isNum(n.weight)) return sgnv(fc - n.previous) * (n.polarity || 1) * n.weight;
     return isNum(n.planScore) ? n.planScore : 0;
   }
   // event score after the release = actual vs forecast (MT5 monitor's score when it sent one)
   function postScore(n) {
+    if (n.sized) return isNum(n.sizedScore) ? n.sizedScore : isNum(n.actual) ? 0 : (n.score || 0);
     if (isNum(n.liveScore)) return n.liveScore;
     if (isNum(n.actual) && isNum(n.forecast) && isNum(n.weight)) return sgnv(n.actual - n.forecast) * (n.polarity || 1) * n.weight;
     return isNum(n.score) ? n.score : 0;
@@ -1210,7 +1297,8 @@
     const rows = news.map((n, i) => ({ n, i })).filter(({ n }) => n.ccy === ccy && isNum(n.weight));
     const sw = rows.reduce((a, { n }) => a + n.weight, 0);
     const sum = rows.reduce((a, { n, i }) => a + (i === idx ? scoreAtIdx : curScore(n)), 0);
-    return sum / Math.max(sw, (w.weights && w.weights.newsMinW) || 2);
+    const f = sum / Math.max(sw, (w.weights && w.weights.newsMinW) || 2);
+    return isSized(w) ? Math.max(-1, Math.min(1, f)) : f;
   }
   function openNews(idx) {
     $("#drawer .panel").classList.remove("wide");
@@ -1313,8 +1401,10 @@
 
   document.addEventListener("click", (e) => {
     const tc = e.target.closest("[data-tc]"); if (tc) { openTradeChart(tc.dataset.tc); return; }
-    const t = e.target.closest("[data-chart],[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#drawer");
+    const t = e.target.closest("[data-chart],[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#btnOwnerSave,#btnOwnerLock,#drawer");
     if (!t) return;
+    if (t.id === "btnOwnerSave") { const v = ($("#ownerKeyIn") || {}).value; if (v && v.trim()) { LS.set("fx_owner_key", v.trim()); OWNER = true; state.ownerSrc = null; loadLive(); render(); } return; }
+    if (t.id === "btnOwnerLock") { try { localStorage.removeItem("fx_owner_key"); ["fx_live", "fx_live5", "fx_liveF"].forEach((k) => localStorage.removeItem(k)); Object.keys(localStorage).filter((k) => /^fx_tc_/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) { } location.reload(); return; }
     if (t.id === "drawer" && e.target === t) return t.classList.remove("on");
     if (t.dataset.close !== undefined) return $("#drawer").classList.remove("on");
     if (t.id === "btnNotif") { if ("Notification" in window) Notification.requestPermission().then(render); return; }
@@ -1367,9 +1457,28 @@
   }
   // 3-Dec: the GitHub API allows 60 calls/hour per network without sign-in; with 3 feeds polled every 5 min from phone + PC it runs out
   // and the app fell back to old cached data. Fall back to raw.githubusercontent.com (no API limit, ~5 min CDN cache).
+  // 6-Dec: owner view reads the private repo with the saved key (5000 calls/hour, no raw fallback needed); if the private
+  // repo doesn't answer yet (before the EAs are switched to it) it falls back to the public files.
+  // Same rules as tools/publish_public.py (the public files are already stripped; this only guards older or cached copies).
+  function scrubStatus(st) { return Array.isArray(st) ? st.map((x) => (/risk|lot|\$|balance|equity|margin/i.test(x) ? x.split(" ")[0] + " skipped (size)" : x)) : []; }
+  function publicFeed(j) {
+    const A = j && j.autoTrade; if (!A) return null;
+    const keep = (o, ks) => { const r = {}; ks.forEach((k) => { if (o[k] !== undefined) r[k] = o[k]; }); return r; };
+    return { week: j.week, at: j.at, autoTrade: { account: "5ers", on: A.on, public: true, status: scrubStatus(A.status),
+      positions: (A.positions || []).map((p) => keep(p, ["sym", "side", "open", "sl", "tp", "now", "since"])),
+      closed: (A.closed || []).map((c) => keep(c, ["sym", "side", "open", "close", "sl", "tp", "why", "opened", "at"])) } };
+  }
   async function fetchLiveFile(name) {
-    const api = [`https://api.github.com/repos/aamirrehansh/fx-bias-dashboard/contents/data/${name}?ref=live`, { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }];
-    const raw = [`https://raw.githubusercontent.com/aamirrehansh/fx-bias-dashboard/live/data/${name}?t=${Date.now()}`, { cache: "no-store" }];
+    if (OWNER) {
+      try {
+        const res = await fetch(`https://api.github.com/repos/${PRIV_REPO}/contents/data/${name}?ref=live`, { headers: ghHdr(true), cache: "no-store" });
+        state.ownerErr = res.ok ? null : res.status === 401 ? "key rejected (expired or wrong)" : res.status === 404 ? "private repo or file not found (key needs read access to " + PRIV_REPO + ")" : "GitHub error " + res.status;
+        if (res.ok) { state.ownerSrc = "private"; return await res.json(); }
+      } catch (e) { state.ownerErr = "offline"; }
+      state.ownerSrc = "public";
+    }
+    const api = [`https://api.github.com/repos/${PUB_REPO}/contents/data/${name}?ref=live`, { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }];
+    const raw = [`https://raw.githubusercontent.com/${PUB_REPO}/live/data/${name}?t=${Date.now()}`, { cache: "no-store" }];
     const order = Date.now() < (state.apiBlockedUntil || 0) ? [raw] : [api, raw];
     for (const [u, o] of order) {
       try { const res = await fetch(u, o); if (res.ok) return await res.json(); if (u === api[0] && (res.status === 403 || res.status === 429)) state.apiBlockedUntil = Date.now() + 30 * 60e3; } catch (e) { }
@@ -1450,6 +1559,7 @@
       // MT5 monitor commits live.json to the 'live' branch; the contents API is not CDN-cached.
       j = await fetchLiveFile("live.json");
       if (!j) throw new Error("none");
+      if (!OWNER && j.autoTrade) j.autoTrade = { status: scrubStatus(j.autoTrade.status) };   // public view never keeps account fields
       LS.set("fx_live", j);
       state.liveErr = null;
     } catch (e) { state.liveErr = navigator.onLine ? "no live file yet" : "offline"; j = LS.get("fx_live", null); }
@@ -1470,8 +1580,8 @@
     }
     state.live = j && j.week ? alignLive(j) : null;
     // 1.15: second account (5ers FOLLOWER) publishes its own auto-trades to live_5ers.json
-    { const j5 = await fetchLiveFile("live_5ers.json"); if (j5) { state.live5 = j5; LS.set("fx_live5", j5); } else state.live5 = state.live5 || LS.get("fx_live5", null); }
-    { const jF = await fetchLiveFile("live_ftmo.json"); if (jF) { state.liveF = jF; LS.set("fx_liveF", jF); } else state.liveF = state.liveF || LS.get("fx_liveF", null); }
+    { let j5 = await fetchLiveFile("live_5ers.json"); if (j5 && !OWNER) j5 = publicFeed(j5); if (j5) { state.live5 = j5; LS.set("fx_live5", j5); } else state.live5 = state.live5 || LS.get("fx_live5", null); }
+    if (OWNER) { const jF = await fetchLiveFile("live_ftmo.json"); if (jF) { state.liveF = jF; LS.set("fx_liveF", jF); } else state.liveF = state.liveF || LS.get("fx_liveF", null); } else state.liveF = null;
     const w = WEEKS.find((x) => x.id === currentWeekId());
     if (w) {
       const fresh = alertsFor(w).filter((a) => a.lvl !== "ok").filter((a) => !prevAlerts.has(a.text));
