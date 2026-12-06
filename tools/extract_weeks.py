@@ -752,6 +752,8 @@ def main(out):
         body = extract_opt2(wb) if kind == "opt2" else extract_final(wb)
         base.update(body)
         base["file"] = fn
+        if wid >= "2026-12-07" and base.get("weights"):
+            base["weights"]["newsRule"] = "sized"  # Aamir 6-Dec: High-only, surprise-sized News (app.js sizedPrep)
         ups = []
         for upd in extra.get("updates", []):
             ts, cfile, note = upd[:3]
