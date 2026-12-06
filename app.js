@@ -66,14 +66,18 @@
     const nowMs = Date.now();
     // Aamir 4-Dec (2nd): don't zero a late release, keep its Sunday score and flag it until the actual is read
     news.forEach((n) => { if (!isNum(n.actual) && nowMs > relTime(n) + STALE_MS) n.stale = true; });
+    const sized = isSized(w);
+    if (sized) news = news.map(sizedPrep);
     // Re-score currencies/pairs from this news list, so a backfilled or stale release moves strength even before the EA reloads the plan
-    if (last && w.weights && isNum(w.weights.news)) {
-      const lc = {}; (last.currencies || []).forEach((c) => (lc[c.ccy] = c));
+    if ((last || sized) && w.weights && isNum(w.weights.news)) {
+      const lc = {}; ((last && last.currencies) || []).forEach((c) => (lc[c.ccy] = c));
       const nw = w.weights.news, minW = w.weights.newsMinW || 2, dS = {};
       Object.values(cmap).forEach((c) => {
         const rows = news.filter((n) => n.ccy === c.ccy && isNum(n.weight)); if (!rows.length) return;
-        const f = rows.reduce((a, n) => a + curScore(n), 0) / Math.max(rows.reduce((a, n) => a + n.weight, 0), minW);
-        const was = lc[c.ccy] && isNum(lc[c.ccy].news) ? lc[c.ccy].news : null;
+        let f = rows.reduce((a, n) => a + curScore(n), 0) / Math.max(rows.reduce((a, n) => a + n.weight, 0), minW);
+        if (sized) f = Math.max(-1, Math.min(1, f));
+        // sized rule: compare with the value now in the snapshot (Sunday plan or the EA's +-1 score), so strength follows the new rule
+        const was = sized ? (isNum(c.news) ? c.news : null) : lc[c.ccy] && isNum(lc[c.ccy].news) ? lc[c.ccy].news : null;
         if (was === null || Math.abs(f - was) < 1e-6 || !isNum(c.strength)) return;
         dS[c.ccy] = 100 * nw * (f - was); c.news = f; c.strength += dS[c.ccy]; c.newsFix = dS[c.ccy];
       });
@@ -825,7 +829,7 @@
     }).join("")).join("");
     let h = card("News this week", `${esc((w.sources && w.sources.news) || "")} Currencies in your shortlist are highlighted.`,
       `<div class="tw"><table><thead><tr><th>Time (PKT)</th><th>CCY</th><th>Impact</th><th>Event</th><th class="r">Forecast</th><th class="r">Previous</th><th class="r">Actual</th><th class="r">Score</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="9" class="empty">No news list stored for this week.</td></tr>`}</tbody></table></div>`,
-      `Before release, score = forecast vs previous. After release, score = actual vs forecast (MT5 monitor or a saved re-score). News is ${Math.round(((w.weights && w.weights.news) || 0) * 100)}% of currency strength. Tap <b>released ›</b> to see what a release did to the currency and pair scores.<br>This tab scores the surprise (actual vs forecast). The Pulse tab counts the same release against the previous figure, like the mentor's Investogenie Pulse, so one release can be +1 here and −1 there (ISM Manufacturing PMI 1 Dec: 55.4 beat the 55.2 forecast but was below the previous 55.5).`);
+      `Before release, score = forecast vs previous. After release, score = actual vs forecast (MT5 monitor or a saved re-score). News is ${Math.round(((w.weights && w.weights.news) || 0) * 100)}% of currency strength.${isSized(w) ? " <b>Sized rule (from 7 Dec):</b> only High-impact releases count. A released score = surprise ÷ that indicator's usual miss (Forex Factory, Oct 2024–Dec 2026), capped ±3, doubled for payrolls/jobs, CPI, PCE and rate decisions. Medium and Low rows show 0. The MT5 EA still trades on the old ±1 scores." : ""} Tap <b>released ›</b> to see what a release did to the currency and pair scores.<br>This tab scores the surprise (actual vs forecast). The Pulse tab counts the same release against the previous figure, like the mentor's Investogenie Pulse, so one release can be +1 here and −1 there (ISM Manufacturing PMI 1 Dec: 55.4 beat the 55.2 forecast but was below the previous 55.5).`);
     if (w.caution && w.caution.length) h += `<div style="height:16px"></div>` + card("Event-risk only (not scored)", "No numeric forecast", `<div class="tw"><table><tbody>${w.caution.map((c) => `<tr><td class="mut">${esc(c.date)}</td><td class="b">${esc(c.ccy)}</td><td>${esc(c.impact)}</td><td class="wrap" style="white-space:normal">${esc(c.event)}</td></tr>`).join("")}</tbody></table></div>`);
     return h;
   }
@@ -1190,16 +1194,62 @@
   }
 
 
+  /* ---------- sized News rule (Aamir 6-Dec, news surprise backtest) ----------
+     Only High-impact releases count. Released: z = (actual - FF forecast) x polarity / that indicator's usual miss
+     (data/news_scale.js), capped +-3, x2 for tier-1 (payrolls / headline jobs, CPI, PCE, rate decisions).
+     Before release: forecast vs previous sign x tier weight. Factor = sum / max(sum of tier weights, newsMinW), capped +-1. */
+  const NS = window.NEWS_SCALE || {};
+  const RATE_NAME = { USD: "federal funds rate", EUR: "main refinancing rate", GBP: "official bank rate", JPY: "boj policy rate", AUD: "cash rate", NZD: "official cash rate", CAD: "overnight rate", CHF: "snb policy rate" };
+  const EU_ADJ = { germany: "german ", france: "french ", italy: "italian ", spain: "spanish ", "euro area": "", eurozone: "" };
+  const NEWS_SYN = [[/^nonfarm payrolls$/, "non-farm employment change"], [/^adp nonfarm employment change$/, "adp non-farm employment change"], [/^initial jobless claims$/, "unemployment claims"],
+    [/^ism non-manufacturing pmi$/, "ism services pmi"], [/^ism non-manufacturing prices paid$/, "ism services prices"], [/^ism manufacturing prices paid$/, "ism manufacturing prices"],
+    [/^philadelphia fed manufacturing index$/, "philly fed manufacturing index"], [/^(hcob|s&p global\/cips|s&p global|jibun bank|au jibun bank) /, ""]];
+  function newsScaleFor(n) {
+    const raw = String(n.event || "").replace(/\s*\*.*$/, "").trim(), cm = /\(([^)]*)\)\s*$/.exec(raw);
+    const ctry = cm ? cm[1].toLowerCase() : "", ccy = n.ccy;
+    let nm = raw.replace(/\s*\([^)]*\)\s*$/, "").trim().toLowerCase();
+    if (/interest rate decision/.test(nm)) nm = RATE_NAME[ccy] || nm;
+    NEWS_SYN.forEach(([re, to]) => (nm = nm.replace(re, to)));
+    const pre = ccy === "EUR" && EU_ADJ[ctry] !== undefined ? EU_ADJ[ctry] : "";
+    for (const v of ["", "flash ", "final ", "prelim ", "advance ", "revised "]) {
+      const k = ccy + "|" + pre + v + nm; if (NS[k]) return { key: k, miss: NS[k][0], medF: NS[k][1] };
+    }
+    return null;
+  }
+  const TIER1 = /(non-?farm payrolls|non-farm employment change|^employment change|\bcpi\b|pce price|interest rate decision)/i;
+  function sizedPrep(n) {
+    if (n.sized) return n;
+    const hi = n.impact === "High", ev = String(n.event || "").replace(/\s*\*.*$/, "");
+    const t1 = hi && TIER1.test(ev) && !/^adp/i.test(ev);
+    const tw = hi ? (t1 ? 2 : 1) : 0, sc = hi ? newsScaleFor(n) : null;
+    const pol = n.polarity || 1, fc = isNum(n.planForecast) ? n.planForecast : n.forecast;
+    const r = Object.assign({}, n, { sized: true, weightOld: n.weight, weight: tw, tier1: t1, scale: sc, eaScore: n.liveScore, liveScore: null,
+      score: hi && isNum(fc) && isNum(n.previous) ? sgnv(fc - n.previous) * pol * tw : 0 });
+    if (hi && isNum(n.actual) && isNum(n.forecast)) {
+      let z = sgnv(n.actual - n.forecast);
+      if (sc) {
+        const k = sc.medF > 0 && n.forecast ? Math.round(Math.log10(sc.medF / Math.abs(n.forecast)) / 3) * 3 : 0;
+        const d = (n.actual - n.forecast) * Math.pow(10, k);
+        z = sc.miss > 0 ? d / sc.miss : 3 * sgnv(d);
+      }
+      r.z = Math.max(-3, Math.min(3, z * pol)); r.sizedScore = r.z * tw;
+    }
+    return r;
+  }
+  const isSized = (w) => !!(w && w.weights && w.weights.newsRule === "sized");
+
   /* ---------- release drawer: what one news release did to the model ---------- */
   const sgnv = (v) => (v > 0 ? 1 : v < 0 ? -1 : 0);
   // event score before the release = forecast vs previous (the Sunday plan's rule)
   function preScore(n) {
+    if (n.sized) return n.score || 0;
     const fc = isNum(n.planForecast) ? n.planForecast : n.forecast;
     if (isNum(fc) && isNum(n.previous) && isNum(n.weight)) return sgnv(fc - n.previous) * (n.polarity || 1) * n.weight;
     return isNum(n.planScore) ? n.planScore : 0;
   }
   // event score after the release = actual vs forecast (MT5 monitor's score when it sent one)
   function postScore(n) {
+    if (n.sized) return isNum(n.sizedScore) ? n.sizedScore : isNum(n.actual) ? 0 : (n.score || 0);
     if (isNum(n.liveScore)) return n.liveScore;
     if (isNum(n.actual) && isNum(n.forecast) && isNum(n.weight)) return sgnv(n.actual - n.forecast) * (n.polarity || 1) * n.weight;
     return isNum(n.score) ? n.score : 0;
@@ -1210,7 +1260,8 @@
     const rows = news.map((n, i) => ({ n, i })).filter(({ n }) => n.ccy === ccy && isNum(n.weight));
     const sw = rows.reduce((a, { n }) => a + n.weight, 0);
     const sum = rows.reduce((a, { n, i }) => a + (i === idx ? scoreAtIdx : curScore(n)), 0);
-    return sum / Math.max(sw, (w.weights && w.weights.newsMinW) || 2);
+    const f = sum / Math.max(sw, (w.weights && w.weights.newsMinW) || 2);
+    return isSized(w) ? Math.max(-1, Math.min(1, f)) : f;
   }
   function openNews(idx) {
     $("#drawer .panel").classList.remove("wide");
