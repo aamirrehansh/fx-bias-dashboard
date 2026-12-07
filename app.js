@@ -873,7 +873,7 @@
   }
 
   function vHistory() {
-    const ws = WEEKS;
+    const ws = WEEKS.slice().reverse();   // 7-Dec (Aamir): newest week in the first column
     const heat = `<div class="tw"><table class="heat"><thead><tr><th>CCY</th>${ws.map((w) => `<th class="c">${esc(w.label.replace(/ 2026/, ""))}</th>`).join("")}</tr></thead><tbody>${CCYS.map((c) => `<tr><td class="ccy">${c}</td>${ws.map((w) => {
       const x = (w.currencies || []).find((y) => y.ccy === c);
       if (!x) return `<td class="h mut">—</td>`;
@@ -882,7 +882,7 @@
       return `<td class="h" style="background:${bg}">${sg(v, 0)}</td>`;
     }).join("")}</tr>`).join("")}</tbody></table></div>`;
     let h = card("Currency strength by week", "Model strength at the Sunday plan (−100…+100)", heat);
-    const list = ws.slice().reverse().map((w) => {
+    const list = ws.map((w) => {
       if (w.missing) return `<tr><td class="b">${esc(w.label)}</td><td colspan="3" class="mut">No model file saved for this week</td></tr>`;
       const sh = (w.pairs || []).filter((p) => SHORT.includes(p.tier));
       const perf = weekPerf(w);
@@ -925,7 +925,7 @@
     const mx = Math.max(10, ...ps.map((p) => Math.abs(p.planPips)), ...ps.map((p) => Math.abs(p.top5Pips)));
     const W = 1000, H = 230, bw = W / ps.length;
     const y0 = H / 2;
-    const bars = ps.map((p, i) => {
+    const bars = ps.slice().reverse().map((p, i) => {   // 7-Dec (Aamir): newest week first
       const a = (p.planPips / mx) * (H / 2 - 16), b = (p.top5Pips / mx) * (H / 2 - 16);
       const x = i * bw;
       return `<rect x="${x + bw * 0.18}" width="${bw * 0.3}" y="${a >= 0 ? y0 - a : y0}" height="${Math.abs(a)}" rx="3" fill="${a >= 0 ? "var(--up)" : "var(--dn)"}"/><rect x="${x + bw * 0.52}" width="${bw * 0.3}" y="${b >= 0 ? y0 - b : y0}" height="${Math.abs(b)}" rx="3" fill="${b >= 0 ? "rgba(34,211,127,.45)" : "rgba(255,93,98,.45)"}"/><text x="${x + bw / 2}" y="${H - 2}" text-anchor="middle">${esc(p.w.label.replace(/ 2026/, ""))}</text><text x="${x + bw * 0.33}" y="${a >= 0 ? y0 - a - 4 : y0 + Math.abs(a) + 11}" text-anchor="middle">${Math.round(p.planPips)}</text>`;
