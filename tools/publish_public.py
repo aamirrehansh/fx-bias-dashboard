@@ -17,6 +17,7 @@ import json, os, re, sys
 POS_KEYS = ["sym", "side", "open", "sl", "tp", "now", "since"]
 CLOSED_KEYS = ["sym", "side", "open", "close", "sl", "tp", "why", "opened", "at"]
 PRIVATE_WORDS = re.compile(r"risk|lot|\$|balance|equity|margin", re.I)
+TRADE_WORDS = re.compile(r"\bTRADE\b|OPENED|CLOSED|order failed|\bband\b|\blots?\b", re.I)
 
 
 def load(path):
@@ -51,6 +52,9 @@ def main(priv, pub):
     if full:
         j = {k: v for k, v in full.items() if k != "autoTrade"}
         j["autoTrade"] = {"status": scrub_status(A5.get("status"))}
+        # 7-Dec: the master EA's alerts carry its own trade pushes (lots, band risk %) -> keep model alerts only
+        j["alerts"] = [a for a in (full.get("alerts") or [])
+                       if not (TRADE_WORDS.search(str(a.get("text", ""))) or PRIVATE_WORDS.search(str(a.get("text", ""))))]
         with open(os.path.join(pub, "live.json"), "w", encoding="utf-8") as f:
             json.dump(j, f, separators=(",", ":"))
 
