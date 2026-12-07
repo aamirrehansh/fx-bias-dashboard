@@ -1,5 +1,9 @@
 //+------------------------------------------------------------------+
 //| FX_Bias_Monitor_V1_24_5ers_MT5.mq5 (SOLO defaults, 0.5% / 0.25%)  |
+//| V1.26 (7-Dec, Aamir): rollover SL lift. Broker SL taken off open |
+//| trades 2h before the daily close (Mon-Thu) until DayOpenCoolMin  |
+//| after the open, then put back (closed at market if price is past |
+//| it). Skips RollSLSkipPairs. Inputs RollSLOff/BeforeMin/SkipPairs.|
 //| V1.25 (6-Dec, Aamir): sized High-only News, same as dashboard:  |
 //|   plan W row 8th field 1 + "NZ,<usual miss>" after each N row.   |
 //|   Released High row = (actual-forecast) x pol / usual miss, cap  |
@@ -86,7 +90,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.25"
+#property version   "1.26"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -156,6 +160,10 @@ input int    NewsBlockMin   = 30;      // no new entry within N minutes of High 
 input double MaxSpreadPctSL = 15.0;    // skip while spread > this % of the SL distance (0 = off)
 input int    FridayCutoffUTC= 16;      // no new entries on Friday from this UTC hour
 input int    SlippagePoints = 20;
+input group "=== 1.26 rollover SL lift (Aamir 7-Dec) ==="
+input bool   RollSLOff      = true;    // 1.26: take the broker SL off open trades around the daily close (spread spike) and put it back after the day-open cooling
+input int    RollSLBeforeMin= 120;     // 1.26: SL comes off this many minutes before the daily close (server midnight), Mon-Thu. Back on DayOpenCoolMin after the open (Mon-Fri)
+input string RollSLSkipPairs= "EURUSD,USDJPY,GBPUSD";   // 1.26: tight-spread pairs that keep their SL through the rollover
 input int    TradeRetryMin  = 5;       // re-check minutes while a trigger waits on cooling / news / spread
 input group "=== 1.15 two accounts (OneRoyal = MASTER, 5ers = FOLLOWER) ==="
 input string AccountRole    = "SOLO";   // MASTER: model, signals, alerts, auto-trade. SOLO: same model + auto-trade on THIS account's prices, no signals/alerts (only its own trade pushes). FOLLOWER: copies the MASTER's trades
@@ -317,6 +325,7 @@ void WeeklyExport()
 
 void OnTimer()
 {
+   RollSLGuard();   // 1.26
    if(IsFollower()){ FollowMaster(); WriteLive(); FollowerPanel(); FlushPush(); return; }
    if(WeeklyD1Export && !IsSolo()) WeeklyExport();
    if(TimeGMT()-gLastPlan >= PlanRefreshMin*60) LoadPlan(false);
@@ -1214,6 +1223,96 @@ int OpenOurs(const string sym,int &total)
    return n;
 }
 
+//+------------------------------------------------------------------+
+//| 1.26 (Aamir 7-Dec): rollover SL lift. Swing trades held over the  |
+//| daily close lose their SL to the rollover spread spike. From      |
+//| RollSLBeforeMin before the close (server midnight, Mon-Thu; never |
+//| Friday, so the SL stays on over the weekend) until DayOpenCoolMin |
+//| after the open, the broker SL is removed (real SL kept in a      |
+//| terminal Global Variable FXRS_<ticket>, survives restarts). After |
+//| the window the SL goes back; if price is already past it, the    |
+//| trade is closed at market. Tight pairs (RollSLSkipPairs) keep SL. |
+//| No SL protection in the window if the terminal is offline.       |
+//+------------------------------------------------------------------+
+bool RollWindow()
+{
+   MqlDateTime m; TimeToStruct(TimeTradeServer(),m);
+   int mins=m.hour*60+m.min;
+   if(m.day_of_week>=1 && m.day_of_week<=4 && mins>=1440-RollSLBeforeMin) return true;   // before the close, Mon-Thu
+   if(m.day_of_week>=1 && m.day_of_week<=5 && mins<DayOpenCoolMin) return true;           // after the open (cooling)
+   return false;
+}
+bool RollSkip(const string sym)
+{
+   string pr=StringSubstr(sym,0,6); StringToUpper(pr);
+   string lst=","+RollSLSkipPairs+","; StringToUpper(lst); StringReplace(lst," ","");
+   return StringFind(lst,","+pr+",")>=0;
+}
+double RollRealSL(const ulong tk){ string k="FXRS_"+IntegerToString((long)tk); return GlobalVariableCheck(k) ? GlobalVariableGet(k) : 0; }
+void RollSLGuard()
+{
+   if(!RollSLOff) return;
+   bool win=RollWindow();
+   static datetime lastClean=0;
+   for(int i=PositionsTotal()-1;i>=0;i--)
+   {
+      ulong tk=PositionGetTicket(i); if(tk==0 || PositionGetInteger(POSITION_MAGIC)!=TradeMagic) continue;
+      string sym=PositionGetString(POSITION_SYMBOL), pair=StringSubstr(sym,0,6), key="FXRS_"+IntegerToString((long)tk);
+      double sl=PositionGetDouble(POSITION_SL), tp=PositionGetDouble(POSITION_TP);
+      bool buy=(PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY);
+      int dg=(int)SymbolInfoInteger(sym,SYMBOL_DIGITS);
+      if(!SymbolInfoInteger(sym,SYMBOL_TRADE_MODE)) continue;
+      gTrade.SetExpertMagicNumber((ulong)TradeMagic);
+      gTrade.SetDeviationInPoints(SlippagePoints);
+      if(win)
+      {
+         if(sl<=0 || GlobalVariableCheck(key) || RollSkip(sym)) continue;
+         if(gTrade.PositionModify(tk,0,tp))
+         {
+            GlobalVariableSet(key,sl);
+            string msg=StringFormat("%s %s: SL %s removed for the daily rollover, goes back after the day-open cooling",AccountLabel,pair,DoubleToString(sl,dg));
+            Print(msg); TradeNote(pair,"in trade, SL off for rollover (real SL "+DoubleToString(sl,dg)+")"); gLastPublish=0;
+         }
+         else PrintFormat("RollSL %s: SL removal failed %u %s",pair,gTrade.ResultRetcode(),gTrade.ResultRetcodeDescription());
+      }
+      else if(GlobalVariableCheck(key))
+      {
+         double real=NormalizeDouble(GlobalVariableGet(key),dg);
+         if(sl>0){ GlobalVariableDel(key); continue; }          // SL already set again (by hand): leave it
+         MqlTick t; if(!SymbolInfoTick(sym,t)) continue;
+         double stops=SymbolInfoInteger(sym,SYMBOL_TRADE_STOPS_LEVEL)*SymbolInfoDouble(sym,SYMBOL_POINT);
+         bool past=(buy ? t.bid<=real+stops : t.ask>=real-stops);
+         if(past)
+         {
+            if(gTrade.PositionClose(tk))
+            {
+               GlobalVariableDel(key);
+               string msg=StringFormat("%s %s closed at market after the rollover: price %s already past the SL %s",AccountLabel,pair,DoubleToString(buy?t.bid:t.ask,dg),DoubleToString(real,dg));
+               Print(msg); TradeAlert(pair,msg); gLastPublish=0;
+            }
+            else PrintFormat("RollSL %s: close failed %u %s",pair,gTrade.ResultRetcode(),gTrade.ResultRetcodeDescription());
+         }
+         else if(gTrade.PositionModify(tk,real,tp))
+         {
+            GlobalVariableDel(key);
+            PrintFormat("%s %s: SL %s back on after the rollover",AccountLabel,pair,DoubleToString(real,dg));
+            TradeNote(pair,"in trade, SL back on ("+DoubleToString(real,dg)+")"); gLastPublish=0;
+         }
+         else PrintFormat("RollSL %s: SL restore failed %u %s, retrying",pair,gTrade.ResultRetcode(),gTrade.ResultRetcodeDescription());
+      }
+   }
+   if(TimeGMT()-lastClean>3600)   // drop keys of trades that have closed
+   {
+      lastClean=TimeGMT();
+      for(int g=GlobalVariablesTotal()-1;g>=0;g--)
+      {
+         string nm=GlobalVariableName(g); if(StringFind(nm,"FXRS_")!=0) continue;
+         ulong tk=(ulong)StringToInteger(StringSubstr(nm,5));
+         if(!PositionSelectByTicket(tk)) GlobalVariableDel(nm);
+      }
+   }
+}
+
 bool InCooling(const string sym)
 {
    datetime now=TimeTradeServer();
@@ -1604,7 +1703,7 @@ void FollowMaster()
 void FollowerPanel()
 {
    int tot=0; OpenOurs("",tot);
-   string s=StringFormat("FX Bias Monitor 1.25 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
+   string s=StringFormat("FX Bias Monitor 1.26 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
    for(int i=0;i<ArraySize(gTradeStat);i++) s+="  "+gTradeStat[i]+"\n";
    Comment(s);
 }
@@ -1669,7 +1768,7 @@ string TradesJson()
       string sym=PositionGetString(POSITION_SYMBOL); int dg=(int)SymbolInfoInteger(sym,SYMBOL_DIGITS);
       j+=StringFormat("%s{\"sym\":\"%s\",\"side\":\"%s\",\"lots\":%s,\"open\":%s,\"sl\":%s,\"tp\":%s,\"now\":%s,\"pl\":%s,\"since\":\"%s\",\"comment\":\"%s\"}",(n?",":""),sym,
                       (PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY?"BUY":"SELL"),DoubleToString(PositionGetDouble(POSITION_VOLUME),2),
-                      DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN),dg),DoubleToString(PositionGetDouble(POSITION_SL),dg),DoubleToString(PositionGetDouble(POSITION_TP),dg),
+                      DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN),dg),DoubleToString(PositionGetDouble(POSITION_SL)>0 ? PositionGetDouble(POSITION_SL) : RollRealSL(tk),dg),DoubleToString(PositionGetDouble(POSITION_TP),dg),
                       DoubleToString(PositionGetDouble(POSITION_PRICE_CURRENT),dg),DoubleToString(PositionGetDouble(POSITION_PROFIT)+PositionGetDouble(POSITION_SWAP),2),
                       IsoUtc((datetime)PositionGetInteger(POSITION_TIME)-ServerOffset()),JsonEsc(PositionGetString(POSITION_COMMENT)));
       n++;
@@ -1916,7 +2015,7 @@ void PublishGitHub(const string json)
 //+------------------------------------------------------------------+
 void Panel()
 {
-   string s="FX Bias Monitor 1.25 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
+   string s="FX Bias Monitor 1.26 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
    int rel=0, mat=0; for(int i=0;i<ArraySize(gNews);i++){ if(gNews[i].released) rel++; if(gNews[i].matched) mat++; }
    s+=IntegerToString(rel)+"/"+IntegerToString(ArraySize(gNews))+" (matched "+IntegerToString(mat)+")\n";
    s+="Strength: ";
