@@ -869,7 +869,7 @@
   }
 
   function vHistory() {
-    const ws = WEEKS;
+    const ws = WEEKS.slice().reverse();   // 7-Dec (Aamir): newest week in the first column
     const heat = `<div class="tw"><table class="heat"><thead><tr><th>CCY</th>${ws.map((w) => `<th class="c">${esc(w.label.replace(/ 2026/, ""))}</th>`).join("")}</tr></thead><tbody>${CCYS.map((c) => `<tr><td class="ccy">${c}</td>${ws.map((w) => {
       const x = (w.currencies || []).find((y) => y.ccy === c);
       if (!x) return `<td class="h mut">—</td>`;
@@ -878,7 +878,7 @@
       return `<td class="h" style="background:${bg}">${sg(v, 0)}</td>`;
     }).join("")}</tr>`).join("")}</tbody></table></div>`;
     let h = card("Currency strength by week", "Model strength at the Sunday plan (−100…+100)", heat);
-    const list = ws.slice().reverse().map((w) => {
+    const list = ws.map((w) => {
       if (w.missing) return `<tr><td class="b">${esc(w.label)}</td><td colspan="3" class="mut">No model file saved for this week</td></tr>`;
       const sh = (w.pairs || []).filter((p) => SHORT.includes(p.tier));
       const perf = weekPerf(w);
