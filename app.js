@@ -595,7 +595,7 @@
     const entries = (Array.isArray(L.setups) ? L.setups : []).filter((r) => r.entry && r.conv !== false);
     const t = (a) => a.at ? `<time>${new Date(a.at).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</time>` : "";
     const pBtn = (pair, side, sl, at) => { const r = (Array.isArray(L.setups) ? L.setups : []).find((x) => x.pair === pair), g = planGone(r, side, at);
-      if (g) return `<div class="mut" style="font-size:12px;margin-top:4px">No plan chart: ${esc(g)}</div>`;
+      if (g) return `<div style="font-size:12px;margin-top:4px"><span class="tag up">TRIGGERED</span> <span class="mut">${esc(g)}</span></div>`;
       return r && r.bars && isNum(sl) && at ? `<button class="tag info relbtn" style="margin-top:6px" data-tc="${esc(planKey(pair, side, sl, at))}" title="H1 chart with planned entry, SL and TP (1R), live until one is hit">chart ›</button>` : ""; };
     const now = entries.map((r) => `<div class="kb-row up click" data-pair="${esc(r.pair)}"><span class="kb-ic">🎯</span><div style="flex:1"><b>${esc(r.pair)} ${r.bias}</b> <span class="mut">score ${sg(r.score)}</span><br><span>${esc(r.status)}</span>${isNum(r.h1Fail) ? ` <span class="mut">· SL beyond ${r.h1Fail}</span>` : ""}${fibLine(w, r.pair)}<div>${pBtn(r.pair, r.bias, r.h1Fail, L.at)}</div></div><span class="tag up">ENTRY NOW</span></div>`).join("");
     // NEW SETUP alerts expire once price leaves the entry bracket (H1 pullback 50-61.8%) or crosses the SL level (Aamir 27-Nov)
@@ -614,10 +614,10 @@
       if (sNow.bias !== side) return { exp: true, why: `bias now ${sNow.bias}` };
       if (isNum(sNow.h1Pct) && (sNow.h1Pct < 38.2 || sNow.h1Pct > 61.8)) return { exp: true, why: `H1 pullback now ${Math.round(sNow.h1Pct)}%, outside 38.2–61.8%` };
       if (!sNow.entry) return { exp: true, why: sNow.status || "entry conditions no longer met" };
-      { const g = planGone(sNow, side, a.at); if (g) return { exp: true, why: g }; }
+      { const g = planGone(sNow, side, a.at); if (g) return { exp: true, trig: true, why: g }; }
       return { exp: false };
     };
-    const hist = keyAl.map((a) => { const st = setupState(a), flip = /BIAS FLIPPED/.test(a.text); return `<div class="kb-row ${flip ? "dn" : st && st.exp ? "exp" : "up"}"><span class="kb-ic">${flip ? "🔄" : st && st.fake ? "🚫" : st && st.exp ? "⌛" : "🔔"}</span><div style="flex:1">${esc(a.text)}${fibLine(w, (/\b([A-Z]{6})\b/.exec(a.text) || [])[1])}${st && st.exp ? `<div class="mut" style="font-size:12px;margin-top:3px">${st.late ? "No entry" : st.fake ? "False alarm" : "Expired"}: ${esc(st.why)}</div>` : ""}${(() => { const m = /NEW SETUP ([A-Z]{6}) (BUY|SELL)/.exec(a.text), sl = /SL beyond H1 ([0-9.]+)/.exec(a.text); return m && sl ? `<div>${pBtn(m[1], m[2], parseFloat(sl[1]), a.at)}</div>` : ""; })()}</div>${st ? `<span class="tag ${st.fake ? "dn" : st.exp ? "" : "up"}">${st.late ? "WEEKLY CLOSE" : st.fake ? "FALSE · WICK ONLY" : st.exp ? "EXPIRED" : "ACTIVE"}</span>` : ""}${t(a)}</div>`; }).join("");
+    const hist = keyAl.map((a) => { const st = setupState(a), flip = /BIAS FLIPPED/.test(a.text); return `<div class="kb-row ${flip ? "dn" : st && st.exp && !st.trig ? "exp" : "up"}"><span class="kb-ic">${flip ? "🔄" : st && st.fake ? "🚫" : st && st.trig ? "✅" : st && st.exp ? "⌛" : "🔔"}</span><div style="flex:1">${esc(a.text)}${fibLine(w, (/\b([A-Z]{6})\b/.exec(a.text) || [])[1])}${st && st.exp ? `<div class="mut" style="font-size:12px;margin-top:3px">${st.late ? "No entry" : st.fake ? "False alarm" : st.trig ? "Triggered" : "Expired"}: ${esc(st.why)}</div>` : ""}${(() => { const m = /NEW SETUP ([A-Z]{6}) (BUY|SELL)/.exec(a.text), sl = /SL beyond H1 ([0-9.]+)/.exec(a.text); return m && sl ? `<div>${pBtn(m[1], m[2], parseFloat(sl[1]), a.at)}</div>` : ""; })()}</div>${st ? `<span class="tag ${st.fake ? "dn" : st.trig ? "up" : st.exp ? "" : "up"}">${st.late ? "WEEKLY CLOSE" : st.fake ? "FALSE · WICK ONLY" : st.trig ? "TRIGGERED" : st.exp ? "EXPIRED" : "ACTIVE"}</span>` : ""}${t(a)}</div>`; }).join("");
     const n = entries.length;
     const head = n ? `${n} entry setup${n === 1 ? "" : "s"} ready now` : "No entry setup right now";
     const empty = !now && !hist ? `<div class="mut" style="font-size:13px">The scanner checks every shortlisted pair, plus any pair with a live |score| ≥ 25, at each H1 close. New setups and bias flips will appear here first${L.at ? " · last update " + new Date(L.at).toLocaleTimeString() : ""}.</div>` : "";
@@ -1128,7 +1128,7 @@
      "SL beyond H1" level, TP = 1R. Live while neither level is hit; once price touches TP or SL it is drawn as closed and
      freezes one H1 candle later, like a real trade. key = plan|PAIR|SIDE|SL|alert time (UTC ISO) */
   /* 7-Dec (Aamir): before the planned entry candle (first H1 after the alert) has opened, the plan has no real entry yet.
-     If price is already back below 38.2% of the H1 leg by then, the pullback is over: drop the plan instead of drawing an
+     If price is already back below 38.2% of the H1 leg by then, the pullback is over: mark it TRIGGERED (Aamir: the Fib-break has fired) instead of drawing an
      "entry" at the current price (AUDNZD 7 Dec drew one at 19% of the leg). Returns the reason, or "" when the plan stands. */
   function planEntryBar(r, at) {
     const bars = r && r.bars && Array.isArray(r.bars.h1) ? r.bars.h1.filter((b) => Array.isArray(b) && b.length >= 5) : [];
@@ -1138,7 +1138,7 @@
   function planGone(r, side, at) {
     if (!r || !at || planEntryBar(r, at).k >= 0) return "";
     const H = biasLeg(Object.assign({}, r, { bias: side }), "h1");
-    return H && isNum(H.ret) && H.ret < 38.2 ? `price is back at ${Math.max(0, H.ret).toFixed(0)}% of the H1 leg (below 38.2%) before the entry candle opened` : "";
+    return H && isNum(H.ret) && H.ret < 38.2 ? `price broke back to ${Math.max(0, H.ret).toFixed(0)}% of the H1 leg (below 38.2%) = Fib-break trigger, entry taken by the EA (see Auto-trade)` : "";
   }
   const planKey = (pair, side, sl, at) => ["plan", pair, side, sl, at].join("|");
   function planTrade(key) {
@@ -1196,7 +1196,7 @@
     $("#drawer .panel").classList.add("wide");
     $("#drawer .panel").innerHTML = `<button class="iconbtn close" data-close>Close</button><div data-tcview="${esc(k)}"></div>
       <h2 style="margin:0">${esc(T.pair)} <span class="${T.side === "BUY" ? "up" : "dn"}">${T.side}</span> <span class="mut" style="font-size:13px;font-weight:500">${T.plan ? "setup plan (not a trade)" : OWNER ? `${esc(T.acct)} · ${T.lots} lots` : esc(T.acct) + " account"}</span></h2>
-      <p class="mut" style="margin:6px 0 4px">${T.plan ? `Alert ${tm(T.alertAt)} PKT · ${T.pending ? (T.gone ? `<span class="tag dn">CANCELLED</span> ${esc(T.gone)}` : `<span class="tag warn">ENTRY PENDING</span> entry at the open of the next H1 candle; drawn at the current price until then`) : T.open ? `<span class="tag info">WAITING</span> neither TP nor SL hit yet` : `<span class="tag ${T.why === "TP" ? "up" : "dn"}">would hit ${T.why}</span> ${tm(T.t1)} PKT`}</p><p style="display:none">` : ""}${T.open ? `<span class="tag info">OPEN</span> since ${tm(T.t0)}` : `<span class="tag ${T.why === "TP" ? "up" : T.why === "SL" ? "dn" : ""}">${esc(T.why || "CLOSED")}</span> ${tm(T.t0)} → ${tm(T.t1)}`} PKT · ${OWNER ? `P/L <b class="${plc}">${isNum(T.pl) ? (T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2) : "–"} ${esc(T.ccy || "")}</b>` : `Result <b class="${plc}">${sg(pipsOf(T.sym, T.side, T.entry, T.open ? T.now : T.close), 1)} pips</b>`}</p>
+      <p class="mut" style="margin:6px 0 4px">${T.plan ? `Alert ${tm(T.alertAt)} PKT · ${T.pending ? (T.gone ? `<span class="tag up">TRIGGERED</span> ${esc(T.gone)}` : `<span class="tag warn">ENTRY PENDING</span> entry at the open of the next H1 candle; drawn at the current price until then`) : T.open ? `<span class="tag info">WAITING</span> neither TP nor SL hit yet` : `<span class="tag ${T.why === "TP" ? "up" : "dn"}">would hit ${T.why}</span> ${tm(T.t1)} PKT`}</p><p style="display:none">` : ""}${T.open ? `<span class="tag info">OPEN</span> since ${tm(T.t0)}` : `<span class="tag ${T.why === "TP" ? "up" : T.why === "SL" ? "dn" : ""}">${esc(T.why || "CLOSED")}</span> ${tm(T.t0)} → ${tm(T.t1)}`} PKT · ${OWNER ? `P/L <b class="${plc}">${isNum(T.pl) ? (T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2) : "–"} ${esc(T.ccy || "")}</b>` : `Result <b class="${plc}">${sg(pipsOf(T.sym, T.side, T.entry, T.open ? T.now : T.close), 1)} pips</b>`}</p>
       <p class="mut" style="margin:0 0 12px;font-size:12.5px">${st}</p>
       ${C.svg}
       <div class="grid g2" style="margin-top:12px;gap:12px">${[["Fundamental", C.lg.fund], ["Technical", C.lg.tech]].map(([hd, xs]) => `<div style="background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:10px 14px"><b>${hd}</b><ul style="margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.5">${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}</div>
