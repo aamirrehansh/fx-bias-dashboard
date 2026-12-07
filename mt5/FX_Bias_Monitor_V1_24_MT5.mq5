@@ -1,5 +1,12 @@
 //+------------------------------------------------------------------+
 //| FX_Bias_Monitor_V1_24_MT5.mq5                                    |
+//| V1.27 (7-Dec, Aamir): ROLLOVER-WICK FILTER. The first H1 bar     |
+//| after server midnight (rollover / week open) counts only from   |
+//| the previous close to its close for HL/LH, Fib legs, Fib-break  |
+//| depth and the flip swing SL (spread spikes made fake swings:    |
+//| CADCHF 4-Dec HL 0.59579, AUDNZD 7-Dec low). Input IgnoreRollWicks.|
+//| Needs the updated DowFibEngine_v14.mqh. Backtest 2y: flip +0.024 |
+//| -> +0.049R, Fib-break -0.091 -> -0.089R, 3% fewer swings.        |
 //| V1.26 (7-Dec, Aamir): rollover SL lift. Broker SL taken off open |
 //| trades 2h before the daily close (Mon-Thu) until DayOpenCoolMin  |
 //| after the open, then put back (closed at market if price is past |
@@ -90,7 +97,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.26"
+#property version   "1.27"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -164,6 +171,7 @@ input group "=== 1.26 rollover SL lift (Aamir 7-Dec) ==="
 input bool   RollSLOff      = true;    // 1.26: take the broker SL off open trades around the daily close (spread spike) and put it back after the day-open cooling
 input int    RollSLBeforeMin= 120;     // 1.26: SL comes off this many minutes before the daily close (server midnight), Mon-Thu. Back on DayOpenCoolMin after the open (Mon-Fri)
 input string RollSLSkipPairs= "EURUSD,USDJPY,GBPUSD";   // 1.26: tight-spread pairs that keep their SL through the rollover
+input bool   IgnoreRollWicks= true;    // 1.27: ignore the spread-spike wicks of the first H1 bar after server midnight when finding HL/LH and Fib legs (TradingView-like structure)
 input int    TradeRetryMin  = 5;       // re-check minutes while a trigger waits on cooling / news / spread
 input group "=== 1.15 two accounts (OneRoyal = MASTER, 5ers = FOLLOWER) ==="
 input string AccountRole    = "MASTER";   // MASTER: model, signals, alerts, auto-trade. SOLO: same model + auto-trade on THIS account's prices, no signals/alerts (only its own trade pushes). FOLLOWER: copies the MASTER's trades
@@ -259,6 +267,7 @@ int    ServerOffset(){ return (int)(TimeTradeServer()-TimeGMT()); }   // seconds
 //+------------------------------------------------------------------+
 int OnInit()
 {
+   g_DF_RollFix=IgnoreRollWicks;   // 1.27
    if(IsFollower())
    {
       PrintFormat("FX Bias Monitor %s: FOLLOWER - copies the MASTER's auto-trades (risk FULL %.2f%% / LOW %.2f%%, magic %I64d). No signals or alerts from this terminal.",AccountLabel,RiskFullPct,RiskLowPct,TradeMagic);
@@ -943,7 +952,7 @@ datetime SwingTime(const string sym,const ENUM_TIMEFRAMES tf,const double px,con
    if(px==EMPTY_VALUE || px<=0) return 0;
    double tol=SymbolInfoDouble(sym,SYMBOL_POINT)*0.5;
    int n=MathMin(Bars(sym,tf)-1,(tf==PERIOD_D1 ? 800 : 3000));
-   for(int k=1;k<=n;k++){ double v=(isLow ? iLow(sym,tf,k) : iHigh(sym,tf,k)); if(MathAbs(v-px)<=tol) return iTime(sym,tf,k); }
+   for(int k=1;k<=n;k++){ double v=(isLow ? DFLow(sym,tf,k) : DFHigh(sym,tf,k)); if(MathAbs(v-px)<=tol) return iTime(sym,tf,k); }
    return 0;
 }
 // 1.13: the leg measured in the bias direction (Aamir 30-Nov). BUY: low -> high, retracement measured down from the high;
@@ -968,8 +977,8 @@ void BiasLeg(CDowFibEngine &e,const string sym,const ENUM_TIMEFRAMES tf,const bo
    }
    if(start<=0) return;
    int sh=iBarShift(sym,tf,start,false); if(sh<0) return;
-   if(buy){ int k=iHighest(sym,tf,MODE_HIGH,sh+1,0); if(k>=0 && iHigh(sym,tf,k)>hi){ hi=iHigh(sym,tf,k); hiT=iTime(sym,tf,k); } }
-   else   { int k=iLowest(sym,tf,MODE_LOW,sh+1,0);   if(k>=0 && iLow(sym,tf,k)<lo){ lo=iLow(sym,tf,k);  loT=iTime(sym,tf,k); } }
+   if(buy){ int k=DFHighest(sym,tf,sh+1,0); if(k>=0 && DFHigh(sym,tf,k)>hi){ hi=DFHigh(sym,tf,k); hiT=iTime(sym,tf,k); } }
+   else   { int k=DFLowest(sym,tf,sh+1,0);   if(k>=0 && DFLow(sym,tf,k)<lo){ lo=DFLow(sym,tf,k);  loT=iTime(sym,tf,k); } }
 }
 string BarsJson(const string sym,const ENUM_TIMEFRAMES tf,const int n,const int dg)
 {
@@ -1362,6 +1371,7 @@ int StrongEngulf(const string sym,const ENUM_TIMEFRAMES tf,const TrLeg &L,const 
    int n=MathMin(shT+22,Bars(sym,tf)-1);
    MqlRates r[]; ArraySetAsSeries(r,false);
    int got=CopyRates(sym,tf,1,n,r); if(got<3){ note="no bars"; return 0; }   // closed bars only, oldest first
+   DFFixRates(r,tf);   // 1.27
    int start=-1; for(int i=0;i<got;i++) if(r[i].time>=T){ start=i; break; }
    if(start<0) return 0;
    int sI=-1, fI=-1; double sX=0, sAt=0, fX=0; bool failed=false;
@@ -1402,6 +1412,7 @@ int FibBreak(const string sym,const ENUM_TIMEFRAMES tf,const TrLeg &L,const bool
    int n=MathMin(shT+2,Bars(sym,tf)-1);
    MqlRates r[]; ArraySetAsSeries(r,false);
    int got=CopyRates(sym,tf,1,n,r); if(got<2){ note="no bars"; return 0; }
+   DFFixRates(r,tf);   // 1.27
    int start=-1; for(int i=0;i<got;i++) if(r[i].time>=T){ start=i; break; }
    if(start<0) return 0;
    double rng=L.hi-L.lo; if(rng<=0) return 0;
@@ -1567,8 +1578,8 @@ void AutoTrade()
       double slRef=(kind=="FIBBREAK" ? fbSl : (kind=="FLIP" ? h1.FailLevel() : (buy ? LH.lo : LH.hi)));
       if(kind=="FLIP" && FlipSwingBars>0)                                          // 1.19: flip SL at the 10-candle swing
       {
-         int ix=(buy ? iLowest(p.sym,PERIOD_H1,MODE_LOW,FlipSwingBars+1,sh) : iHighest(p.sym,PERIOD_H1,MODE_HIGH,FlipSwingBars+1,sh));
-         if(ix>=0) slRef=(buy ? iLow(p.sym,PERIOD_H1,ix) : iHigh(p.sym,PERIOD_H1,ix));
+         int ix=(buy ? DFLowest(p.sym,PERIOD_H1,FlipSwingBars+1,sh) : DFHighest(p.sym,PERIOD_H1,FlipSwingBars+1,sh));
+         if(ix>=0) slRef=(buy ? DFLow(p.sym,PERIOD_H1,ix) : DFHigh(p.sym,PERIOD_H1,ix));
       }   // 1.17 Fib-break: beyond the Fib level past the deepest point; 1.18 flip: beyond the new H1 trend-fails level
       if(kind=="FIBBREAK" && (buy ? tk.bid<=fbSl : tk.ask>=fbSl)){ TradeNote(p.pair,"FIB-BREAK trigger but price is back beyond its SL level"); continue; }
       double sl=(buy ? slRef-SLBufferATR*atr : slRef+SLBufferATR*atr+(tk.ask-tk.bid));
@@ -1703,7 +1714,7 @@ void FollowMaster()
 void FollowerPanel()
 {
    int tot=0; OpenOurs("",tot);
-   string s=StringFormat("FX Bias Monitor 1.26 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
+   string s=StringFormat("FX Bias Monitor 1.27 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
    for(int i=0;i<ArraySize(gTradeStat);i++) s+="  "+gTradeStat[i]+"\n";
    Comment(s);
 }
@@ -2015,7 +2026,7 @@ void PublishGitHub(const string json)
 //+------------------------------------------------------------------+
 void Panel()
 {
-   string s="FX Bias Monitor 1.26 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
+   string s="FX Bias Monitor 1.27 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
    int rel=0, mat=0; for(int i=0;i<ArraySize(gNews);i++){ if(gNews[i].released) rel++; if(gNews[i].matched) mat++; }
    s+=IntegerToString(rel)+"/"+IntegerToString(ArraySize(gNews))+" (matched "+IntegerToString(mat)+")\n";
    s+="Strength: ";
