@@ -17,7 +17,7 @@ import json, os, re, sys
 POS_KEYS = ["sym", "side", "open", "sl", "tp", "now", "since"]
 CLOSED_KEYS = ["sym", "side", "open", "close", "sl", "tp", "why", "opened", "at"]
 PRIVATE_WORDS = re.compile(r"risk|lot|\$|balance|equity|margin", re.I)
-TRADE_WORDS = re.compile(r"\bTRADE\b|OPENED|CLOSED|order failed|\bband\b|\blots?\b|\bSL\b.*\bTP\b", re.I)
+TRADE_WORDS = re.compile(r"\bTRADE\b|OPENED|CLOSED|order failed|\bband\b|\blots?\b", re.I)
 
 
 def load(path):
