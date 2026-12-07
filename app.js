@@ -343,7 +343,11 @@
     const zy = h - ((0 - mn) / r) * h; const last = v[v.length - 1];
     return `<svg width="${w}" height="${h}" class="chart"><line x1="0" x2="${w}" y1="${zy}" y2="${zy}" stroke="var(--line2)"/><polyline fill="none" stroke="${last >= 0 ? "var(--up)" : "var(--dn)"}" stroke-width="2" points="${pts}"/></svg>`;
   }
+  // 7-Dec (Aamir): the public view shows results, not the method. Footnotes and subtitles that explain sources,
+  // weights or rules are owner-only.
+  const METHOD_RE = /Sarmaaya|Investogenie|BabyPips|Latest|Conditional|COT|RSI|weight|Fund|Macro|Seas|Stretch|Dow|Fib|gate|rule|formula|mentor|forecast vs|actual vs/i;
   function card(title, sub, body, foot) {
+    if (!OWNER) { foot = ""; if (sub && METHOD_RE.test(sub)) sub = ""; }
     return `<section class="card"><h2>${title}</h2>${sub ? `<p class="sub">${sub}</p>` : ""}${body}${foot ? `<div class="foot">${foot}</div>` : ""}</section>`;
   }
 
@@ -401,19 +405,19 @@
       return `<div class="pc" data-pair="${p.pair}"><div class="h"><span class="p">${p.pair}</span><span class="d ${p.planBias}">${p.planBias}</span><span class="spacer"></span>${tier(p.tier)}</div>
         <div class="row"><span class="mut">Score at plan (Sunday)</span><b class="${cls(p.planScore * dirOf(p.planBias))}">${sg(p.planScore)}</b></div>
         <div class="row"><span class="mut">Score now</span><b class="${cls((isNum(p.score) ? p.score : p.planScore) * dirOf(p.planBias))}">${sg(isNum(p.score) ? p.score : p.planScore)}</b></div>
-        <div class="row"><span class="mut">Risk</span><b>${p.risk ? (p.risk * 100).toFixed(1) + "%" : "–"}</b></div>
+        ${OWNER ? `<div class="row"><span class="mut">Risk</span><b>${p.risk ? (p.risk * 100).toFixed(1) + "%" : "–"}</b></div>` : ""}
         <div class="row"><span class="mut">${p.planBias === "SELL" ? "Sell" : "Buy"} result this week</span><b class="${r ? cls(r.pips) : "mut"}">${r ? sg(r.pips, 0) + " pips" : "–"}</b></div>
         ${r && r.path.length > 1 ? `<div style="margin-top:6px">${spark(r.path.map((x) => x.v), 260, 26)}</div>` : ""}
-        <div class="meta">${liveGate(w, p)}${p.timing && p.timing !== "-" ? `<div class="mut" style="font-size:11px">${esc(p.timing)}</div>` : ""}</div></div>`;
+        ${OWNER ? `<div class="meta">${liveGate(w, p)}${p.timing && p.timing !== "-" ? `<div class="mut" style="font-size:11px">${esc(p.timing)}</div>` : ""}</div>` : ""}</div>`;
     }).join("") || `<div class="empty">No shortlisted pairs this week.</div>`}</div></section>`;
     h += `<div class="grid g2" style="margin-top:16px">${card("Alerts", "Shortlisted pairs whose score or bias changed after news releases", ab, state.live ? "" : "Live alerts need the MT5 monitor EA running (see About). Without it, this shows saved intra-week updates only.")}`;
-    h += card("Currency strength", "Live score vs the Sunday plan, and last week", `<div class="tw"><table><thead><tr><th>#</th><th>CCY</th><th class="r">${state.live && state.live.week === w.id ? "Live" : "Score"}</th><th>Strength</th><th class="r">Sunday</th><th class="r">Δ since Sun</th><th class="r">Last wk</th><th>Fund Bias</th></tr></thead><tbody>${cs.map((c, i) => {
+    h += card("Currency strength", "Live score vs the Sunday plan, and last week", `<div class="tw"><table><thead><tr><th>#</th><th>CCY</th><th class="r">${state.live && state.live.week === w.id ? "Live" : "Score"}</th><th>Strength</th><th class="r">Sunday</th><th class="r">Δ since Sun</th><th class="r">Last wk</th>${OWNER ? "<th>Fund Bias</th>" : ""}</tr></thead><tbody>${cs.map((c, i) => {
       const lw = pw && (pw.currencies || []).find((x) => x.ccy === c.ccy);
       const su = (w.currencies || []).find((x) => x.ccy === c.ccy), sun = su && isNum(su.strength) ? su.strength : null, dv = isNum(sun) && isNum(c.strength) ? c.strength - sun : null;
-      return `<tr class="click" data-go="currencies"><td class="mut">${i + 1}</td><td class="ccy ${cls(c.strength, 4)}">${c.ccy}</td><td class="r b ${cls(c.strength)}">${sg(c.strength)}</td><td>${bar(c.strength, 70)}</td><td class="r">${isNum(sun) ? sg(sun) : "–"}</td><td class="r b ${isNum(dv) && Math.abs(dv) >= 0.05 ? cls(dv) : "mut"}">${isNum(dv) ? (Math.abs(dv) < 0.05 ? "0.0" : (dv > 0 ? "▲ " : "▼ ") + sg(dv)) : "–"}</td><td class="r mut">${lw ? sg(lw.strength) : "–"}</td><td>${biasMove(c)}</td></tr>`;
+      return `<tr${OWNER ? ' class="click" data-go="currencies"' : ""}><td class="mut">${i + 1}</td><td class="ccy ${cls(c.strength, 4)}">${c.ccy}</td><td class="r b ${cls(c.strength)}">${sg(c.strength)}</td><td>${bar(c.strength, 70)}</td><td class="r">${isNum(sun) ? sg(sun) : "–"}</td><td class="r b ${isNum(dv) && Math.abs(dv) >= 0.05 ? cls(dv) : "mut"}">${isNum(dv) ? (Math.abs(dv) < 0.05 ? "0.0" : (dv > 0 ? "▲ " : "▼ ") + sg(dv)) : "–"}</td><td class="r mut">${lw ? sg(lw.strength) : "–"}</td>${OWNER ? `<td>${biasMove(c)}</td>` : ""}</tr>`;
     }).join("")}</tbody></table></div>`) + `</div>`;
-    h += vSetups(w);
-    if (w.notes && w.notes.length) h += `<section class="card" style="margin-top:16px"><h2>Notes</h2>${w.notes.map((n) => `<p class="note" style="margin:8px 0">${esc(n)}</p>`).join("")}</section>`;
+    if (OWNER) h += vSetups(w);   // 7-Dec: setup scanner shows the D1/H1 Fib rules
+    if (OWNER && w.notes && w.notes.length) h += `<section class="card" style="margin-top:16px"><h2>Notes</h2>${w.notes.map((n) => `<p class="note" style="margin:8px 0">${esc(n)}</p>`).join("")}</section>`;
     return h;
   }
 
@@ -838,11 +842,11 @@
     else if (fl !== "all") ps = ps.filter((p) => p.tier === fl);
     const segs = [["short", "Shortlist"], ["TRADE", "Trade"], ["WATCH", "Watch"], ["all", "All 28"]];
     const body = `<div class="toolbar"><div class="seg">${segs.map(([k, l]) => `<button data-pf="${k}" class="${fl === k ? "on" : ""}">${l}</button>`).join("")}</div></div>
-      <div class="tw"><table><thead><tr><th>#</th><th>Pair</th><th>Bias</th><th class="r">Score</th><th>Strength</th><th class="r">Now</th><th>Elig.</th><th>Gate (Dow Fib D1+H1)</th><th class="r">D1 Fib</th><th class="r">H1 Fib</th><th>Status</th><th class="r">Result (pips, plan side)</th></tr></thead><tbody>${ps.map((p) => {
+      <div class="tw"><table><thead><tr><th>#</th><th>Pair</th><th>Bias</th><th class="r">Score</th><th>Strength</th><th class="r">Now</th>${OWNER ? `<th>Elig.</th><th>Gate (Dow Fib D1+H1)</th><th class="r">D1 Fib</th><th class="r">H1 Fib</th>` : ""}<th>Status</th><th class="r">Result (pips, plan side)</th></tr></thead><tbody>${ps.map((p) => {
         const r = pairResult(w, p);
         const su = liveSetup(w, p.pair);
         const moved = isNum(p.score) && p.score !== p.planScore;
-        return `<tr class="click" data-pair="${p.pair}"><td class="mut">${p.rank}</td><td class="b">${p.pair}${su && su.bars ? `<div><button class="tag info relbtn" data-chart="${p.pair}" title="Chart with Fib marking as of the last update">chart ›</button></div>` : ""}</td><td>${biasTxt(p.planBias)}</td><td class="r b ${cls(p.planScore)}">${sg(p.planScore)}</td><td>${bar(p.planScore, 80)}</td><td class="r ${moved ? cls(p.score) : "mut"}">${moved ? sg(p.score) : "="}</td><td>${esc(p.elig || "")}</td><td class="wrap" style="white-space:normal;max-width:320px">${liveGate(w, p)}</td><td class="r">${su ? fibCell(su, "d1") : `<span class="mut">–</span>`}</td><td class="r">${su ? fibCell(su, "h1") : `<span class="mut">–</span>`}</td><td>${tier(p.tier)}</td><td class="r ${r ? cls(r.pips) : "mut"}">${r ? sg(r.pips, 0) : "–"}</td></tr>`;
+        return `<tr class="click" data-pair="${p.pair}"><td class="mut">${p.rank}</td><td class="b">${p.pair}${OWNER && su && su.bars ? `<div><button class="tag info relbtn" data-chart="${p.pair}" title="Chart with Fib marking as of the last update">chart ›</button></div>` : ""}</td><td>${biasTxt(p.planBias)}</td><td class="r b ${cls(p.planScore)}">${sg(p.planScore)}</td><td>${bar(p.planScore, 80)}</td><td class="r ${moved ? cls(p.score) : "mut"}">${moved ? sg(p.score) : "="}</td>${OWNER ? `<td>${esc(p.elig || "")}</td><td class="wrap" style="white-space:normal;max-width:320px">${liveGate(w, p)}</td><td class="r">${su ? fibCell(su, "d1") : `<span class="mut">–</span>`}</td><td class="r">${su ? fibCell(su, "h1") : `<span class="mut">–</span>`}</td>` : ""}<td>${tier(p.tier)}</td><td class="r ${r ? cls(r.pips) : "mut"}">${r ? sg(r.pips, 0) : "–"}</td></tr>`;
       }).join("") || `<tr><td colspan="12" class="empty">None in this filter.</td></tr>`}</tbody></table></div>`;
     return card("Pairs", "Pair score = base strength − quote strength · tap a row for levels, history and news · Fib in the bias direction and chart › from the last MT5 update (pairs the monitor scans)", body);
   }
@@ -1022,7 +1026,8 @@
     const stTx = (c) => `${c.ccy || ""} ${isNum(c.strength) ? sg(c.strength) : "–"}${c.fundBias ? ` · Fund ${c.fundBias}` : ""}${isNum(c.macro) ? ` · Macro ${sg(c.macro * 100, 0)}` : ""}`;
     const want = T.side === "BUY" ? "UP" : "DOWN", d1 = r ? r.d1Trend : (p.tech && p.tech.d1), h1 = r ? r.h1Trend : "";
     const dL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "d1") : null, hL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "h1") : null;
-    const fund = [`Score ${isNum(p.score) ? sg(p.score) : "–"} now (Sunday ${isNum(p.planScore) ? sg(p.planScore) : "–"}) · ${p.tier || "–"}`, `Base ${stTx(b)}`, `Quote ${stTx(q)}`].concat(fundExtra(w, T, b, q));
+    const fund0 = `Score ${isNum(p.score) ? sg(p.score) : "–"} now (Sunday ${isNum(p.planScore) ? sg(p.planScore) : "–"}) · ${p.tier || "–"}`;
+    const fund = OWNER ? [fund0, `Base ${stTx(b)}`, `Quote ${stTx(q)}`].concat(fundExtra(w, T, b, q)) : [fund0];
     const wt = (t) => (t ? (t === want ? " (with the trade)" : " (against the trade)") : "");
     const entryType = T.plan ? "Setup plan: entry at the open of the H1 candle after the alert, SL = alert's H1 level, TP 1R" : code === "FB" ? `Retracement entry: H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8, then close beyond the next Fib` : code === "FL" ? "Continuation entry: H1 flip to the trade side + Alligator open" : code === "TR" ? "Continuation entry: trend mode, H1 trend = bias" : code === "EG" ? "Retracement entry: engulfing in the entry zone" : "Entry type not in the closed-trade record";
     const nowFib = hL && isNum(hL.ret) ? ` · ${T.open ? "now" : "at the chart end"} ${hL.ret.toFixed(0)}% of the H1 leg, ${fibState(hL.ret)}` : "";
@@ -1031,7 +1036,7 @@
       `H1 trend: ${h1 || "–"}${wt(h1)}`,
       `Fib bias: ${entryType}${nowFib}`,
       `Entry ${px(T.entry)} · SL ${px(T.sl)}${slP != null ? ` (${slP.toFixed(1)}p)` : ""} · TP ${px(T.tp)}${tpP != null ? ` (${tpP.toFixed(1)}p)` : ""} · ${T.approx ? "1R, rebuilt from exit" : slP && tpP ? (tpP / slP).toFixed(1) + "R" : ""}${band ? " · " + band + " band" : ""}${!T.open ? (T.plan ? ` · would hit ${T.why} at ${px(T.close)}` : ` · closed ${T.why || ""} at ${T.close} (${OWNER ? (T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2) + " " + (T.ccy || "") : sg(pipsOf(T.sym, T.side, T.entry, T.close), 1) + " pips"})`) : ""}`];
-    return { fund, tech };
+    return { fund, tech: OWNER ? tech : tech.filter((x) => /^Entry /.test(x)) };   // 7-Dec: public sees levels, not the entry rules
   }
   function tradeChart(w, T) {
     const S0 = tradeSetup(T), es = entryStruct(T), r = S0.r && es ? Object.assign({}, S0.r, es) : S0.r;
@@ -1186,7 +1191,7 @@
       <p class="mut" style="margin:0 0 12px;font-size:12.5px">${st}</p>
       ${C.svg}
       <div class="grid g2" style="margin-top:12px;gap:12px">${[["Fundamental", C.lg.fund], ["Technical", C.lg.tech]].map(([hd, xs]) => `<div style="background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:10px 14px"><b>${hd}</b><ul style="margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.5">${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}</div>
-      <p class="mut" style="font-size:12px;margin:10px 0 0">H1 bars and Dow Fib v14 structure from the ${OWNER ? `OneRoyal monitor (${T.acct !== "OneRoyal" && !T.plan ? T.acct + " prices differ slightly" : "same broker"})` : "model monitor (broker prices differ slightly)"}. Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit${T.open ? "; gold dashed = price now" : ""}. Alligator (H1): blue jaw 13/8, red teeth 8/5, green lips 5/3.${T.approx ? " Closed trades carry no SL/TP in the record, so they are rebuilt from the exit at 1R." : ""}</p>`;
+      ${OWNER ? `<p class="mut" style="font-size:12px;margin:10px 0 0">H1 bars and Dow Fib v14 structure from the ${OWNER ? `OneRoyal monitor (${T.acct !== "OneRoyal" && !T.plan ? T.acct + " prices differ slightly" : "same broker"})` : "model monitor (broker prices differ slightly)"}. Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit${T.open ? "; gold dashed = price now" : ""}. Alligator (H1): blue jaw 13/8, red teeth 8/5, green lips 5/3.${T.approx ? " Closed trades carry no SL/TP in the record, so they are rebuilt from the exit at 1R." : ""}</p>` : ""}`;
     $("#drawer").classList.add("on");
   }
   function vAbout() {
@@ -1196,9 +1201,9 @@
       : `<p class="note">Public view: live trades of the 5ers account with entry, SL and TP, results in pips. Account balances, $ P/L, lot sizes and the other accounts are private.</p><details style="margin-top:6px"><summary class="mut" style="cursor:pointer;font-size:12.5px">Owner unlock</summary><div class="toolbar" style="margin-top:8px"><input id="ownerKeyIn" type="password" autocomplete="off" placeholder="read-only GitHub key" style="flex:1;min-width:180px;padding:8px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);color:inherit"><button class="iconbtn" id="btnOwnerSave">Unlock</button></div><p class="mut" style="font-size:11.5px">The key is kept only in this browser. It needs read access to the private data repo.</p></details>`;
     return `<div class="grid g2">` + card("Access", "", own) + card("Live updates and alerts", "", `<div class="kv"><span>Model data</span><span>${esc(D.generated || "")} · ${WEEKS.length} weeks</span><span>MT5 live feed</span><span>${L ? "Last update " + new Date(L.at).toLocaleString() : state.liveErr ? "Not connected (" + esc(state.liveErr) + ")" : "Checking…"}</span><span>Prices</span><span>${state.rates.at ? "Fetched " + new Date(state.rates.at).toLocaleString() : "Not fetched yet"}</span><span>Notifications</span><span>${"Notification" in window ? Notification.permission : "not supported"}</span></div>
       <div class="toolbar"><button class="iconbtn" id="btnNotif">Enable notifications</button><button class="iconbtn" id="btnRefresh">Refresh now</button></div>
-      <p class="note">The MT5 <b>FX Bias Monitor</b> EA runs on your PC terminal. It reads news actuals from the MT5 calendar, re-scores the model, and sends a push notification to the MetaTrader app on your phone when a shortlisted pair's bias flips or its score weakens, or when price closes beyond the D1 invalidation level. It also publishes <code>live.json</code> so this dashboard shows the same values on your phone. If the PC is off, the dashboard still works offline with the last saved data.</p>`) +
+      ${OWNER ? `<p class="note">The MT5 <b>FX Bias Monitor</b> EA runs on your PC terminal. It reads news actuals from the MT5 calendar, re-scores the model, and sends a push notification to the MetaTrader app on your phone when a shortlisted pair's bias flips or its score weakens, or when price closes beyond the D1 invalidation level. It also publishes <code>live.json</code> so this dashboard shows the same values on your phone. If the PC is off, the dashboard still works offline with the last saved data.</p>` : ""}`) +
       card("Install on phone and PC", "", `<p class="note"><b>Android (Chrome):</b> open the link → menu ⋮ → <i>Install app</i>.<br><b>iPhone (Safari):</b> Share → <i>Add to Home Screen</i>.<br><b>Windows (Chrome/Edge):</b> install icon in the address bar.<br>After the first open, it works offline. Each Sunday the new week is added automatically the next time you're online.</p>
-      <p class="note" style="margin-top:10px">Sarmaaya inputs still need your signed-in browser on Sunday, so the weekly plan is added after the usual routine. Weeks before the merged model (19–23 Oct) show Option 2. 26–30 Oct has no saved model file.</p>`) + `</div>`;
+      ${OWNER ? `<p class="note" style="margin-top:10px">Sarmaaya inputs still need your signed-in browser on Sunday, so the weekly plan is added after the usual routine. Weeks before the merged model (19–23 Oct) show Option 2. 26–30 Oct has no saved model file.</p>` : ""}`) + `</div>`;
   }
 
   function missing(w) { return card(esc(w.label), "", `<div class="empty">${esc((w.notes || [])[0] || "No data for this week.")}</div>`); }
@@ -1215,18 +1220,18 @@
     const dp = pair.endsWith("JPY") ? 3 : 5;
     $("#drawer .panel").innerHTML = `<button class="iconbtn close" data-close>Close</button><h2 style="margin:0">${pair} ${biasTxt(p.planBias)} ${tier(p.tier)}</h2>
       <p class="mut" style="margin:6px 0 0">${esc(w.label)} · rank ${p.rank} · score ${sg(p.planScore)}${p.score !== p.planScore ? " → now " + sg(p.score) : ""}</p>
-      <div class="kv"><span>Gate</span><span>${esc(p.gate || "–")}</span><span>Timing / SL</span><span>${esc(p.timing || "–")}</span><span>Final risk</span><span>${p.risk ? (p.risk * 100).toFixed(2) + "%" : "–"}</span><span>Fund. diff</span><span>${sg(p.fundDiff, 3)} (${esc(p.elig || "")})</span>
+      <div class="kv">${OWNER ? `<span>Gate</span><span>${esc(p.gate || "–")}</span><span>Timing / SL</span><span>${esc(p.timing || "–")}</span>` : ""}${OWNER ? `<span>Final risk</span><span>${p.risk ? (p.risk * 100).toFixed(2) + "%" : "–"}</span><span>Fund. diff</span><span>${sg(p.fundDiff, 3)} (${esc(p.elig || "")})</span>` : ""}
       ${t.d1 ? `<span>D1 Dow trend</span><span>${esc(t.d1)}${isNum(t.d1Fail) ? " · fails " + f(t.d1Fail, dp) : ""}${isNum(t.d1Pend) ? " · pending " + t.d1Pend + "%" : ""}</span>` : ""}
       ${t.h1 ? `<span>H1 Dow trend</span><span>${esc(t.h1)}${isNum(t.h1Fail) ? " · fails " + f(t.h1Fail, dp) : ""}${isNum(t.h1Pend) ? " · pending " + t.h1Pend + "%" : ""}</span>` : ""}
       ${t.h4 ? `<span>H4</span><span>${esc(t.h4)}</span>` : ""}
       <span>Plan close</span><span>${f(t.close, dp)}</span>
       <span>Week so far</span><span class="${r ? cls(r.pips) : ""}">${r ? `${sg(r.pips, 0)} pips (${f(r.open, dp)} → ${f(r.close, dp)}, ${r.src})` : "–"}</span></div>
       <h3 style="font-size:14px;margin:18px 0 8px">${ccys.join(" / ")} strength</h3>
-      <div class="kv">${ccys.map((c) => { const x = s.ccy[c] || {}; return `<span>${c}</span><span>${sg(x.strength)} · Fund ${pill(x.fund)} COT ${pill(x.cot)} News ${pill(x.news)}</span>`; }).join("")}</div>
+      <div class="kv">${ccys.map((c) => { const x = s.ccy[c] || {}; return `<span>${c}</span><span>${sg(x.strength)}${OWNER ? ` · Fund ${pill(x.fund)} COT ${pill(x.cot)} News ${pill(x.news)}` : ""}</span>`; }).join("")}</div>
       <h3 style="font-size:14px;margin:18px 0 8px">Score history</h3>
       <div class="tw"><table><thead><tr><th>Week</th><th>Bias</th><th class="r">Score</th><th>Tier</th><th class="r">Result</th></tr></thead><tbody>${hist.slice().reverse().map(({ w: x, q }) => { if (!q) return ""; const rr = pairResult(x, Object.assign({}, q, { planBias: q.bias })); return `<tr><td>${esc(x.label)}</td><td>${biasTxt(q.bias)}</td><td class="r ${cls(q.score)}">${sg(q.score)}</td><td>${tier(q.tier)}</td><td class="r ${rr ? cls(rr.pips) : "mut"}">${rr ? sg(rr.pips, 0) : "–"}</td></tr>`; }).join("")}</tbody></table></div>
       <h3 style="font-size:14px;margin:18px 0 8px">News this week</h3>
-      ${news.length ? `<div class="tw"><table><tbody>${news.map((n) => `<tr${isNum(n.actual) ? ` class="click" data-news="${s.news.indexOf(n)}"` : ""}><td class="mut">${esc(n.date.slice(5))} ${esc(n.time || "")}</td><td class="b">${n.ccy}</td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${isNum(n.actual) ? "<b>" + f(n.actual, 2) + "</b>" : "f " + f(n.forecast, 2)}</td><td class="r ${cls(curScore(n))}">${sg(curScore(n), 1)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mut">No scored news.</p>`}`;
+      ${news.length ? `<div class="tw"><table><tbody>${news.map((n) => `<tr${OWNER && isNum(n.actual) ? ` class="click" data-news="${s.news.indexOf(n)}"` : ""}><td class="mut">${esc(n.date.slice(5))} ${esc(n.time || "")}</td><td class="b">${n.ccy}</td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${isNum(n.actual) ? "<b>" + f(n.actual, 2) + "</b>" : "f " + f(n.forecast, 2)}</td><td class="r ${cls(curScore(n))}">${sg(curScore(n), 1)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mut">No scored news.</p>`}`;
     $("#drawer").classList.add("on");
   }
 
@@ -1370,12 +1375,13 @@
 
   /* ---------- shell ---------- */
   const TABS = [["overview", "Overview"], ["currencies", "Currencies"], ["factors", "Factors"], ["pairs", "Pairs"], ["news", "News"], ["history", "History"], ["performance", "Performance"], ["about", "About"]];
+  const PUB_TABS = ["overview", "pairs", "history", "performance", "about"];   // 7-Dec: Currencies / Factors / News show the method
   function render() {
-    if (state.tab === "trades") state.tab = "overview";
+    if (state.tab === "trades" || (!OWNER && !PUB_TABS.includes(state.tab))) state.tab = "overview";
     const w = week();
     $("#weekSel").innerHTML = WEEKS.slice().reverse().map((x) => `<option value="${x.id}" ${x.id === state.wk ? "selected" : ""}>${esc(x.label)}${x.id === currentWeekId() ? " · current" : ""}${x.missing ? " (no file)" : ""}</option>`).join("");
     const nAl = w ? alertsFor(w).filter((a) => a.lvl !== "ok").length : 0;
-    $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" class="${state.tab === k ? "on" : ""}">${l}${k === "overview" && nAl ? `<span class="badge">${nAl}</span>` : ""}</button>`).join("");
+    $("#tabs").innerHTML = TABS.filter(([k]) => OWNER || PUB_TABS.includes(k)).map(([k, l]) => `<button data-tab="${k}" class="${state.tab === k ? "on" : ""}">${l}${k === "overview" && nAl ? `<span class="badge">${nAl}</span>` : ""}</button>`).join("");
     const live = $("#liveDot");
     live.className = "status-dot " + (state.live && Date.now() - new Date(state.live.at).getTime() < 3 * 3600e3 ? "on" : navigator.onLine ? "" : "off");
     live.querySelector("span").textContent = state.live && Date.now() - new Date(state.live.at).getTime() < 3 * 3600e3 ? "MT5 live" : navigator.onLine ? "Online" : "Offline";
