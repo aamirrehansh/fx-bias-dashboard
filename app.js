@@ -921,7 +921,7 @@
     const mx = Math.max(10, ...ps.map((p) => Math.abs(p.planPips)), ...ps.map((p) => Math.abs(p.top5Pips)));
     const W = 1000, H = 230, bw = W / ps.length;
     const y0 = H / 2;
-    const bars = ps.map((p, i) => {
+    const bars = ps.slice().reverse().map((p, i) => {   // 7-Dec (Aamir): newest week first
       const a = (p.planPips / mx) * (H / 2 - 16), b = (p.top5Pips / mx) * (H / 2 - 16);
       const x = i * bw;
       return `<rect x="${x + bw * 0.18}" width="${bw * 0.3}" y="${a >= 0 ? y0 - a : y0}" height="${Math.abs(a)}" rx="3" fill="${a >= 0 ? "var(--up)" : "var(--dn)"}"/><rect x="${x + bw * 0.52}" width="${bw * 0.3}" y="${b >= 0 ? y0 - b : y0}" height="${Math.abs(b)}" rx="3" fill="${b >= 0 ? "rgba(34,211,127,.45)" : "rgba(255,93,98,.45)"}"/><text x="${x + bw / 2}" y="${H - 2}" text-anchor="middle">${esc(p.w.label.replace(/ 2026/, ""))}</text><text x="${x + bw * 0.33}" y="${a >= 0 ? y0 - a - 4 : y0 + Math.abs(a) + 11}" text-anchor="middle">${Math.round(p.planPips)}</text>`;
