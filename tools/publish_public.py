@@ -32,6 +32,25 @@ def keep(o, keys):
     return {k: o[k] for k in keys if k in o}
 
 
+def tier(p):
+    """8-Dec-2026 (Aamir): risk tier for the Discord card, from the EA comment 'FXBM <pair> FULL|LOW|FLIP ...'.
+    FLIP trades use the low band on 5ers. Only the tier name is published, never the % or lots."""
+    w = str(p.get("comment", "")).upper().split()
+    if "FULL" in w:
+        return "Full band"
+    if "LOW" in w or "FLIP" in w:
+        return "Half band"
+    return ""
+
+
+def pub_pos(p):
+    r = keep(p, POS_KEYS)
+    t = tier(p)
+    if t:
+        r["tier"] = t
+    return r
+
+
 def scrub_status(st):
     out = []
     for x in st or []:
@@ -78,7 +97,7 @@ def main(priv, pub):
         out = {"week": five.get("week", ""), "at": five.get("at"),
                "autoTrade": {"account": "5ers", "public": True, "on": A5.get("on", True),
                              "status": scrub_status(A5.get("status")),
-                             "positions": [keep(p, POS_KEYS) for p in A5.get("positions") or []],
+                             "positions": [pub_pos(p) for p in A5.get("positions") or []],
                              "closed": closed}}
         with open(os.path.join(pub, "live_5ers.json"), "w", encoding="utf-8") as f:
             json.dump(out, f, separators=(",", ":"))

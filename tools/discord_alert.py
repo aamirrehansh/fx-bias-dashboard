@@ -55,6 +55,8 @@ def card_html(t, test=False):
     epos = 8 + 84 * sl_p / tot
     arrow = ('<path d="M12 19V5M5 12l7-7 7 7"/>' if buy else '<path d="M12 5v14M5 12l7 7 7-7"/>')
     test_chip = '<div class="chip warn">TEST</div>' if test else ""
+    tr = t.get("tier", "")
+    tier_chip = (f'<div class="chip {"acc" if tr.startswith("Full") else "half"}">{html.escape(tr)}</div>' if tr else "")
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&display=block" rel="stylesheet">
@@ -74,6 +76,7 @@ body{{font-family:'Outfit','DejaVu Sans',sans-serif;color:#fff;background:#05080
 .chips{{display:flex;gap:14px}}
 .chip{{padding:12px 24px;border-radius:14px;font-weight:700;font-size:26px;border:2px solid #3a3f42;background:#0b0e0f}}
 .chip.acc{{border-color:{acc};background:{acc_dk};color:{acc2};box-shadow:0 0 22px {acc}55}}
+.chip.half{{border-color:{acc}99;color:{acc2};background:#0b0e0f}}
 .chip.warn{{border-color:#e8b93a;color:#ffd36a;background:#2b220a}}
 .dir{{display:flex;align-items:center;gap:30px;margin-top:40px}}
 .tile{{width:106px;height:106px;border-radius:24px;background:linear-gradient(160deg,{acc2},{acc});display:flex;align-items:center;justify-content:center;box-shadow:0 0 34px {acc}66;border:2px solid {acc2}}}
@@ -105,7 +108,7 @@ body{{font-family:'Outfit','DejaVu Sans',sans-serif;color:#fff;background:#05080
 .foot svg{{width:40px;height:40px;stroke:#f3c24f;fill:none;stroke-width:2;flex:none}}
 </style></head><body><div class="bg"></div><div class="grid"></div><div class="wrap">
 <div class="top"><div class="lbl"><span class="dot"></span>TRADE CALL</div>
-<div class="chips">{test_chip}<div class="chip acc">H1</div><div class="chip">Swing</div></div></div>
+<div class="chips">{test_chip}<div class="chip">H1</div>{tier_chip}</div></div>
 <div class="dir"><div class="tile"><svg viewBox="0 0 24 24">{arrow}</svg></div>
 <div><div class="word">{word}</div><div class="sub">{html.escape(sub)}{(' · ' + html.escape(when_s)) if when_s else ''}</div></div></div>
 <div class="pair">{html.escape(sym)}</div>
@@ -150,7 +153,8 @@ def render(t, out_png, test=False):
 def post(hook, t, png, test=False):
     sym, side = t["sym"].upper(), t["side"].upper()
     icon = "🟢" if side == "BUY" else "🔴"
-    text = (f"{'[TEST] ' if test else ''}{icon} **{side} {sym}**  ·  Entry `{fmt(sym, t['open'])}`  ·  "
+    tr = f"  ·  {t['tier']}" if t.get("tier") else ""
+    text = (f"{'[TEST] ' if test else ''}{icon} **{side} {sym}**{tr}  ·  Entry `{fmt(sym, t['open'])}`  ·  "
             f"TP `{fmt(sym, t['tp'])}`  ·  SL `{fmt(sym, t['sl'])}`")
     payload = {"content": text, "allowed_mentions": {"parse": []},
                "attachments": [{"id": 0, "filename": "trade.png"}]}
@@ -166,8 +170,8 @@ def post(hook, t, png, test=False):
         return 200 <= r.status < 300
 
 
-SAMPLE = {"BUY": {"sym": "EURUSD", "side": "BUY", "open": 1.16245, "sl": 1.16045, "tp": 1.16445, "since": "2026-12-08T09:00:00Z"},
-          "SELL": {"sym": "GBPJPY", "side": "SELL", "open": 208.412, "sl": 208.812, "tp": 208.012, "since": "2026-12-08T09:00:00Z"}}
+SAMPLE = {"BUY": {"sym": "EURUSD", "side": "BUY", "open": 1.16245, "sl": 1.16045, "tp": 1.16445, "since": "2026-12-08T09:00:00Z", "tier": "Full band"},
+          "SELL": {"sym": "GBPJPY", "side": "SELL", "open": 208.412, "sl": 208.812, "tp": 208.012, "since": "2026-12-08T09:00:00Z", "tier": "Half band"}}
 
 
 def main(a):
