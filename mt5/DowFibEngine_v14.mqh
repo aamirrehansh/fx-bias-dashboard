@@ -26,8 +26,57 @@
 //|   FibBase(true)  = 100% anchor (pending if any, else FailLevel)   |
 //|   FibLevel(pct, true) = price at pct% (0 = HH/LL, 100 = anchor)   |
 //| Old 5-argument constructor still compiles (defaults 2 / 0.5 / on). |
+//| 7-Dec-2026 (Aamir): optional ROLLOVER-WICK FILTER. When           |
+//|   g_DF_RollFix = true, the first H1 bar after server midnight     |
+//|   (daily rollover / week open) counts only from the previous      |
+//|   close to its own close: its spread-spike wicks are ignored, so  |
+//|   they can't make a fake HL / LH. Default false = unchanged.      |
 //+------------------------------------------------------------------+
 #property strict
+
+bool g_DF_RollFix = false;   // set by the EA (input IgnoreRollWicks)
+bool DFRollBar(const string sym, const ENUM_TIMEFRAMES tf, const int s)
+{
+   if(!g_DF_RollFix || tf != PERIOD_H1) return false;
+   datetime t = iTime(sym, tf, s); if(t <= 0) return false;
+   MqlDateTime m; TimeToStruct(t, m);
+   return (m.hour == 0 && m.min == 0);
+}
+double DFHigh(const string sym, const ENUM_TIMEFRAMES tf, const int s)
+{
+   double h = iHigh(sym, tf, s);
+   if(DFRollBar(sym, tf, s)) { double pc = iClose(sym, tf, s + 1), c = iClose(sym, tf, s); if(pc > 0 && c > 0) h = MathMax(pc, c); }
+   return h;
+}
+double DFLow(const string sym, const ENUM_TIMEFRAMES tf, const int s)
+{
+   double l = iLow(sym, tf, s);
+   if(DFRollBar(sym, tf, s)) { double pc = iClose(sym, tf, s + 1), c = iClose(sym, tf, s); if(pc > 0 && c > 0) l = MathMin(pc, c); }
+   return l;
+}
+int DFHighest(const string sym, const ENUM_TIMEFRAMES tf, const int count, const int start)
+{
+   int best = -1; double bv = -DBL_MAX;
+   for(int s = start; s < start + count; s++) { double v = DFHigh(sym, tf, s); if(v > 0 && v > bv) { bv = v; best = s; } }
+   return best;
+}
+int DFLowest(const string sym, const ENUM_TIMEFRAMES tf, const int count, const int start)
+{
+   int best = -1; double bv = DBL_MAX;
+   for(int s = start; s < start + count; s++) { double v = DFLow(sym, tf, s); if(v > 0 && v < bv) { bv = v; best = s; } }
+   return best;
+}
+// same filter on a CopyRates array (oldest first)
+void DFFixRates(MqlRates &r[], const ENUM_TIMEFRAMES tf)
+{
+   if(!g_DF_RollFix || tf != PERIOD_H1) return;
+   for(int i = 1; i < ArraySize(r); i++)
+   {
+      MqlDateTime m; TimeToStruct(r[i].time, m);
+      if(m.hour != 0 || m.min != 0) continue;
+      r[i].high = MathMax(r[i-1].close, r[i].close); r[i].low = MathMin(r[i-1].close, r[i].close);
+   }
+}
 
 class CDowFibEngine
 {
@@ -324,7 +373,7 @@ public:
       for(int s = oldest; s >= 1; s--)
       {
          datetime t = iTime(symbol, tf, s);
-         double h = iHigh(symbol, tf, s), l = iLow(symbol, tf, s), c = iClose(symbol, tf, s);
+         double h = DFHigh(symbol, tf, s), l = DFLow(symbol, tf, s), c = iClose(symbol, tf, s);   // 7-Dec: rollover-wick filter (off unless g_DF_RollFix)
          if(t <= 0 || h <= 0) continue;
          if(asOf > 0 && t + per > asOf) break;              // bar not closed yet at asOf
          Feed(h, l, c, t, t, startT);

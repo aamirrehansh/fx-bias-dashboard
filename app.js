@@ -22,6 +22,15 @@
     ["fx_liveF", "fx_live5", "fx_live"].forEach((k) => { try { const v = localStorage.getItem(k); if (v && /"balance"|"lots"|"pl"/.test(v)) localStorage.removeItem(k); } catch (e) { } });
     try { Object.keys(localStorage).filter((k) => /^fx_tc_/.test(k)).forEach((k) => { const v = localStorage.getItem(k); if (/OneRoyal|FTMO|"lots"|"pl"/.test(k + (v || ""))) localStorage.removeItem(k); }); } catch (e) { }
   }
+  /* 8-Dec (Aamir): visitor counter for the shared public view (GoatCounter, free, no cookies). Only the page address is sent,
+     never model data or account data. A device that has ever unlocked the owner view is not counted (fx_nocount), and
+     the stats page lives in Aamir's GoatCounter account, not on this dashboard. Empty GC_CODE = counter off. */
+  const GC_CODE = "fxbias-aamir";
+  if (OWNER || /[?&]nocount\b/.test(location.search)) LS.set("fx_nocount", 1);   // open the link once with ?nocount to exclude a device
+  if (GC_CODE && !OWNER && !LS.get("fx_nocount", 0) && /github\.io$/.test(location.hostname)) {
+    try { const sc = document.createElement("script"); sc.async = true; sc.src = "https://gc.zgo.at/count.js";
+      sc.setAttribute("data-goatcounter", "https://" + GC_CODE + ".goatcounter.com/count"); document.head.appendChild(sc); } catch (e) { }
+  }
   const $ = (s, el) => (el || document).querySelector(s);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const isNum = (v) => typeof v === "number" && isFinite(v);
@@ -865,9 +874,9 @@
       const sc = curScore(n);
       return `<tr><td class="mut">${esc(n.time || "")}</td><td class="b ${short.has(n.ccy) ? "warn" : ""}">${esc(n.ccy)}</td><td><span class="tag ${n.impact === "High" ? "dn" : n.impact === "Medium" ? "warn" : ""}">${esc(n.impact || "")}</span></td><td class="wrap" style="white-space:normal">${esc(n.event)}</td><td class="r">${f(n.forecast, 2)}</td><td class="r mut">${f(n.previous, 2)}</td><td class="r b ${released ? cls((n.actual - n.forecast) * (n.polarity || 1)) : "mut"}">${released ? f(n.actual, 2) + (n.actSrc ? `<div class="mut" style="font-size:10px;font-weight:400">${esc(n.actSrc)}</div>` : "") : n.stale ? '<span class="tag warn" title="Release time passed over 2h ago and no actual has been read yet. It still counts its Sunday forecast-vs-previous score.">late · no actual</span>' : "pending"}</td><td class="r ${cls(sc)}">${sg(sc, 2)}</td><td>${released ? `<button class="tag up relbtn" data-news="${n._i}" title="Show this release's impact on the model">released ›</button>` : ""}</td></tr>`;
     }).join("")).join("");
-    let h = card("News this week", `${esc((w.sources && w.sources.news) || "")} Currencies in your shortlist are highlighted.`,
+    let h = card("News this week", `${OWNER ? esc((w.sources && w.sources.news) || "") + " " : ""}Currencies in your shortlist are highlighted.`,
       `<div class="tw"><table><thead><tr><th>Time (PKT)</th><th>CCY</th><th>Impact</th><th>Event</th><th class="r">Forecast</th><th class="r">Previous</th><th class="r">Actual</th><th class="r">Score</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="9" class="empty">No news list stored for this week.</td></tr>`}</tbody></table></div>`,
-      `Before release, score = forecast vs previous. After release, score = actual vs forecast (MT5 monitor or a saved re-score). News is ${Math.round(((w.weights && w.weights.news) || 0) * 100)}% of currency strength.${isSized(w) ? " <b>Sized rule (from 7 Dec):</b> only High-impact releases count. A released score = surprise ÷ that indicator's usual miss (Forex Factory, Oct 2024–Dec 2026), capped ±3, doubled for payrolls/jobs, CPI, PCE and rate decisions. Medium and Low rows show 0. The MT5 EA still trades on the old ±1 scores." : ""} Tap <b>released ›</b> to see what a release did to the currency and pair scores.<br>This tab scores the surprise (actual vs forecast). The Pulse tab counts the same release against the previous figure, like the mentor's Investogenie Pulse, so one release can be +1 here and −1 there (ISM Manufacturing PMI 1 Dec: 55.4 beat the 55.2 forecast but was below the previous 55.5).`);
+      OWNER ? `Before release, score = forecast vs previous. After release, score = actual vs forecast (MT5 monitor or a saved re-score). News is ${Math.round(((w.weights && w.weights.news) || 0) * 100)}% of currency strength.${isSized(w) ? " <b>Sized rule (from 7 Dec):</b> only High-impact releases count. A released score = surprise ÷ that indicator's usual miss (Forex Factory, Oct 2024–Dec 2026), capped ±3, doubled for payrolls/jobs, CPI, PCE and rate decisions. Medium and Low rows show 0. The MT5 EA still trades on the old ±1 scores." : ""} Tap <b>released ›</b> to see what a release did to the currency and pair scores.<br>This tab scores the surprise (actual vs forecast). The Pulse tab counts the same release against the previous figure, like the mentor's Investogenie Pulse, so one release can be +1 here and −1 there (ISM Manufacturing PMI 1 Dec: 55.4 beat the 55.2 forecast but was below the previous 55.5).` : "");
     if (w.caution && w.caution.length) h += `<div style="height:16px"></div>` + card("Event-risk only (not scored)", "No numeric forecast", `<div class="tw"><table><tbody>${w.caution.map((c) => `<tr><td class="mut">${esc(c.date)}</td><td class="b">${esc(c.ccy)}</td><td>${esc(c.impact)}</td><td class="wrap" style="white-space:normal">${esc(c.event)}</td></tr>`).join("")}</tbody></table></div>`);
     return h;
   }
@@ -1220,7 +1229,7 @@
       ${OWNER ? `<p class="note" style="margin-top:10px">Sarmaaya inputs still need your signed-in browser on Sunday, so the weekly plan is added after the usual routine. Weeks before the merged model (19–23 Oct) show Option 2. 26–30 Oct has no saved model file.</p>` : ""}`) + `</div>`;
   }
 
-  function missing(w) { return card(esc(w.label), "", `<div class="empty">${esc((w.notes || [])[0] || "No data for this week.")}</div>`); }
+  function missing(w) { return card(esc(w.label), "", `<div class="empty">${esc((OWNER && (w.notes || [])[0]) || "No data for this week.")}</div>`); }
 
   /* ---------- pair drawer ---------- */
   function openPair(pair) {
@@ -1423,7 +1432,7 @@
     const tc = e.target.closest("[data-tc]"); if (tc) { openTradeChart(tc.dataset.tc); return; }
     const t = e.target.closest("[data-chart],[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#btnOwnerSave,#btnOwnerLock,#drawer");
     if (!t) return;
-    if (t.id === "btnOwnerSave") { const v = ($("#ownerKeyIn") || {}).value; if (v && v.trim()) { LS.set("fx_owner_key", v.trim()); OWNER = true; state.ownerSrc = null; loadLive(); render(); } return; }
+    if (t.id === "btnOwnerSave") { const v = ($("#ownerKeyIn") || {}).value; if (v && v.trim()) { LS.set("fx_owner_key", v.trim()); LS.set("fx_nocount", 1); OWNER = true; state.ownerSrc = null; loadLive(); render(); } return; }
     if (t.id === "btnOwnerLock") { try { localStorage.removeItem("fx_owner_key"); ["fx_live", "fx_live5", "fx_liveF"].forEach((k) => localStorage.removeItem(k)); Object.keys(localStorage).filter((k) => /^fx_tc_/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) { } location.reload(); return; }
     if (t.id === "drawer" && e.target === t) return t.classList.remove("on");
     if (t.dataset.close !== undefined) return $("#drawer").classList.remove("on");
