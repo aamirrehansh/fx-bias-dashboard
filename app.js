@@ -422,7 +422,7 @@
       return `<tr class="click" data-go="currencies"><td class="mut">${i + 1}</td><td class="ccy ${cls(c.strength, 4)}">${c.ccy}</td><td class="r b ${cls(c.strength)}">${sg(c.strength)}</td><td>${bar(c.strength, 70)}</td><td class="r">${isNum(sun) ? sg(sun) : "–"}</td><td class="r b ${isNum(dv) && Math.abs(dv) >= 0.05 ? cls(dv) : "mut"}">${isNum(dv) ? (Math.abs(dv) < 0.05 ? "0.0" : (dv > 0 ? "▲ " : "▼ ") + sg(dv)) : "–"}</td><td class="r mut">${lw ? sg(lw.strength) : "–"}</td><td>${biasMove(c)}</td></tr>`;
     }).join("")}</tbody></table></div>`) + `</div>`;
     h += vSetups(w);
-    if (w.notes && w.notes.length) h += `<section class="card" style="margin-top:16px"><h2>Notes</h2>${w.notes.map((n) => `<p class="note" style="margin:8px 0">${esc(n)}</p>`).join("")}</section>`;
+    if (OWNER && w.notes && w.notes.length) h += `<section class="card" style="margin-top:16px"><h2>Notes</h2>${w.notes.map((n) => `<p class="note" style="margin:8px 0">${esc(n)}</p>`).join("")}</section>`;
     return h;
   }
 
@@ -1224,7 +1224,7 @@
       <p class="note" style="margin-top:10px">Sarmaaya inputs still need your signed-in browser on Sunday, so the weekly plan is added after the usual routine. Weeks before the merged model (19–23 Oct) show Option 2. 26–30 Oct has no saved model file.</p>`) + `</div>`;
   }
 
-  function missing(w) { return card(esc(w.label), "", `<div class="empty">${esc((w.notes || [])[0] || "No data for this week.")}</div>`); }
+  function missing(w) { return card(esc(w.label), "", `<div class="empty">${esc((OWNER && (w.notes || [])[0]) || "No data for this week.")}</div>`); }
 
   /* ---------- pair drawer ---------- */
   function openPair(pair) {
