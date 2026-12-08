@@ -6,11 +6,13 @@ not posted before, renders a dark/neon card image (headless Chrome) and posts it
 env DISCORD_WEBHOOK_5ERS. Nothing from the model (scores, factors, lots, $, risk) is ever shown.
 
 State: <state.json> keeps the keys (pair|open time) already posted. A trade is marked only after Discord
-accepted it, so a failed post is retried on the next pass. First run (no state file) only records the
-trades already open, so old trades are not posted. Trades opened more than MAX_AGE_H hours ago are skipped.
+accepted it, so a failed post is retried on the next pass. First run (no state file) posts only trades opened in
+the last hour and only records older ones. Trades opened more than MAX_AGE_H hours ago are skipped.
 
 usage:
   discord_alert.py <live_5ers.json> <state.json>          post new trades
+
+DISCORD_WEBHOOK_5ERS may hold several webhook URLs (one per line) to post the same cards to several servers.
   discord_alert.py --sample <out.png> [BUY|SELL|TP|SL]    render a sample card only
   discord_alert.py --test [BUY|SELL]                      post sample cards (open + TP + SL) marked TEST
 
@@ -19,6 +21,7 @@ When a posted trade closes, a result card follows: TP = thanks to ALLAH, SL = th
 import datetime as dt, html, json, os, shutil, subprocess, sys, tempfile, urllib.request, uuid
 
 MAX_AGE_H = 6
+FIRST_RUN_H = 1
 PKT = dt.timezone(dt.timedelta(hours=5))
 W, H = 1080, 1080
 
@@ -235,7 +238,20 @@ def close_text(c, win, pips, test=False):
     return f"{t}{head} {sym}  ·  {res}\n🤲 Alhamdulillah in every condition. Better luck next time, In sha ALLAH 🌙💪🍀"
 
 
-def post(hook, text, png):
+def post(hooks, text, png):
+    """Send to every webhook (8-Dec-2026: secret may list several, one per line). True if any accepted it."""
+    if isinstance(hooks, str):
+        hooks = [hooks]
+    ok = False
+    for i, h in enumerate(hooks):
+        try:
+            ok = post_one(h, text, png) or ok
+        except Exception as ex:
+            print(f"webhook #{i + 1} failed ->", type(ex).__name__, str(ex)[:120])
+    return ok
+
+
+def post_one(hook, text, png):
     payload = {"content": text, "allowed_mentions": {"parse": []},
                "attachments": [{"id": 0, "filename": "trade.png"}]}
     b = uuid.uuid4().hex
@@ -267,7 +283,7 @@ def main(a):
         else:
             render(SAMPLE[k], a[1])
         return 0
-    hook = os.environ.get("DISCORD_WEBHOOK_5ERS", "").strip()
+    hook = [h for h in os.environ.get("DISCORD_WEBHOOK_5ERS", "").replace(",", " ").split() if h.startswith("http")]
     if a and a[0] == "--test":
         if not hook:
             raise SystemExit("DISCORD_WEBHOOK_5ERS not set")
@@ -305,12 +321,12 @@ def main(a):
         key = f"{p['sym']}|{p['since']}"
         if key in done:
             continue
-        if first:
-            done.add(key); order.append(key); continue
         try:
             age = (now - dt.datetime.strptime(p["since"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)).total_seconds() / 3600
         except ValueError:
             age = 0
+        if first and age > FIRST_RUN_H:  # first run: only trades from the last hour are posted
+            done.add(key); order.append(key); continue
         if age > MAX_AGE_H:
             done.add(key); order.append(key); changed = True; print("old trade, not posted:", key); continue
         png = os.path.join(tempfile.mkdtemp(), "trade.png")
