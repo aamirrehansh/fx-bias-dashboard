@@ -50,9 +50,7 @@ def card_html(t, test=False):
         when_s = when.strftime("%d %b %Y · %H:%M PKT")
     except Exception:
         when_s = ""
-    # ladder: SL ... Entry ... TP placed by price distance (SL left, TP right)
-    tot = tp_p + sl_p or 1
-    epos = 8 + 84 * sl_p / tot
+    # ladder: SL / Entry / TP circles sit under their price boxes
     arrow = ('<path d="M12 19V5M5 12l7-7 7 7"/>' if buy else '<path d="M12 5v14M5 12l7 7 7-7"/>')
     test_chip = '<div class="chip warn">TEST</div>' if test else ""
     tr = t.get("tier", "")
@@ -87,7 +85,7 @@ body{{font-family:'Outfit','DejaVu Sans',sans-serif;color:#fff;background:#05080
  background:linear-gradient(180deg,#ffffff 0%,{acc2} 45%,{acc} 100%);-webkit-background-clip:text;color:transparent;
  filter:drop-shadow(0 0 22px {acc}77)}}
 .row{{display:flex;gap:22px;margin-top:38px}}
-.box{{flex:1;border-radius:28px;padding:26px 28px;background:linear-gradient(180deg,#1a1e1f,#0c0f10);border:2px solid #2a3032}}
+.box{{flex:1;text-align:center;border-radius:28px;padding:26px 28px;background:linear-gradient(180deg,#1a1e1f,#0c0f10);border:2px solid #2a3032}}
 .box.e{{border-color:#4a5355}}
 .box .k{{font-size:22px;letter-spacing:.2em;color:#9aa5a3;font-weight:600}}
 .box .v{{font-size:50px;font-weight:700;margin-top:14px;letter-spacing:.5px}}
@@ -95,8 +93,8 @@ body{{font-family:'Outfit','DejaVu Sans',sans-serif;color:#fff;background:#05080
 .tp .v,.tp .p{{color:#3ef0a8;text-shadow:0 0 14px #3ef0a855}}
 .sl .v,.sl .p{{color:#ff5c7a;text-shadow:0 0 14px #ff5c7a55}}
 .e .p{{color:#9aa5a3}}
-.lad{{position:relative;height:110px;margin:42px 30px 0}}
-.line{{position:absolute;top:28px;left:0;right:0;height:5px;border-radius:3px;background:linear-gradient(90deg,#ff5c7a 0%,#ff5c7a {epos}%,#3ef0a8 {epos}%,#3ef0a8 100%);opacity:.85}}
+.lad{{position:relative;height:110px;margin:34px 0 0}}
+.line{{position:absolute;top:28px;left:15.9%;right:15.9%;height:5px;border-radius:3px;background:linear-gradient(90deg,#ff5c7a 0%,#ff5c7a 50%,#3ef0a8 50%,#3ef0a8 100%);opacity:.85}}
 .n{{position:absolute;top:0;transform:translateX(-50%);text-align:center}}
 .n i{{display:block;width:60px;height:60px;border-radius:50%;margin:0 auto;border:4px solid;background:#0b0e0f}}
 .n b{{display:block;font-size:26px;font-weight:600;margin-top:10px;white-space:nowrap}}
@@ -113,14 +111,14 @@ body{{font-family:'Outfit','DejaVu Sans',sans-serif;color:#fff;background:#05080
 <div><div class="word">{word}</div><div class="sub">{html.escape(sub)}{(' · ' + html.escape(when_s)) if when_s else ''}</div></div></div>
 <div class="pair">{html.escape(sym)}</div>
 <div class="row">
+<div class="box sl"><div class="k">STOP LOSS</div><div class="v">{fmt(sym, sl)}</div><div class="p">−{sl_p:.1f} pips</div></div>
 <div class="box e"><div class="k">ENTRY</div><div class="v">{fmt(sym, e)}</div><div class="p">Market</div></div>
 <div class="box tp"><div class="k">TAKE PROFIT</div><div class="v">{fmt(sym, tp)}</div><div class="p">+{tp_p:.1f} pips</div></div>
-<div class="box sl"><div class="k">STOP LOSS</div><div class="v">{fmt(sym, sl)}</div><div class="p">−{sl_p:.1f} pips</div></div>
 </div>
 <div class="lad"><div class="line"></div>
-<div class="n s" style="left:0%"><i></i><b>SL</b></div>
-<div class="n en" style="left:{epos}%"><i></i><b>Entry</b></div>
-<div class="n t" style="left:100%"><i></i><b>TP</b></div></div>
+<div class="n s" style="left:15.9%"><i></i><b>SL</b></div>
+<div class="n en" style="left:50%"><i></i><b>Entry</b></div>
+<div class="n t" style="left:84.1%"><i></i><b>TP</b></div></div>
 <div class="foot"><svg viewBox="0 0 24 24"><path d="M12 3 2 21h20L12 3z"/><path d="M12 10v5M12 18v.5"/></svg>
 Educational only · Not financial advice · Manage your own risk</div>
 </div></body></html>"""
