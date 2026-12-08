@@ -25,7 +25,7 @@
   /* 8-Dec (Aamir): visitor counter for the shared public view (GoatCounter, free, no cookies). Only the page address is sent,
      never model data or account data. A device that has ever unlocked the owner view is not counted (fx_nocount), and
      the stats page lives in Aamir's GoatCounter account, not on this dashboard. Empty GC_CODE = counter off. */
-  const GC_CODE = "";
+  const GC_CODE = "fxbias-aamir";
   if (OWNER || /[?&]nocount\b/.test(location.search)) LS.set("fx_nocount", 1);   // open the link once with ?nocount to exclude a device
   if (GC_CODE && !OWNER && !LS.get("fx_nocount", 0) && /github\.io$/.test(location.hostname)) {
     try { const sc = document.createElement("script"); sc.async = true; sc.src = "https://gc.zgo.at/count.js";
