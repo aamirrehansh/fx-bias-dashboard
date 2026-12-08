@@ -11,6 +11,8 @@ trades already open, so old trades are not posted. Trades opened more than MAX_A
 
 usage:
   discord_alert.py <live_5ers.json> <state.json>          post new trades
+
+DISCORD_WEBHOOK_5ERS may hold several webhook URLs (one per line) to post the same cards to several servers.
   discord_alert.py --sample <out.png> [BUY|SELL|TP|SL]    render a sample card only
   discord_alert.py --test [BUY|SELL]                      post sample cards (open + TP + SL) marked TEST
 
@@ -235,7 +237,20 @@ def close_text(c, win, pips, test=False):
     return f"{t}{head} {sym}  ·  {res}\n🤲 Alhamdulillah in every condition. Better luck next time, In sha ALLAH 🌙💪🍀"
 
 
-def post(hook, text, png):
+def post(hooks, text, png):
+    """Send to every webhook (8-Dec-2026: secret may list several, one per line). True if any accepted it."""
+    if isinstance(hooks, str):
+        hooks = [hooks]
+    ok = False
+    for i, h in enumerate(hooks):
+        try:
+            ok = post_one(h, text, png) or ok
+        except Exception as ex:
+            print(f"webhook #{i + 1} failed ->", type(ex).__name__, str(ex)[:120])
+    return ok
+
+
+def post_one(hook, text, png):
     payload = {"content": text, "allowed_mentions": {"parse": []},
                "attachments": [{"id": 0, "filename": "trade.png"}]}
     b = uuid.uuid4().hex
@@ -267,7 +282,7 @@ def main(a):
         else:
             render(SAMPLE[k], a[1])
         return 0
-    hook = os.environ.get("DISCORD_WEBHOOK_5ERS", "").strip()
+    hook = [h for h in os.environ.get("DISCORD_WEBHOOK_5ERS", "").replace(",", " ").split() if h.startswith("http")]
     if a and a[0] == "--test":
         if not hook:
             raise SystemExit("DISCORD_WEBHOOK_5ERS not set")
