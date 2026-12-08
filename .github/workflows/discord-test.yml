@@ -1,0 +1,19 @@
+# 8-Dec-2026 (Aamir): run this once from the Actions tab after adding the DISCORD_WEBHOOK_5ERS secret.
+# Posts two sample trade-call cards marked TEST (EURUSD buy, GBPJPY sell) so you can see them in Discord.
+name: Discord test card
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/discord_alert.py
+          sparse-checkout-cone-mode: false
+      - env:
+          DISCORD_WEBHOOK_5ERS: ${{ secrets.DISCORD_WEBHOOK_5ERS }}
+        run: python3 -I tools/discord_alert.py --test
