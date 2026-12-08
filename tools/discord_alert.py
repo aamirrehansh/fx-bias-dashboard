@@ -11,8 +11,10 @@ trades already open, so old trades are not posted. Trades opened more than MAX_A
 
 usage:
   discord_alert.py <live_5ers.json> <state.json>          post new trades
-  discord_alert.py --sample <out.png> [BUY|SELL]          render a sample card only
-  discord_alert.py --test [BUY|SELL]                      post a sample card marked TEST
+  discord_alert.py --sample <out.png> [BUY|SELL|TP|SL]    render a sample card only
+  discord_alert.py --test [BUY|SELL]                      post sample cards (open + TP + SL) marked TEST
+
+When a posted trade closes, a result card follows: TP = thanks to ALLAH, SL = thanks + better luck next time.
 """
 import datetime as dt, html, json, os, shutil, subprocess, sys, tempfile, urllib.request, uuid
 
@@ -124,6 +126,72 @@ Educational only · Not financial advice · Manage your own risk</div>
 </div></body></html>"""
 
 
+def close_html(c, test=False):
+    """Result card when a posted trade closes (8-Dec-2026, Aamir): TP = thanks to ALLAH, SL = thanks + better luck."""
+    sym = c["sym"].upper()
+    buy = c["side"].upper() == "BUY"
+    e, x = float(c["open"]), float(c["close"])
+    pips = (x - e if buy else e - x) / pip_size(sym)
+    why = str(c.get("why", "")).upper()
+    win = why == "TP" or (why != "SL" and pips > 0)
+    acc, acc2 = ("#3ef0a8", "#a6ffd9") if win else ("#ff5c7a", "#ffb3c1")
+    title = {"TP": "TAKE PROFIT HIT", "SL": "STOP LOSS HIT"}.get(why, "TRADE CLOSED")
+    if win:
+        l1, l2 = "Alhamdulillah", "All praise and thanks belong to ALLAH ALMIGHTY"
+    else:
+        l1, l2 = "Alhamdulillah in every condition", "Better luck next time, In sha ALLAH"
+    try:
+        when = dt.datetime.strptime(c["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).astimezone(PKT)
+        when_s = when.strftime("%d %b %Y · %H:%M PKT")
+    except Exception:
+        when_s = ""
+    icon = ('<path d="M5 12.5l4.5 4.5L19 7.5"/>' if win else '<path d="M7 7l10 10M17 7L7 17"/>')
+    test_chip = '<div class="chip warn">TEST</div>' if test else ""
+    return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Amiri:wght@700&display=block" rel="stylesheet">
+<style>
+*{{box-sizing:border-box;margin:0;padding:0}}
+html,body{{width:{W}px;height:{H}px;overflow:hidden}}
+body{{font-family:'Outfit','DejaVu Sans',sans-serif;color:#fff;background:#05080a;position:relative}}
+.bg{{position:absolute;inset:0;background:radial-gradient(900px 600px at 10% 0%, {acc}26, transparent 60%),radial-gradient(700px 500px at 100% 100%, {acc}1c, transparent 60%),linear-gradient(180deg,#071110,#030505)}}
+.grid{{position:absolute;inset:0;opacity:.07;background-image:linear-gradient(#fff 1px,transparent 1px),linear-gradient(90deg,#fff 1px,transparent 1px);background-size:54px 54px}}
+.wrap{{position:absolute;inset:0;padding:58px 62px}}
+.top{{display:flex;justify-content:space-between;align-items:center}}
+.lbl{{display:flex;align-items:center;gap:16px;font-weight:600;letter-spacing:.24em;font-size:26px;color:#cfd8d6}}
+.dot{{width:22px;height:22px;border-radius:50%;background:{acc};box-shadow:0 0 18px {acc}}}
+.chips{{display:flex;gap:14px}}
+.chip{{padding:12px 24px;border-radius:14px;font-weight:700;font-size:26px;border:2px solid #3a3f42;background:#0b0e0f}}
+.chip.warn{{border-color:#e8b93a;color:#ffd36a;background:#2b220a}}
+.dir{{display:flex;align-items:center;gap:30px;margin-top:40px}}
+.tile{{width:106px;height:106px;border-radius:24px;background:linear-gradient(160deg,{acc2},{acc});display:flex;align-items:center;justify-content:center;box-shadow:0 0 34px {acc}66;border:2px solid {acc2}}}
+.tile svg{{width:62px;height:62px;stroke:#04140d;stroke-width:3;fill:none;stroke-linecap:round;stroke-linejoin:round}}
+.word{{font-size:44px;font-weight:800;letter-spacing:.2em;color:{acc};text-shadow:0 0 18px {acc}99}}
+.sub{{font-size:27px;color:#c9d2d0;margin-top:6px;font-weight:500}}
+.pair{{font-size:170px;font-weight:900;line-height:1;margin-top:22px;letter-spacing:-2px;background:linear-gradient(180deg,#ffffff 0%,{acc2} 45%,{acc} 100%);-webkit-background-clip:text;color:transparent;filter:drop-shadow(0 0 22px {acc}77)}}
+.row{{display:flex;gap:22px;margin-top:34px}}
+.box{{flex:1;text-align:center;border-radius:28px;padding:24px 20px;background:linear-gradient(180deg,#1a1e1f,#0c0f10);border:2px solid #2a3032}}
+.box .k{{font-size:22px;letter-spacing:.2em;color:#9aa5a3;font-weight:600}}
+.box .v{{font-size:48px;font-weight:700;margin-top:12px}}
+.box.r{{border-color:{acc}aa;box-shadow:0 0 24px {acc}33}} .box.r .v{{color:{acc};text-shadow:0 0 14px {acc}66}}
+.dua{{position:absolute;left:62px;right:62px;bottom:52px;border-radius:28px;padding:30px 30px 34px;text-align:center;
+ border:2px solid #b8902a;background:linear-gradient(90deg,#2a210b,#171206,#2a210b);box-shadow:0 0 30px #f3c24f22}}
+.ar{{font-family:'Amiri',serif;font-size:84px;color:#f7d77a;line-height:1.1;text-shadow:0 0 16px #f3c24f55}}
+.l1{{font-size:40px;font-weight:700;color:#f3c24f;margin-top:4px}}
+.l2{{font-size:29px;font-weight:500;color:#e9d9a8;margin-top:4px}}
+</style></head><body><div class="bg"></div><div class="grid"></div><div class="wrap">
+<div class="top"><div class="lbl"><span class="dot"></span>TRADE RESULT</div><div class="chips">{test_chip}<div class="chip">{'BUY' if buy else 'SELL'}</div></div></div>
+<div class="dir"><div class="tile"><svg viewBox="0 0 24 24">{icon}</svg></div>
+<div><div class="word">{title}</div><div class="sub">Closed{(' · ' + html.escape(when_s)) if when_s else ''}</div></div></div>
+<div class="pair">{html.escape(sym)}</div>
+<div class="row">
+<div class="box"><div class="k">ENTRY</div><div class="v">{fmt(sym, e)}</div></div>
+<div class="box"><div class="k">EXIT</div><div class="v">{fmt(sym, x)}</div></div>
+<div class="box r"><div class="k">RESULT</div><div class="v">{'+' if pips >= 0 else '−'}{abs(pips):.1f} pips</div></div>
+</div>
+<div class="dua"><div class="ar">الحمد لله</div><div class="l1">{html.escape(l1)}</div><div class="l2">{html.escape(l2)}</div></div>
+</div></body></html>""", win, pips
+
+
 def chrome():
     for c in (os.environ.get("CHROME"), "google-chrome", "chromium", "chromium-browser", "/opt/pw-browsers/chromium"):
         if c and (shutil.which(c) or os.path.exists(c)):
@@ -137,23 +205,37 @@ def chrome():
     raise SystemExit("no Chrome/Chromium found")
 
 
-def render(t, out_png, test=False):
+def render(t, out_png, test=False, page=None):
     d = tempfile.mkdtemp()
     f = os.path.join(d, "card.html")
     with open(f, "w", encoding="utf-8") as fh:
-        fh.write(card_html(t, test))
+        fh.write(page or card_html(t, test))
     subprocess.run([chrome(), "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
                     "--force-device-scale-factor=1", f"--window-size={W},{H}", "--virtual-time-budget=6000",
                     f"--screenshot={out_png}", "file://" + f], check=True, capture_output=True, timeout=90)
     shutil.rmtree(d, ignore_errors=True)
 
 
-def post(hook, t, png, test=False):
+def open_text(t, test=False):
     sym, side = t["sym"].upper(), t["side"].upper()
     icon = "🟢" if side == "BUY" else "🔴"
     tr = f"  ·  {t['tier']}" if t.get("tier") else ""
-    text = (f"{'[TEST] ' if test else ''}{icon} **{side} {sym}**{tr}  ·  Entry `{fmt(sym, t['open'])}`  ·  "
+    return (f"{'[TEST] ' if test else ''}{icon} **{side} {sym}**{tr}  ·  Entry `{fmt(sym, t['open'])}`  ·  "
             f"TP `{fmt(sym, t['tp'])}`  ·  SL `{fmt(sym, t['sl'])}`")
+
+
+def close_text(c, win, pips, test=False):
+    sym, why = c["sym"].upper(), str(c.get("why", "")).upper()
+    res = f"{'+' if pips >= 0 else '−'}{abs(pips):.1f} pips"
+    t = "[TEST] " if test else ""
+    if why == "TP" or (why != "SL" and win):
+        head = "✅ **TP HIT**" if why == "TP" else "✅ **CLOSED IN PROFIT**"
+        return f"{t}{head} {sym}  ·  {res}\n🤲 Alhamdulillah! All praise and thanks to ALLAH ALMIGHTY 🌙✨🙏"
+    head = "❌ **SL HIT**" if why == "SL" else "⚪ **CLOSED**"
+    return f"{t}{head} {sym}  ·  {res}\n🤲 Alhamdulillah in every condition. Better luck next time, In sha ALLAH 🌙💪🍀"
+
+
+def post(hook, text, png):
     payload = {"content": text, "allowed_mentions": {"parse": []},
                "attachments": [{"id": 0, "filename": "trade.png"}]}
     b = uuid.uuid4().hex
@@ -172,9 +254,18 @@ SAMPLE = {"BUY": {"sym": "EURUSD", "side": "BUY", "open": 1.16245, "sl": 1.16045
           "SELL": {"sym": "GBPJPY", "side": "SELL", "open": 208.412, "sl": 208.812, "tp": 208.012, "since": "2026-12-08T09:00:00Z", "tier": "Half band"}}
 
 
+SAMPLE_CLOSE = [dict(SAMPLE["BUY"], close=1.16445, why="TP", opened=SAMPLE["BUY"]["since"], at="2026-12-08T13:20:00Z"),
+                dict(SAMPLE["SELL"], close=208.812, why="SL", opened=SAMPLE["SELL"]["since"], at="2026-12-08T12:05:00Z")]
+
+
 def main(a):
     if a and a[0] == "--sample":
-        render(SAMPLE[(a[2] if len(a) > 2 else "BUY").upper()], a[1])
+        k = (a[2] if len(a) > 2 else "BUY").upper()
+        if k in ("TP", "SL"):
+            c = SAMPLE_CLOSE[0 if k == "TP" else 1]
+            render(c, a[1], page=close_html(c)[0])
+        else:
+            render(SAMPLE[k], a[1])
         return 0
     hook = os.environ.get("DISCORD_WEBHOOK_5ERS", "").strip()
     if a and a[0] == "--test":
@@ -183,7 +274,11 @@ def main(a):
         png = os.path.join(tempfile.mkdtemp(), "trade.png")
         for s in (a[1:] or ["BUY", "SELL"]):
             render(SAMPLE[s.upper()], png, test=True)
-            post(hook, SAMPLE[s.upper()], png, test=True)
+            post(hook, open_text(SAMPLE[s.upper()], True), png)
+        for c in SAMPLE_CLOSE:
+            page, win, pips = close_html(c, test=True)
+            render(c, png, page=page)
+            post(hook, close_text(c, win, pips, True), png)
         print("test cards posted")
         return 0
     if not hook:
@@ -191,7 +286,8 @@ def main(a):
         return 0
     feed, state_path = a[0], a[1]
     try:
-        positions = (json.load(open(feed, encoding="utf-8")).get("autoTrade") or {}).get("positions") or []
+        A = json.load(open(feed, encoding="utf-8")).get("autoTrade") or {}
+        positions, closed = A.get("positions") or [], A.get("closed") or []
     except (OSError, ValueError):
         return 0
     try:
@@ -220,12 +316,31 @@ def main(a):
         png = os.path.join(tempfile.mkdtemp(), "trade.png")
         try:
             render(p, png)
-            if post(hook, p, png):
+            if post(hook, open_text(p), png):
                 done.add(key); order.append(key); changed = True; print("posted", key)
         except Exception as ex:  # retry next pass
             print("Discord post failed for", key, "->", type(ex).__name__, str(ex)[:200])
+    # result cards: only for trades whose opening card was posted
+    for c in closed:
+        if not all(c.get(k) for k in ("sym", "side", "open", "close", "opened")):
+            continue
+        okey, ckey = f"{c['sym']}|{c['opened']}", f"C|{c['sym']}|{c['opened']}"
+        if ckey in done:
+            continue
+        if first or okey not in done:
+            if first:
+                done.add(ckey); order.append(ckey)
+            continue
+        png = os.path.join(tempfile.mkdtemp(), "result.png")
+        try:
+            page, win, pips = close_html(c)
+            render(c, png, page=page)
+            if post(hook, close_text(c, win, pips), png):
+                done.add(ckey); order.append(ckey); changed = True; print("posted", ckey)
+        except Exception as ex:
+            print("Discord post failed for", ckey, "->", type(ex).__name__, str(ex)[:200])
     if changed:
-        sent["sent"] = order[-200:]
+        sent["sent"] = order[-300:]
         with open(state_path, "w", encoding="utf-8") as fh:
             json.dump(sent, fh, separators=(",", ":"))
     return 0
