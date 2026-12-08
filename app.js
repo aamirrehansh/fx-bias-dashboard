@@ -22,6 +22,15 @@
     ["fx_liveF", "fx_live5", "fx_live"].forEach((k) => { try { const v = localStorage.getItem(k); if (v && /"balance"|"lots"|"pl"/.test(v)) localStorage.removeItem(k); } catch (e) { } });
     try { Object.keys(localStorage).filter((k) => /^fx_tc_/.test(k)).forEach((k) => { const v = localStorage.getItem(k); if (/OneRoyal|FTMO|"lots"|"pl"/.test(k + (v || ""))) localStorage.removeItem(k); }); } catch (e) { }
   }
+  /* 8-Dec (Aamir): visitor counter for the shared public view (GoatCounter, free, no cookies). Only the page address is sent,
+     never model data or account data. A device that has ever unlocked the owner view is not counted (fx_nocount), and
+     the stats page lives in Aamir's GoatCounter account, not on this dashboard. Empty GC_CODE = counter off. */
+  const GC_CODE = "";
+  if (OWNER || /[?&]nocount\b/.test(location.search)) LS.set("fx_nocount", 1);   // open the link once with ?nocount to exclude a device
+  if (GC_CODE && !OWNER && !LS.get("fx_nocount", 0) && /github\.io$/.test(location.hostname)) {
+    try { const sc = document.createElement("script"); sc.async = true; sc.src = "https://gc.zgo.at/count.js";
+      sc.setAttribute("data-goatcounter", "https://" + GC_CODE + ".goatcounter.com/count"); document.head.appendChild(sc); } catch (e) { }
+  }
   const $ = (s, el) => (el || document).querySelector(s);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const isNum = (v) => typeof v === "number" && isFinite(v);
@@ -1417,7 +1426,7 @@
     const tc = e.target.closest("[data-tc]"); if (tc) { openTradeChart(tc.dataset.tc); return; }
     const t = e.target.closest("[data-chart],[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#btnOwnerSave,#btnOwnerLock,#drawer");
     if (!t) return;
-    if (t.id === "btnOwnerSave") { const v = ($("#ownerKeyIn") || {}).value; if (v && v.trim()) { LS.set("fx_owner_key", v.trim()); OWNER = true; state.ownerSrc = null; loadLive(); render(); } return; }
+    if (t.id === "btnOwnerSave") { const v = ($("#ownerKeyIn") || {}).value; if (v && v.trim()) { LS.set("fx_owner_key", v.trim()); LS.set("fx_nocount", 1); OWNER = true; state.ownerSrc = null; loadLive(); render(); } return; }
     if (t.id === "btnOwnerLock") { try { localStorage.removeItem("fx_owner_key"); ["fx_live", "fx_live5", "fx_liveF"].forEach((k) => localStorage.removeItem(k)); Object.keys(localStorage).filter((k) => /^fx_tc_/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) { } location.reload(); return; }
     if (t.id === "drawer" && e.target === t) return t.classList.remove("on");
     if (t.dataset.close !== undefined) return $("#drawer").classList.remove("on");
