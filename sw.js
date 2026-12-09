@@ -6,7 +6,7 @@ self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) =
 self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== "GET" || u.origin !== location.origin) return;
-  const isData = u.pathname.includes("/data/") || u.pathname.endsWith("app.js") || u.pathname.endsWith("index.html") || u.pathname.endsWith("/");
+  const isData = u.pathname.includes("/data/") || u.pathname.endsWith("app.js") || u.pathname.endsWith(".css") || u.pathname.endsWith("index.html") || u.pathname.endsWith("/");
   if (isData) {
     e.respondWith(fetch(e.request, { cache: "no-cache" }).then((r) => { if (r.ok) { const cp = r.clone(); caches.open(V).then((c) => c.put(e.request.url.split("?")[0], cp)); } return r; })
       .catch(() => caches.match(e.request.url.split("?")[0]).then((r) => r || caches.match("index.html"))));
