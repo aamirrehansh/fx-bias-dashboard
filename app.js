@@ -1391,8 +1391,65 @@
     $("#drawer .panel").scrollTop = 0;
   }
 
+
+  /* ---------- 9-Dec (Aamir): public reviews (1-5 stars + comment) ----------
+     No server here: a review is sent to a Google Form (no login); Aamir ticks "Approved" in the responses sheet,
+     and a published CSV of the approved rows (Name, Stars, Comment, Time) is read back. Empty config = tab says "coming soon". */
+  const REVIEWS = {
+    form: "https://docs.google.com/forms/d/e/1FAIpQLSeljNKl8mre4KbOyJpYyEWQoZbyZfTn76K289VTEHvB5eYCOA/formResponse", // Google Form "PairPulse review" (Aamir's Drive)
+    entry: { name: "entry.792447249", stars: "entry.578244134", text: "entry.1187487898" },
+    csv: "https://docs.google.com/spreadsheets/d/e/2PACX-1vQRrH2xxTzrk9dmnGwXst4fMRVyT-gwnOd7YOfwVeo2jiIuTwcfOZWQ7I0TZ6IXHkNomHPqeiVa5UZV/pub?gid=1734005007&single=true&output=csv" // sheet "PairPulse reviews", tab Approved (only ticked rows)
+  };
+  const revOn = () => !!(REVIEWS.form && REVIEWS.entry.stars && REVIEWS.entry.text);
+  let revState = { list: LS.get("fx_reviews", []), loaded: false, pick: 0, sent: LS.get("fx_review_sent", 0), busy: false, err: "" };
+  function parseCSV(t) { const rows = []; let r = [], f = "", q = false; for (let i = 0; i < t.length; i++) { const c = t[i];
+      if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true; else if (c === ",") { r.push(f); f = ""; } else if (c === "\n" || c === "\r") { if (c === "\r" && t[i + 1] === "\n") i++; r.push(f); rows.push(r); r = []; f = ""; } else f += c; }
+    if (f || r.length) { r.push(f); rows.push(r); } return rows; }
+  function loadReviews() {
+    if (!REVIEWS.csv || revState.loading) return; revState.loading = true;
+    fetch(REVIEWS.csv + (REVIEWS.csv.includes("?") ? "&" : "?") + "t=" + Date.now()).then((r) => r.ok ? r.text() : Promise.reject(r.status)).then((t) => {
+      const rows = parseCSV(t).filter((x) => x.length >= 2), head = (rows.shift() || []).map((h) => h.toLowerCase());
+      const ix = (re, d) => { const i = head.findIndex((h) => re.test(h)); return i < 0 ? d : i; };
+      const iN = ix(/name/, 0), iS = ix(/star|rating/, 1), iC = ix(/comment|review/, 2), iT = ix(/time|date/, 3);
+      revState.list = rows.map((x) => ({ name: (x[iN] || "").trim() || "Anonymous", stars: Math.max(1, Math.min(5, Math.round(+x[iS] || 0))), text: (x[iC] || "").trim(), at: x[iT] || "" }))
+        .filter((x) => x.stars && (x.text || x.name)).reverse();
+      LS.set("fx_reviews", revState.list); revState.loaded = true; revState.loading = false; if (state.tab === "reviews") render();
+    }).catch(() => { revState.loading = false; });
+  }
+  const starRow = (n, cls = "") => `<span class="stars5 ${cls}">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= n ? "on" : ""}">★</i>`).join("")}</span>`;
+  function vReviews() {
+    if (revOn() && !revState.loaded) loadReviews();
+    const L = revState.list, n = L.length, avg = n ? L.reduce((t, x) => t + x.stars, 0) / n : 0;
+    const cnt = [5, 4, 3, 2, 1].map((s) => [s, L.filter((x) => x.stars === s).length]);
+    const summary = `<div class="rv-sum"><div class="rv-avg"><div class="rv-big">${n ? avg.toFixed(1) : "–"}</div>${starRow(Math.round(avg), "lg")}<div class="mut">${n} review${n === 1 ? "" : "s"}</div></div>
+      <div class="rv-bars">${cnt.map(([s, c]) => `<div class="rv-bar"><span>${s}★</span><b><i style="width:${n ? (c / n) * 100 : 0}%"></i></b><span class="mut">${c}</span></div>`).join("")}</div></div>`;
+    const form = !revOn() ? `<div class="note">Reviews open soon.${OWNER ? " Owner: fill the REVIEWS config in app.js (Google Form + published CSV of approved rows) to switch this on." : ""}</div>`
+      : Date.now() - (revState.sent || 0) < 864e5 ? `<div class="alert ok">Thank you! Your review was sent and will appear once approved.</div>`
+      : `<div class="rv-form"><div class="rv-pick">${[1, 2, 3, 4, 5].map((i) => `<button type="button" data-star="${i}" class="${i <= revState.pick ? "on" : ""}" aria-label="${i} star">★</button>`).join("")}<span class="mut">${revState.pick ? ["", "Poor", "Fair", "Good", "Very good", "Excellent"][revState.pick] : "Tap to rate"}</span></div>
+          <input id="rvName" maxlength="40" placeholder="Your name (optional)">
+          <textarea id="rvText" maxlength="600" rows="3" placeholder="Share your experience with PairPulse…"></textarea>
+          ${revState.err ? `<div class="alert dn">${esc(revState.err)}</div>` : ""}
+          <button class="iconbtn rv-send" id="rvSend" ${revState.busy ? "disabled" : ""}>${revState.busy ? "Sending…" : "Post review"}</button></div>`;
+    const list = n ? L.map((x) => `<div class="rv-item"><div class="rv-h"><span class="rv-av">${esc((x.name[0] || "?").toUpperCase())}</span><b>${esc(x.name)}</b>${starRow(x.stars)}<span class="mut rv-t">${esc(x.at.split(" ")[0] || "")}</span></div>${x.text ? `<p>${esc(x.text)}</p>` : ""}</div>`).join("")
+      : `<div class="empty">No reviews yet. Be the first!</div>`;
+    return `<div class="grid g2">${card("Rate PairPulse", "How useful are the weekly bias and trade calls for you?", summary + form)}${card("What traders say", n ? "Newest first" : "", `<div class="rv-list">${list}</div>`)}</div>`;
+  }
+  document.addEventListener("click", (e) => {
+    const s = e.target.closest("[data-star]"); if (s) { revState.pick = +s.dataset.star; render(); return; }
+    if (e.target.closest("#rvSend")) {
+      const name = ($("#rvName") || {}).value || "", text = (($("#rvText") || {}).value || "").trim();
+      if (!revState.pick) { revState.err = "Please choose 1 to 5 stars."; render(); return; }
+      if (text.length < 3) { revState.err = "Please write a short comment."; const keep = name; render(); if ($("#rvName")) $("#rvName").value = keep; return; }
+      const fd = new FormData(); if (REVIEWS.entry.name) fd.append(REVIEWS.entry.name, name.trim().slice(0, 40)); fd.append(REVIEWS.entry.stars, String(revState.pick)); fd.append(REVIEWS.entry.text, text.slice(0, 600));
+      revState.busy = true; revState.err = ""; render();
+      fetch(REVIEWS.form, { method: "POST", mode: "no-cors", body: fd }).then(() => { revState.sent = Date.now(); LS.set("fx_review_sent", revState.sent); })
+        .catch(() => { revState.err = "Could not send (offline?). Please try again."; }).finally(() => { revState.busy = false; render(); });
+    }
+  });
+
   /* ---------- shell ---------- */
-  const TABS = [["overview", "Overview"], ["currencies", "Currencies"], ["factors", "Factors"], ["pairs", "Pairs"], ["news", "News"], ["history", "History"], ["performance", "Performance"], ["about", "About"]];
+  const TABS = [["overview", "Overview"], ["currencies", "Currencies"], ["factors", "Factors"], ["pairs", "Pairs"], ["news", "News"], ["history", "History"], ["performance", "Performance"], ["reviews", "Reviews"], ["about", "About"]];
   // 9-Dec (Aamir): PairPulse look: icon per tab (sidebar on desktop, pills on phones)
   const TAB_IC = {
     overview: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -1402,6 +1459,7 @@
     news: '<path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/>',
     history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"/>',
     performance: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
+    reviews: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
     about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>'
   };
   const tabIc = (k) => `<svg class="tic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TAB_IC[k] || ""}</svg>`;
@@ -1442,6 +1500,7 @@
     else if (state.tab === "news") html = vNews(w);
     else if (state.tab === "history") html = vHistory();
     else if (state.tab === "performance") html = vPerformance();
+    else if (state.tab === "reviews") html = vReviews();
     else html = vAbout();
     $("#main").innerHTML = html;
     fitTables();
@@ -1641,7 +1700,7 @@
       const fresh = alertsFor(w).filter((a) => a.lvl !== "ok").filter((a) => !prevAlerts.has(a.text));
       if (fresh.length && "Notification" in window && Notification.permission === "granted") {
         const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
-        fresh.slice(0, 3).forEach((a) => { const o = { body: a.text, tag: a.pair || a.text, icon: "icons/icon-192.png" }; if (reg) reg.showNotification("PairPulse alert", o); else new Notification("PairPulse alert", o); });
+        fresh.slice(0, 3).forEach((a) => { const o = { body: a.text, tag: a.pair || a.text, icon: "icons/pp-192.png" }; if (reg) reg.showNotification("PairPulse alert", o); else new Notification("PairPulse alert", o); });
       }
       LS.set("fx_seen", Array.from(new Set([...prevAlerts, ...fresh.map((a) => a.text)])).slice(-200));
     }
