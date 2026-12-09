@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>PairPulse · Weekly FX Bias</title>
-<meta name="description" content="Weekly currency bias model: currencies, factors, pairs, news, history and performance. Works offline.">
+<meta name="description" content="PairPulse is an educational FX market dashboard: weekly currency strength, pair bias, COT positioning, news surprises and technical conditions for the eight major currencies. Not investment advice.">
+<link rel="canonical" href="https://aamirrehansh.github.io/fx-bias-dashboard/">
 <meta name="theme-color" content="#121419">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,7 +14,7 @@
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
 <link rel="icon" href="icons/pp-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="icons/pp-192.png">
-<link rel="stylesheet" href="styles.css?v=96">
+<link rel="stylesheet" href="styles.css?v=97">
 </head>
 <body>
 <header class="top">
@@ -31,7 +32,16 @@
   </div>
   <nav class="tabs" id="tabs"></nav>
 </header>
+<section class="intro" aria-label="About this page">
+  <p><b>PairPulse is an educational FX market dashboard.</b> It summarises weekly currency strength and technical conditions for the eight major currencies. It is not investment advice. <a href="learn/how-to-read-the-weekly-bias.html">How to read it</a> · <a href="methodology.html">Methodology</a> · <a href="learn/">Learn</a></p>
+  <p class="dinfo" id="dataInfo">Weekly plan published every Sunday; updated during the week as economic data is released.</p>
+</section>
 <main id="main"></main>
+<footer class="site-foot">
+  <nav aria-label="Site"><a href="about.html">About</a><a href="methodology.html">Methodology</a><a href="learn/">Learn</a><a href="performance-methodology.html">Performance &amp; risk</a><a href="disclaimer.html">Financial disclaimer</a><a href="privacy.html">Privacy policy</a><a href="terms.html">Terms of use</a><a href="contact.html">Contact</a></nav>
+  <p>PairPulse is an educational FX market dashboard, not investment advice. Trading foreign exchange on margin carries a high level of risk. Past performance does not guarantee future results.</p>
+  <p>© 2026 PairPulse</p>
+</footer>
 <div class="drawer" id="drawer"><div class="panel"></div></div>
 <script src="data/weeks.js"></script>
 <script src="data/rates.js"></script>
