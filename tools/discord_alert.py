@@ -38,6 +38,18 @@ def fmt(sym, v):
     return f"{float(v):.{digits(sym)}f}"
 
 
+# 9-Dec-2026 (Aamir): PairPulse brand (logo + name) on every card, top-left
+BRAND_LOGO = '<svg class="plogo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="plg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#10283a"/><stop offset="1" stop-color="#090e14"/></linearGradient></defs>\n<rect width="100" height="100" rx="24" fill="url(#plg)"/>\n<circle cx="36" cy="44" r="22" fill="#22d37f" fill-opacity=".9"/>\n<circle cx="64" cy="56" r="22" fill="#6ea8ff" fill-opacity=".85"/>\n<text x="31" y="45" font-family="Segoe UI,Arial" font-weight="800" font-size="22" fill="#06120c" text-anchor="middle" dominant-baseline="middle">€</text>\n<text x="70" y="59" font-family="Segoe UI,Arial" font-weight="800" font-size="22" fill="#071224" text-anchor="middle" dominant-baseline="middle">$</text>\n<path d="M8 52 H30 L36 40 L44 66 L52 30 L58 58 L64 50 H92" fill="none" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/></svg>'
+BRAND_CSS = (".brand{display:flex;align-items:center;gap:18px}.plogo{width:76px;height:76px;border-radius:18px;"
+             "box-shadow:0 0 22px rgba(34,211,127,.35)}.bn{font-size:40px;font-weight:800;letter-spacing:.5px;line-height:1}"
+             ".bn b{background:linear-gradient(90deg,#22d37f,#6ea8ff);-webkit-background-clip:text;color:transparent}"
+             ".bk{display:flex;align-items:center;gap:10px;font-size:19px;letter-spacing:.28em;font-weight:600;color:#cfd8d6;margin-top:8px}"
+             ".bk .dot{width:14px!important;height:14px!important}")
+def brand(kind):
+    return f'<div class="brand">{BRAND_LOGO}<div><div class="bn">Pair<b>Pulse</b></div><div class="bk"><span class="dot"></span>{kind}</div></div></div>'
+AVATAR = "https://aamirrehansh.github.io/fx-bias-dashboard/icons/pp-512.png"
+
+
 def card_html(t, test=False):
     sym = t["sym"].upper()
     buy = t["side"].upper() == "BUY"
@@ -73,7 +85,7 @@ body{{font-family:'Outfit','DejaVu Sans',sans-serif;color:#fff;background:#05080
  linear-gradient(180deg,#071110,#030505)}}
 .grid{{position:absolute;inset:0;opacity:.07;background-image:linear-gradient(#fff 1px,transparent 1px),linear-gradient(90deg,#fff 1px,transparent 1px);background-size:54px 54px}}
 .wrap{{position:absolute;inset:0;padding:58px 62px}}
-.top{{display:flex;justify-content:space-between;align-items:center}}
+.top{{display:flex;justify-content:space-between;align-items:center}}{BRAND_CSS}
 .lbl{{display:flex;align-items:center;gap:16px;font-weight:600;letter-spacing:.24em;font-size:26px;color:#cfd8d6}}
 .dot{{width:22px;height:22px;border-radius:50%;background:{acc};box-shadow:0 0 18px {acc},0 0 4px {acc}}}
 .chips{{display:flex;gap:14px}}
@@ -110,7 +122,7 @@ body{{font-family:'Outfit','DejaVu Sans',sans-serif;color:#fff;background:#05080
  background:linear-gradient(90deg,#2a210b,#171206);display:flex;align-items:center;gap:20px;font-size:27px;font-weight:600;color:#f3c24f}}
 .foot svg{{width:40px;height:40px;stroke:#f3c24f;fill:none;stroke-width:2;flex:none}}
 </style></head><body><div class="bg"></div><div class="grid"></div><div class="wrap">
-<div class="top"><div class="lbl"><span class="dot"></span>TRADE CALL</div>
+<div class="top">{brand("TRADE CALL")}
 <div class="chips">{test_chip}<div class="chip">H1</div>{tier_chip}</div></div>
 <div class="dir"><div class="tile"><svg viewBox="0 0 24 24">{arrow}</svg></div>
 <div><div class="word">{word}</div><div class="sub">{html.escape(sub)}{(' · ' + html.escape(when_s)) if when_s else ''}</div></div></div>
@@ -159,7 +171,7 @@ body{{font-family:'Outfit','DejaVu Sans',sans-serif;color:#fff;background:#05080
 .bg{{position:absolute;inset:0;background:radial-gradient(900px 600px at 10% 0%, {acc}26, transparent 60%),radial-gradient(700px 500px at 100% 100%, {acc}1c, transparent 60%),linear-gradient(180deg,#071110,#030505)}}
 .grid{{position:absolute;inset:0;opacity:.07;background-image:linear-gradient(#fff 1px,transparent 1px),linear-gradient(90deg,#fff 1px,transparent 1px);background-size:54px 54px}}
 .wrap{{position:absolute;inset:0;padding:58px 62px}}
-.top{{display:flex;justify-content:space-between;align-items:center}}
+.top{{display:flex;justify-content:space-between;align-items:center}}{BRAND_CSS}
 .lbl{{display:flex;align-items:center;gap:16px;font-weight:600;letter-spacing:.24em;font-size:26px;color:#cfd8d6}}
 .dot{{width:22px;height:22px;border-radius:50%;background:{acc};box-shadow:0 0 18px {acc}}}
 .chips{{display:flex;gap:14px}}
@@ -182,7 +194,7 @@ body{{font-family:'Outfit','DejaVu Sans',sans-serif;color:#fff;background:#05080
 .l1{{font-size:40px;font-weight:700;color:#f3c24f;margin-top:4px}}
 .l2{{font-size:29px;font-weight:500;color:#e9d9a8;margin-top:4px}}
 </style></head><body><div class="bg"></div><div class="grid"></div><div class="wrap">
-<div class="top"><div class="lbl"><span class="dot"></span>TRADE RESULT</div><div class="chips">{test_chip}<div class="chip">{'BUY' if buy else 'SELL'}</div></div></div>
+<div class="top">{brand("TRADE RESULT")}<div class="chips">{test_chip}<div class="chip">{'BUY' if buy else 'SELL'}</div></div></div>
 <div class="dir"><div class="tile"><svg viewBox="0 0 24 24">{icon}</svg></div>
 <div><div class="word">{title}</div><div class="sub">Closed{(' · ' + html.escape(when_s)) if when_s else ''}</div></div></div>
 <div class="pair">{html.escape(sym)}</div>
@@ -252,7 +264,7 @@ def post(hooks, text, png):
 
 
 def post_one(hook, text, png):
-    payload = {"content": text, "allowed_mentions": {"parse": []},
+    payload = {"content": text, "username": "PairPulse", "avatar_url": AVATAR, "allowed_mentions": {"parse": []},
                "attachments": [{"id": 0, "filename": "trade.png"}]}
     b = uuid.uuid4().hex
     with open(png, "rb") as fh:
