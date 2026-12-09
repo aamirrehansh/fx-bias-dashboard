@@ -367,7 +367,7 @@
     const perf = weekPerf(w);
     // same alert text shown once (earliest kept): the monitor can resend after a restart
     const al = ((xs) => { const seen = new Map(); xs.forEach((a) => { const k = a.text, o = seen.get(k); if (!o || (a.at && o.at && a.at < o.at)) seen.set(k, a); }); return xs.filter((a) => seen.get(a.text) === a); })(alertsFor(w));
-    let h = `<div class="grid g4">
+    let h = hero(w, cs, trades) + `<div class="grid g4">
       <div class="kpi"><div class="l">Week</div><div class="v">${esc(w.label)}</div><div class="s">${s.at ? (s.live ? "Live MT5 data " : "Updated ") + new Date(s.at).toLocaleString() : "Sunday plan"}</div></div>
       ${(() => { // 3-Dec (Aamir): count the trades the EA actually took this week (OneRoyal), risk from each trade's band; other accounts + the Sunday plan underneath
         const wk = new Date(w.id + "T00:00:00Z").getTime() - 2 * 864e5, inWk = (t) => t && new Date(t).getTime() >= wk;
@@ -1393,12 +1393,43 @@
 
   /* ---------- shell ---------- */
   const TABS = [["overview", "Overview"], ["currencies", "Currencies"], ["factors", "Factors"], ["pairs", "Pairs"], ["news", "News"], ["history", "History"], ["performance", "Performance"], ["about", "About"]];
+  // 9-Dec (Aamir): PairPulse look: icon per tab (sidebar on desktop, pills on phones)
+  const TAB_IC = {
+    overview: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    currencies: '<circle cx="9" cy="9" r="6"/><circle cx="15" cy="15" r="6"/>',
+    factors: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    pairs: '<path d="M7 4L3 8l4 4M3 8h13M17 20l4-4-4-4M21 16H8"/>',
+    news: '<path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/>',
+    history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"/>',
+    performance: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
+    about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>'
+  };
+  const tabIc = (k) => `<svg class="tic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TAB_IC[k] || ""}</svg>`;
+  // hero banner on Overview: starfield, pulse line, floating coins, strongest vs weakest
+  const STARS = (() => { let s = 7, r = () => ((s = (s * 9301 + 49297) % 233280) / 233280); const o = []; for (let i = 0; i < 70; i++) o.push(`${Math.round(r() * 1400)}px ${Math.round(r() * 260)}px 0 ${r() < 0.15 ? 1 : 0}px rgba(255,255,255,${(0.25 + r() * 0.6).toFixed(2)})`); return o.join(","); })();
+  function hero(w, cs, trades) {
+    const st = cs[0], wk = cs[cs.length - 1];
+    const top = trades[0];
+    const coin = (c, x, y, d, col) => `<div class="coin c${"€$£¥".indexOf(c) + 1}" style="left:${x}%;top:${y}%;animation-delay:${d}s;--c:${col}">${c}</div>`;
+    return `<section class="hero">
+      <div class="stars" style="box-shadow:${STARS}"></div><div class="stars s2" style="box-shadow:${STARS}"></div>
+      <svg class="pulse" viewBox="0 0 1000 120" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="hpg" x1="0" x2="1"><stop offset="0" stop-color="#22d37f" stop-opacity="0"/><stop offset=".35" stop-color="#22d37f"/><stop offset=".65" stop-color="#6ea8ff"/><stop offset="1" stop-color="#6ea8ff" stop-opacity="0"/></linearGradient></defs>
+        <path d="M0 70 H380 L405 70 L420 30 L440 105 L462 12 L482 86 L498 62 L512 70 H1000" fill="none" stroke="url(#hpg)" stroke-width="3" stroke-linejoin="round"/></svg>
+      ${coin("€", 8, 22, 0, "#22d37f")}${coin("$", 84, 18, 1.2, "#6ea8ff")}${coin("£", 76, 62, 2.1, "#c48cff")}${coin("¥", 15, 66, 0.7, "#f2c14e")}
+      <div class="hero-in">
+        <div class="hero-k">Welcome to</div>
+        <div class="hero-t">Pair<b>Pulse</b></div>
+        <div class="hero-s">Weekly FX bias · ${esc(w.label)}</div>
+        ${st && wk ? `<div class="hero-chips"><span class="hc up">▲ ${esc(st.ccy)} ${sg(st.strength)}</span><span class="hc vs">vs</span><span class="hc dn">▼ ${esc(wk.ccy)} ${sg(wk.strength)}</span>${top ? `<span class="hc pr" data-pair="${esc(top.pair)}">Top call: ${esc(top.pair)} ${esc(top.bias || (top.score >= 0 ? "BUY" : "SELL"))}</span>` : ""}</div>` : ""}
+      </div>
+    </section>`;
+  }
   function render() {
     if (state.tab === "trades") state.tab = "overview";
     const w = week();
     $("#weekSel").innerHTML = WEEKS.slice().reverse().map((x) => `<option value="${x.id}" ${x.id === state.wk ? "selected" : ""}>${esc(x.label)}${x.id === currentWeekId() ? " · current" : ""}${x.missing ? " (no file)" : ""}</option>`).join("");
     const nAl = w ? alertsFor(w).filter((a) => a.lvl !== "ok").length : 0;
-    $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" class="${state.tab === k ? "on" : ""}">${l}${k === "overview" && nAl ? `<span class="badge">${nAl}</span>` : ""}</button>`).join("");
+    $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" class="${state.tab === k ? "on" : ""}">${tabIc(k)}<span class="tl">${l}</span>${k === "overview" && nAl ? `<span class="badge">${nAl}</span>` : ""}</button>`).join("");
     const live = $("#liveDot");
     live.className = "status-dot " + (state.live && Date.now() - new Date(state.live.at).getTime() < 3 * 3600e3 ? "on" : navigator.onLine ? "" : "off");
     live.querySelector("span").textContent = state.live && Date.now() - new Date(state.live.at).getTime() < 3 * 3600e3 ? "Live" : navigator.onLine ? "Online" : "Offline";
