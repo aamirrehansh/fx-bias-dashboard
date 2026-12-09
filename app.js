@@ -1610,7 +1610,7 @@
       const fresh = alertsFor(w).filter((a) => a.lvl !== "ok").filter((a) => !prevAlerts.has(a.text));
       if (fresh.length && "Notification" in window && Notification.permission === "granted") {
         const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
-        fresh.slice(0, 3).forEach((a) => { const o = { body: a.text, tag: a.pair || a.text, icon: "icons/icon-192.png" }; if (reg) reg.showNotification("FX Bias alert", o); else new Notification("FX Bias alert", o); });
+        fresh.slice(0, 3).forEach((a) => { const o = { body: a.text, tag: a.pair || a.text, icon: "icons/icon-192.png" }; if (reg) reg.showNotification("PairPulse alert", o); else new Notification("PairPulse alert", o); });
       }
       LS.set("fx_seen", Array.from(new Set([...prevAlerts, ...fresh.map((a) => a.text)])).slice(-200));
     }
