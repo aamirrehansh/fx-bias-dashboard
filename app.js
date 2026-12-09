@@ -1396,9 +1396,9 @@
      No server here: a review is sent to a Google Form (no login); Aamir ticks "Approved" in the responses sheet,
      and a published CSV of the approved rows (Name, Stars, Comment, Time) is read back. Empty config = tab says "coming soon". */
   const REVIEWS = {
-    form: "",            // https://docs.google.com/forms/d/e/<id>/formResponse
-    entry: { name: "", stars: "", text: "" }, // entry.NNNN ids from the form's pre-filled link
-    csv: ""              // File > Share > Publish to web > "Approved" tab > CSV link
+    form: "https://docs.google.com/forms/d/e/1FAIpQLSeljNKl8mre4KbOyJpYyEWQoZbyZfTn76K289VTEHvB5eYCOA/formResponse", // Google Form "PairPulse review" (Aamir's Drive)
+    entry: { name: "entry.792447249", stars: "entry.578244134", text: "entry.1187487898" },
+    csv: "https://docs.google.com/spreadsheets/d/e/2PACX-1vQRrH2xxTzrk9dmnGwXst4fMRVyT-gwnOd7YOfwVeo2jiIuTwcfOZWQ7I0TZ6IXHkNomHPqeiVa5UZV/pub?gid=1734005007&single=true&output=csv" // sheet "PairPulse reviews", tab Approved (only ticked rows)
   };
   const revOn = () => !!(REVIEWS.form && REVIEWS.entry.stars && REVIEWS.entry.text);
   let revState = { list: LS.get("fx_reviews", []), loaded: false, pick: 0, sent: LS.get("fx_review_sent", 0), busy: false, err: "" };
