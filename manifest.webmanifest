@@ -1,6 +1,6 @@
 {
-  "name": "FX Weekly Bias",
-  "short_name": "FX Bias",
+  "name": "PairPulse · Weekly FX Bias",
+  "short_name": "PairPulse",
   "description": "Weekly currency bias model with history, performance and alerts. Works offline.",
   "start_url": "./",
   "scope": "./",
