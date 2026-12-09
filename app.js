@@ -44,7 +44,7 @@
 
   const state = {
     wk: LS.get("fx_wk", null),
-    tab: LS.get("fx_tab", "overview"),
+    tab: (/^#(overview|currencies|factors|pairs|news|history|performance|reviews|about)$/.exec(location.hash) || [])[1] || LS.get("fx_tab", "overview"),   // 9-Dec: #reviews etc. links from the static pages
     pairFilter: LS.get("fx_pf", "short"),
     cotCcy: LS.get("fx_cotccy2", "ALL"),
     factor: LS.get("fx_factor", "fund"),
@@ -387,7 +387,7 @@
           const o = (A.positions || []).filter((p) => inWk(p.since)).map((p) => ({ pips: pipsOf(p.sym, p.side, +p.open, +p.now), pl: +p.pl || 0, open: true }));
           const c = (A.closed || []).filter((x) => inWk(x.opened)).map((x) => ({ pips: pipsOf(x.sym, x.side, +x.open, +x.close), pl: +x.pl || 0, open: false }));
           const all = o.concat(c); return { all, pips: all.reduce((t, x) => t + x.pips, 0), openP: o.reduce((t, x) => t + x.pips, 0), closedP: c.reduce((t, x) => t + x.pips, 0), pl: all.reduce((t, x) => t + x.pl, 0), ccy: A.ccy || "", won: c.filter((x) => (OWNER ? x.pl > 0 : x.pips > 0)).length, nc: c.length }; };
-        if (!OWNER) { const P = res(state.live5); if (P && P.all.length) return `<div class="kpi"><div class="l">EA result this week (5ers)</div><div class="v ${cls(P.pips)}">${sg(P.pips, 1)} pips</div><div class="s">open ${sg(P.openP, 1)}p · closed ${sg(P.closedP, 1)}p (${P.won}/${P.nc} won)</div></div>`; }
+        if (!OWNER) { const P = res(state.live5); if (P && P.all.length) return `<div class="kpi"><div class="l">EA result this week (5ers)</div><div class="v ${cls(P.pips)}">${sg(P.pips, 1)} pips</div><div class="s">open ${sg(P.openP, 1)}p · closed ${sg(P.closedP, 1)}p (${P.won}/${P.nc} won)</div><div class="disc">5ers prop account · live forward test · <a href="performance-methodology.html">past results do not guarantee future results</a></div></div>`; }
         const M = OWNER ? res(state.live) : null, F5 = res(state.live5), FT = res(state.liveF);
         const oth = [F5 && F5.all.length && `5ers ${sg(F5.pips, 0)}p`, FT && FT.all.length && `FTMO ${sg(FT.pips, 0)}p`].filter(Boolean).join(" · ");
         if (M && M.all.length) return `<div class="kpi"><div class="l">EA result this week (OneRoyal)</div><div class="v ${cls(M.pips)}">${sg(M.pips, 1)} pips <span class="mut" style="font-size:15px">· ${(M.pl >= 0 ? "+" : "−") + Math.abs(M.pl).toFixed(2)} ${esc(M.ccy)}</span></div><div class="s">open ${sg(M.openP, 1)}p · closed ${sg(M.closedP, 1)}p (${M.won}/${M.nc} won)${oth ? " · " + oth : ""}</div></div>`;
@@ -569,7 +569,7 @@
     const wk = new Date(w.id + "T00:00:00Z").getTime() - 2 * 86400e3, thisW = cl.filter((T) => new Date(T.t1).getTime() >= wk);
     const sum = (a) => { const won = a.filter((T) => T.why === "TP" || pipsOf(T.sym, T.side, T.entry, T.close) > 0).length, net = a.reduce((t, T) => t + (pipsOf(T.sym, T.side, T.entry, T.close) || 0), 0); return `${a.length} closed · ${won} won${a.length ? ` (${Math.round((won / a.length) * 100)}%)` : ""} · net <b class="${net >= 0 ? "up" : "dn"}">${sg(net, 1)} pips</b>`; };
     const hKey = "fx_at_hist_pub", hOpen = LS.get(hKey, true) !== false;
-    const clT = `<details class="at-st" data-k="${hKey}" ${hOpen ? "open" : ""} style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;padding:6px 2px"><b>Result history</b> <span class="mut">· this week: ${sum(thisW)}${cl.length > thisW.length ? ` · last 35 days: ${sum(cl)}` : ""}</span></summary>${cl.length ? `<div class="tw"><table><thead><tr><th>Closed (PKT)</th><th>Pair</th><th>Side</th><th class="r">Entry</th><th class="r">SL</th><th class="r">TP</th><th>Exit</th><th class="r">Pips</th></tr></thead><tbody>${cl.slice().sort((a, b) => String(b.t1).localeCompare(String(a.t1))).map((T) => `<tr><td class="mut">${tm(T.t1, true)}</td><td class="ccy">${esc(T.sym)}${cBtn(T)}</td><td><span class="tag ${T.side === "BUY" ? "up" : "dn"}">${T.side}</span></td><td class="r">${px(T.sym, T.entry)}</td><td class="r dn">${px(T.sym, T.sl)}</td><td class="r up">${px(T.sym, T.tp)}</td><td><span class="tag ${T.why === "TP" ? "up" : T.why === "SL" ? "dn" : ""}">${esc(T.why || "")}</span></td><td class="r b">${pp(pipsOf(T.sym, T.side, T.entry, T.close))}</td></tr>`).join("")}</tbody></table></div>` : `<div class="mut" style="font-size:12px;margin-top:6px">No closed trades yet.</div>`}</details>`;
+    const clT = `<details class="at-st" data-k="${hKey}" ${hOpen ? "open" : ""} style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;padding:6px 2px"><b>Result history</b> <span class="mut">· this week: ${sum(thisW)}${cl.length > thisW.length ? ` · last 35 days: ${sum(cl)}` : ""}</span></summary>${cl.length ? `<div class="tw"><table><thead><tr><th>Closed (PKT)</th><th>Pair</th><th>Side</th><th class="r">Entry</th><th class="r">SL</th><th class="r">TP</th><th>Exit</th><th class="r">Pips</th></tr></thead><tbody>${cl.slice().sort((a, b) => String(b.t1).localeCompare(String(a.t1))).map((T) => `<tr><td class="mut">${tm(T.t1, true)}</td><td class="ccy">${esc(T.sym)}${cBtn(T)}</td><td><span class="tag ${T.side === "BUY" ? "up" : "dn"}">${T.side}</span></td><td class="r">${px(T.sym, T.entry)}</td><td class="r dn">${px(T.sym, T.sl)}</td><td class="r up">${px(T.sym, T.tp)}</td><td><span class="tag ${T.why === "TP" ? "up" : T.why === "SL" ? "dn" : ""}">${esc(T.why || "")}</span></td><td class="r b">${pp(pipsOf(T.sym, T.side, T.entry, T.close))}</td></tr>`).join("")}</tbody></table></div>` : `<div class="mut" style="font-size:12px;margin-top:6px">No closed trades yet.</div>`}<div class="disc">The5ers prop-firm account, automated live forward test. Pips use the platform's fill prices (spread and slippage included; commission and swap not). Full record of every trade on the <a href="#performance" data-tab="performance">Performance</a> tab. Past performance does not guarantee future results.</div></details>`;
     return `<section class="keybox ${pos.length ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🤖 Live trades · 5ers account</span><span class="mut" style="font-weight:500">${A.on === false ? "OFF" : "ON"} · ${pos.length} open</span></div>${posT}${clT}<div class="mut" style="font-size:11.5px;margin-top:8px">Trades the EA takes on the bias plan: after an H1 pullback into the 38.2–61.8% zone, an H1 body close back beyond the next Fib level, or an H1 Dow trend flip to the bias with the Alligator open. D1 trend = bias. SL beyond the H1 swing, TP 1R. Results in pips. Closed-trade SL/TP marked from the exit when not recorded.${at ? ` · update ${tm(at)} PKT` : ""}</div></section>`;
   }
   function autoTradeBlock(w, A, at, master, trend) {
@@ -903,16 +903,41 @@
     if (!H) return `<td class="r mut">–</td><td class="r mut">–</td><td class="r mut">–</td>`;
     return `<td class="r">${Math.round(H.hit * 100)}% · ${pctTx(H.avg)} <span class="mut" style="font-size:10px">(${H.n})</span></td><td class="r">${pctTx(H.dW)} <span class="mut" style="font-size:10px">(${H.dWn})</span></td><td class="r">${pctTx(H.dA)} <span class="mut" style="font-size:10px">(${H.dAn})</span></td>`;
   }
+  /* 9-Dec (Aamir, AdSense prep): balanced results. Every closed 5ers trade (wins and losses) with date range, account type,
+     what the pips include, and a past-performance note. Ledger file + this week's feed merged, so nothing is missed. */
+  function tradeRecord() {
+    const rows = new Map();
+    ((state.ledger && state.ledger.trades) || []).forEach((r) => rows.set(r.sym + "|" + r.opened, r));
+    (((state.live5 || {}).autoTrade || {}).closed || []).forEach((r) => { const k = r.sym + "|" + r.opened; if (!rows.has(k)) rows.set(k, r); });
+    const T = Array.from(rows.values()).map((r) => Object.assign({}, r, { pips: pipsOf(r.sym, r.side, +r.open, +r.close) })).sort((a, b) => String(b.opened).localeCompare(String(a.opened)));
+    const open = (((state.live5 || {}).autoTrade || {}).positions || []).length;
+    const won = T.filter((r) => isNum(r.pips) && r.pips > 0).length, lost = T.filter((r) => isNum(r.pips) && r.pips <= 0).length;
+    const net = T.reduce((t, r) => t + (isNum(r.pips) ? r.pips : 0), 0);
+    const dt = (x) => (x ? new Date(x).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "–");
+    const tmx = (x) => (x ? new Date(x).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "–");
+    const first = T.length ? T[T.length - 1].opened : null;
+    const dp = (r) => (String(r.sym).slice(0, 6).endsWith("JPY") ? 3 : 5);
+    const body = !T.length ? `<div class="empty">No closed trades yet.</div>` : `<div class="grid g4">
+      <div class="kpi"><div class="l">Closed trades</div><div class="v">${T.length}</div><div class="s">${dt(first)} – ${dt(Date.now())}${open ? ` · ${open} open now` : ""}</div></div>
+      <div class="kpi"><div class="l">Won / lost</div><div class="v"><span class="up">${won}</span> / <span class="dn">${lost}</span></div><div class="s">small sample: read with the trade count</div></div>
+      <div class="kpi"><div class="l">Net result</div><div class="v ${cls(net)}">${sg(net, 1)} pips</div><div class="s">before commission and swap</div></div>
+      <div class="kpi"><div class="l">Account</div><div class="v" style="font-size:17px">The5ers · MT5</div><div class="s">prop-firm account · automated live forward test</div></div>
+    </div><div class="tw" style="margin-top:14px"><table><thead><tr><th>Opened</th><th>Closed</th><th>Pair</th><th>Side</th><th>Band</th><th class="r">Entry</th><th class="r">SL</th><th class="r">TP</th><th class="r">Exit</th><th>Result</th><th class="r">Pips</th></tr></thead><tbody>${T.map((r) => `<tr><td class="mut">${tmx(r.opened)}</td><td class="mut">${tmx(r.at)}</td><td class="b">${esc(String(r.sym).slice(0, 6))}</td><td class="${r.side === "BUY" ? "up" : "dn"} b">${esc(r.side)}</td><td class="mut">${esc(r.tier || "–")}</td><td class="r">${f(+r.open, dp(r))}</td><td class="r mut">${r.sl ? f(+r.sl, dp(r)) : "–"}</td><td class="r mut">${r.tp ? f(+r.tp, dp(r)) : "–"}</td><td class="r">${f(+r.close, dp(r))}</td><td><span class="tag ${r.why === "TP" ? "up" : r.why === "SL" ? "dn" : ""}">${esc(r.why || "closed")}</span></td><td class="r b ${cls(r.pips)}">${sg(r.pips, 1)}</td></tr>`).join("")}</tbody></table></div>`;
+    return card("Live trade record · 5ers account", "Every closed trade of the public account, wins and losses, newest first. Nothing is removed.", body,
+      `Account: The5ers prop-firm account on the firm's MetaTrader 5 server (prop-firm accounts trade firm-provided capital under the firm's rules). Trades are placed automatically by the PairPulse EA; record since ${dt(first)}. Entry and exit are the platform's executed prices, so spread and slippage at the fill are included in the pips; commission and overnight swap are not. Balances, money amounts and position sizes are private. Other accounts the author runs are not shown. <b>Past performance does not guarantee future results.</b> <a href="performance-methodology.html">How results are measured</a>`);
+  }
   function vPerformance() {
     const ps = WEEKS.map(weekPerf).filter((p) => p && !p.none);
-    if (!ps.length) return card("Performance", "", `<div class="empty">${navigator.onLine ? "Loading price history…" : "Price history not downloaded yet. Connect once to fetch it; it's then stored for offline use."}</div>`);
+    const rec = tradeRecord() + `<div style="height:16px"></div>`;
+    const hyp = `<div style="height:16px"></div><div class="note" style="margin:0 0 12px"><b>Model accuracy below is hypothetical.</b> It checks whether each week's bias pointed the right way, using ECB daily reference rates from the prior Friday to the week's last fix (19 Oct 2026 onward). No orders, spreads, commissions or slippage are involved, and reference rates differ from broker prices. Past performance does not guarantee future results.</div>`;
+    if (!ps.length) return rec + card("Performance", "", `<div class="empty">${navigator.onLine ? "Loading price history…" : "Price history not downloaded yet. Connect once to fetch it; it's then stored for offline use."}</div>`);
     const agg = (k) => { let n = 0, h = 0; ps.forEach((p) => p[k].forEach((x) => { if (x.r) { n++; if (x.r.pips > 0) h++; } })); return n ? h / n : null; };
     const allN = ps.reduce((t, p) => t + p.all.length, 0), allH = ps.reduce((t, p) => t + p.all.filter((x) => x.r.pips > 0).length, 0);
     const t5N = ps.reduce((t, p) => t + p.top5.length, 0), t5H = ps.reduce((t, p) => t + p.top5.filter((x) => x.r.pips > 0).length, 0);
     const planPips = ps.reduce((t, p) => t + p.planPips, 0);
     const rhos = ps.map((p) => p.rho).filter(isNum);
-    let h = `<div class="grid g4">
-      <div class="kpi"><div class="l">Trade picks in profit</div><div class="v">${agg("plan") !== null ? Math.round(agg("plan") * 100) + "%" : "–"}</div><div class="s">${ps.reduce((t, p) => t + p.plan.filter((x) => x.r).length, 0)} trades · ${sg(planPips, 0)} pips total</div></div>
+    let h = rec + hyp + `<div class="grid g4">
+      <div class="kpi"><div class="l">Trade picks in profit (hypothetical)</div><div class="v">${agg("plan") !== null ? Math.round(agg("plan") * 100) + "%" : "–"}</div><div class="s">${ps.reduce((t, p) => t + p.plan.filter((x) => x.r).length, 0)} trades · ${sg(planPips, 0)} pips total</div></div>
       <div class="kpi"><div class="l">Top-5 bias hit rate</div><div class="v">${t5N ? Math.round((t5H / t5N) * 100) + "%" : "–"}</div><div class="s">${t5H}/${t5N} strongest scores right</div></div>
       <div class="kpi"><div class="l">All 28 pairs bias hit rate</div><div class="v">${allN ? Math.round((allH / allN) * 100) + "%" : "–"}</div><div class="s">${allH}/${allN} pair-weeks</div></div>
       <div class="kpi"><div class="l">Currency rank accuracy</div><div class="v ${cls(rhos.length ? rhos.reduce((a, b) => a + b, 0) / rhos.length : null, 0.1)}">${rhos.length ? (rhos.reduce((a, b) => a + b, 0) / rhos.length).toFixed(2) : "–"}</div><div class="s">avg rank correlation (+1 perfect, 0 random)</div></div>
@@ -1503,7 +1528,19 @@
     else if (state.tab === "reviews") html = vReviews();
     else html = vAbout();
     $("#main").innerHTML = html;
+    dataInfo();
     fitTables();
+  }
+  /* 9-Dec (Aamir, AdSense prep): first-screen line under the header: last update time, data sources, Live / Delayed / Market closed */
+  function dataInfo() {
+    const el = $("#dataInfo"); if (!el) return;
+    const L = state.live, at = L && L.at ? new Date(L.at) : null, now = new Date(), age = at ? (now - at) / 60000 : null;
+    const d = now.getUTCDay(), hr = now.getUTCHours();
+    const closed = d === 6 || (d === 5 && hr >= 22) || (d === 0 && hr < 22);   // FX week: Sunday ~22:00 UTC to Friday ~22:00 UTC
+    const ago = (m) => (m < 1 ? "just now" : m < 60 ? Math.round(m) + " min ago" : m < 48 * 60 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " days ago");
+    const st = closed ? ["off", "Market closed"] : age !== null && age <= 20 ? ["on", "Live"] : ["dly", "Delayed"];
+    const when = at ? `Last update ${at.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZoneName: "short" })} (${ago(age)})` : `Weekly plan of ${esc((week() || {}).label || "")}${D.generated ? " · built " + esc(D.generated) : ""}`;
+    el.innerHTML = `<span class="ds ${st[0]}"><i></i>${st[1]}</span><span>${when}</span><span class="mut">Sources: third-party economic data, CFTC COT reports, Forex Factory calendar, BabyPips market recap, MT5 broker prices${closed ? "" : st[0] === "dly" ? " · live feed paused, values may be out of date" : ""}</span>`;
   }
   // freeze table headers while scrolling: sticky needs the wrapper not to be a scroll box, so only tables that fit get it
   function fitTables() {
@@ -1694,6 +1731,9 @@
     state.live = j && j.week ? alignLive(j) : null;
     // 1.15: second account (5ers FOLLOWER) publishes its own auto-trades to live_5ers.json
     { let j5 = await fetchLiveFile("live_5ers.json"); if (j5 && !OWNER) j5 = publicFeed(j5); if (j5) { state.live5 = j5; LS.set("fx_live5", j5); } else state.live5 = state.live5 || LS.get("fx_live5", null); }
+    // 9-Dec (AdSense prep): permanent public record of every closed 5ers trade (written by tools/publish_public.py)
+    try { const r = await fetch(`https://raw.githubusercontent.com/${PUB_REPO}/live/data/ledger_5ers.json?t=${Date.now()}`, { cache: "no-store" }); if (r.ok) { state.ledger = await r.json(); LS.set("fx_ledger5", state.ledger); } } catch (e) { }
+    if (!state.ledger) state.ledger = LS.get("fx_ledger5", null);
     if (OWNER) { const jF = await fetchLiveFile("live_ftmo.json"); if (jF) { state.liveF = jF; LS.set("fx_liveF", jF); } else state.liveF = state.liveF || LS.get("fx_liveF", null); } else state.liveF = null;
     const w = WEEKS.find((x) => x.id === currentWeekId());
     if (w) {

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Methodology: how PairPulse builds the weekly bias</title>
+<meta name="description" content="How PairPulse combines fundamentals, macro, COT positioning, news surprises and seasonality into currency strength, and how Dow structure and Fibonacci pullbacks time entries.">
+<link rel="canonical" href="https://aamirrehansh.github.io/fx-bias-dashboard/methodology.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="PairPulse">
+<meta property="og:title" content="Methodology: how PairPulse builds the weekly bias">
+<meta property="og:description" content="How PairPulse combines fundamentals, macro, COT positioning, news surprises and seasonality into currency strength, and how Dow structure and Fibonacci pullbacks time entries.">
+<meta property="og:url" content="https://aamirrehansh.github.io/fx-bias-dashboard/methodology.html">
+<meta property="og:image" content="https://aamirrehansh.github.io/fx-bias-dashboard/icons/pp-512.png">
+<meta name="theme-color" content="#121419">
+<link rel="icon" href="icons/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css?v=1">
+<script>(function(){try{if(/[?&]nocount\b/.test(location.search))localStorage.setItem("fx_nocount","1");
+if(localStorage.getItem("fx_nocount")||localStorage.getItem("fx_owner_key")||/^(localhost|127\.|$)/.test(location.hostname))return;
+var s=document.createElement("script");s.async=true;s.src="https://gc.zgo.at/count.js";s.setAttribute("data-goatcounter","https://fxbias-aamir.goatcounter.com/count");document.head.appendChild(s);}catch(e){}})();</script>
+</head>
+<body>
+<header class="sh"><div class="sh-in"><a class="sb" href="./"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="24" fill="#0d1b27"/><circle cx="36" cy="44" r="22" fill="#22d37f" fill-opacity=".9"/><circle cx="64" cy="56" r="22" fill="#6ea8ff" fill-opacity=".85"/><path d="M8 52 H30 L36 40 L44 66 L52 30 L58 58 L64 50 H92" fill="none" stroke="#fff" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/></svg><span>Pair<b>Pulse</b></span></a>
+<nav class="sn" aria-label="Main"><a href="./">Dashboard</a><a href="about.html">About</a><a href="methodology.html" class="on">Methodology</a><a href="learn/">Learn</a><a href="contact.html">Contact</a></nav></div></header>
+<main class="wrap">
+<h1>Methodology: how PairPulse builds the weekly bias</h1>
+<p class="lede">PairPulse works in two layers. A weekly <b>fundamental layer</b> decides which currencies should be strong or weak. A <b>technical layer</b> decides whether price agrees and whether there is a sensible place to act.</p>
+<div class="box"><p>This page explains every ingredient and how they fit together. The exact weights, thresholds and trade rules are the author's own and are not published. Nothing here is a recommendation to trade.</p></div>
+
+<h2>1. The weekly cycle</h2>
+<p>Every Sunday the model is rebuilt from the latest data and a plan for the week is published. From Monday to Friday the plan is re-scored automatically when new information arrives: economic releases, a daily macro recap and, when it is published on Friday, new positioning data. The Sunday plan is kept unchanged so the week can be judged against what was known in advance.</p>
+
+<h2>2. Five factors per currency</h2>
+<p>Each of the eight major currencies (USD, EUR, GBP, JPY, CHF, CAD, AUD, NZD) gets a score for five factors. Each factor is scaled to the same range so they can be combined, then blended into one <b>currency strength</b> number. Fundamentals and macro carry most of the weight; positioning, news and seasonality refine the picture.</p>
+
+<h3>Fundamentals</h3>
+<p>The fundamental factor tracks the direction of each economy's data over recent months. It combines three views: an overall economic score and how it changed since the previous week, the balance of the latest releases (how many beat versus missed), and a conditional reading that compares each new figure with the recent average of that indicator rather than only the last print. A currency whose data keeps improving scores positive even if one release disappoints.</p>
+
+<h3>Macro</h3>
+<p>Macro is the market narrative: central bank expectations, risk appetite, energy and geopolitical themes. A Sunday assessment is combined with a twice-daily pulse taken from a public daily forex market recap, so the factor reacts within the week when the story changes.</p>
+
+<h3>Positioning (COT)</h3>
+<p>The weekly Commitments of Traders report from the U.S. CFTC shows how large speculators are positioned in currency futures. PairPulse looks at how fast their net position is changing, where it sits within its own multi-month range, and how it ranks against the other currencies. Very stretched positioning is read with caution, because crowded trades tend to reverse. See <a href="learn/cot-report-explained.html">the COT report explained</a>.</p>
+
+<h3>News</h3>
+<p>Scheduled economic releases are scored by their <b>surprise</b>: the actual figure against the forecast. Only high-impact releases count, and the size of the surprise is measured against how much that indicator usually misses, so a small miss on a noisy indicator counts less than a rare miss on a stable one. The most market-moving releases (jobs, inflation, central bank decisions) count more. See <a href="learn/why-news-surprises-matter.html">why news surprises matter</a>.</p>
+
+<h3>Seasonality</h3>
+<p>Some currencies show repeatable tendencies in certain months. The seasonal factor combines how often a currency rose in the same month over the past decade with how stretched the current month already is. It has the smallest influence on the final score. See <a href="learn/currency-seasonality.html">currency seasonality</a>.</p>
+
+<h2>3. From currencies to pairs</h2>
+<p>A pair's score is the strength of its base currency minus the strength of its quote currency. The 28 major crosses are ranked by this score. The strongest positive scores are buy candidates, the strongest negative scores are sell candidates. A short list of the clearest pairs, usually six to eight a week, is carried into the technical layer, split into a <b>trade</b> tier and a <b>watch</b> tier. See <a href="learn/how-currency-strength-is-calculated.html">how currency strength is calculated</a>.</p>
+
+<h2>4. Technical confirmation</h2>
+<h3>Dow structure</h3>
+<p>Trend is read with Dow theory: an uptrend makes higher highs and higher lows, a downtrend makes lower lows and lower highs. PairPulse uses its own structure engine to mark these swing points consistently on the daily (D1) and hourly (H1) charts. The daily trend must agree with the weekly bias before a pair is considered tradeable. See <a href="learn/dow-theory-higher-lows-lower-highs.html">higher lows and lower highs</a>.</p>
+<h3>Fibonacci pullbacks</h3>
+<p>Inside an agreeing trend, the model waits for price to pull back into a retracement zone of the latest swing, drawn in the direction of the bias. A pullback that is too shallow offers poor value; one that is too deep suggests the trend is failing. See <a href="learn/what-is-d1-retracement.html">what D1 retracement means</a> and <a href="learn/fibonacci-retracements-explained.html">Fibonacci retracements explained</a>.</p>
+<h3>Entry triggers</h3>
+<p>Touching the zone is not enough. A setup needs a confirming hourly candle that <i>closes</i> back in the trend direction; a wick alone is treated as a false alarm. A second, rarer trigger covers strong trends that never pull back: it waits for the hourly structure to turn in the bias direction with momentum confirming. Entries happen on the hourly chart or higher; the model is built for swing trades, not scalping.</p>
+<h3>Exits and protection</h3>
+<p>Every trade has a stop beyond the structure that would prove the idea wrong and a fixed reward-to-risk target. A few practical guards apply: a limit on how many times one pair can be traded in a week, no new entries shortly before the weekly close, and special handling of stops around the daily rollover, when spreads on some pairs widen sharply.</p>
+
+<h2>5. Risk tiers</h2>
+<p>Position size follows conviction. Pairs with the strongest agreement across factors trade at the full risk band; weaker or counter-cycle setups use a reduced band. See <a href="learn/full-low-trend-risk.html">FULL, LOW and TREND risk</a>. Exact percentages are account-specific and not published.</p>
+
+<h2>6. Automation</h2>
+<p>The technical checks run in an Expert Advisor (EA) on MetaTrader 5. It scans the shortlisted pairs at every hourly close, shows each pair's status (WAIT, SETUP, ENTRY and so on) and, on the account shown publicly, places trades by the rules above. The dashboard reads the EA's published status. See <a href="learn/why-a-setup-shows-wait.html">why a setup can show WAIT</a>.</p>
+
+<h2>7. How results are judged</h2>
+<p>The model's direction is checked every week against reference prices, and every trade of the public account is listed, wins and losses alike. See <a href="performance-methodology.html">performance methodology and risk disclosure</a>.</p>
+
+<h2>8. What the model cannot do</h2>
+<ul>
+<li>It cannot foresee unscheduled shocks: interventions, surprise central bank moves, geopolitical events.</li>
+<li>It is weekly. A correct weekly bias can still lose on a single trade because of timing.</li>
+<li>Its history is short (since October 2026). Short samples can flatter or punish any method.</li>
+<li>Its inputs can be revised, late or wrong.</li>
+</ul>
+</main>
+<footer class="sf"><div class="sf-in"><nav aria-label="Site"><a href="about.html">About</a><a href="methodology.html">Methodology</a><a href="learn/">Learn</a><a href="performance-methodology.html">Performance & risk</a><a href="disclaimer.html">Financial disclaimer</a><a href="privacy.html">Privacy policy</a><a href="terms.html">Terms of use</a><a href="contact.html">Contact</a></nav>
+<p>PairPulse is an educational FX market dashboard. It is not investment advice. Trading foreign exchange on margin carries a high level of risk. Past performance does not guarantee future results.</p>
+<p>© 2026 PairPulse · <a href="mailto:aamirrehansh@gmail.com">aamirrehansh@gmail.com</a></p></div></footer>
+</body>
+</html>
