@@ -211,3 +211,30 @@ nav.tabs button.on .tic{color:var(--up);opacity:1}
   .hero .pulse{opacity:.35}
   .hc{font-size:12px;padding:5px 10px}
 }
+
+/* reviews tab (9-Dec) */
+.stars5 i{font-style:normal;color:#3a3f4b;letter-spacing:1px}
+.stars5 i.on{color:var(--gold);text-shadow:0 0 8px rgba(242,193,78,.35)}
+.stars5.lg{font-size:20px}
+.rv-sum{display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin:6px 0 16px}
+.rv-avg{text-align:center;min-width:120px}
+.rv-big{font-size:48px;font-weight:900;line-height:1}
+.rv-bars{flex:1;min-width:200px;display:grid;gap:6px}
+.rv-bar{display:grid;grid-template-columns:30px 1fr 28px;gap:8px;align-items:center;font-size:12px}
+.rv-bar b{height:8px;border-radius:6px;background:var(--card2);overflow:hidden}
+.rv-bar b i{display:block;height:100%;background:linear-gradient(90deg,#f2c14e,#ff8f3f);border-radius:6px}
+.rv-form{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:14px}
+.rv-pick{display:flex;align-items:center;gap:4px}
+.rv-pick button{background:none;border:0;font-size:32px;line-height:1;color:#3a3f4b;cursor:pointer;padding:0 2px;transition:transform .1s}
+.rv-pick button.on{color:var(--gold);text-shadow:0 0 10px rgba(242,193,78,.45)}
+.rv-pick button:hover{transform:scale(1.15)}
+.rv-pick .mut{margin-left:8px}
+.rv-form input,.rv-form textarea{background:var(--bg2);border:1px solid var(--line2);color:var(--ink);border-radius:10px;padding:10px 12px;font:inherit;resize:vertical}
+.rv-form input:focus,.rv-form textarea:focus{outline:none;border-color:var(--up)}
+.rv-send{justify-self:start;background:linear-gradient(135deg,#22d37f,#1a8f5a);color:#06120c;border:0;padding:10px 18px;font-size:14px}
+.rv-list{display:grid;gap:10px}
+.rv-item{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.rv-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rv-av{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#22d37f,#6ea8ff);color:#06120c;font-weight:800;font-size:13px}
+.rv-t{margin-left:auto;font-size:11px}
+.rv-item p{margin:8px 0 0;color:var(--ink2);line-height:1.5}
