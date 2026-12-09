@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Why a setup can show WAIT | PairPulse</title>
+<meta name="description" content="The EA status labels explained: WAIT, SETUP, ENTRY, LATE and what has to happen before a shortlisted pair becomes a trade.">
+<link rel="canonical" href="https://aamirrehansh.github.io/fx-bias-dashboard/learn/why-a-setup-shows-wait.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="PairPulse">
+<meta property="og:title" content="Why a setup can show WAIT">
+<meta property="og:description" content="The EA status labels explained: WAIT, SETUP, ENTRY, LATE and what has to happen before a shortlisted pair becomes a trade.">
+<meta property="og:url" content="https://aamirrehansh.github.io/fx-bias-dashboard/learn/why-a-setup-shows-wait.html">
+<meta property="og:image" content="https://aamirrehansh.github.io/fx-bias-dashboard/icons/pp-512.png">
+<meta name="theme-color" content="#121419">
+<link rel="icon" href="../icons/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../site.css?v=1">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Why a setup can show WAIT","description":"The EA status labels explained: WAIT, SETUP, ENTRY, LATE and what has to happen before a shortlisted pair becomes a trade.","author":{"@type":"Person","name":"Aamir"},"publisher":{"@type":"Organization","name":"PairPulse"},"datePublished":"2026-12-09","mainEntityOfPage":"https://aamirrehansh.github.io/fx-bias-dashboard/learn/why-a-setup-shows-wait.html"}</script>
+<script>(function(){try{if(/[?&]nocount\b/.test(location.search))localStorage.setItem("fx_nocount","1");
+if(localStorage.getItem("fx_nocount")||localStorage.getItem("fx_owner_key")||/^(localhost|127\.|$)/.test(location.hostname))return;
+var s=document.createElement("script");s.async=true;s.src="https://gc.zgo.at/count.js";s.setAttribute("data-goatcounter","https://fxbias-aamir.goatcounter.com/count");document.head.appendChild(s);}catch(e){}})();</script>
+</head>
+<body>
+<header class="sh"><div class="sh-in"><a class="sb" href=".././"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="24" fill="#0d1b27"/><circle cx="36" cy="44" r="22" fill="#22d37f" fill-opacity=".9"/><circle cx="64" cy="56" r="22" fill="#6ea8ff" fill-opacity=".85"/><path d="M8 52 H30 L36 40 L44 66 L52 30 L58 58 L64 50 H92" fill="none" stroke="#fff" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/></svg><span>Pair<b>Pulse</b></span></a>
+<nav class="sn" aria-label="Main"><a href=".././">Dashboard</a><a href="../about.html">About</a><a href="../methodology.html">Methodology</a><a href="../learn/" class="on">Learn</a><a href="../contact.html">Contact</a></nav></div></header>
+<main class="wrap">
+<p class="crumb"><a href=".././">Home</a> › <a href="../learn/">Learn</a></p><h1>Why a setup can show WAIT</h1>
+<p class="meta">PairPulse Learn · by Aamir · 9 December 2026</p><p class="lede">A strong weekly bias is necessary but not sufficient. Most of the time a shortlisted pair shows <b>WAIT</b>, because the chart has not yet offered a good place to act.</p>
+<h2>The checklist behind the status</h2>
+<p>Every hour, when a new hourly candle closes, the monitor runs each shortlisted pair through a short checklist:</p>
+<ol>
+<li>Is the weekly bias still strong enough?</li>
+<li>Does the daily trend agree with the bias?</li>
+<li>Has the hourly chart pulled back into the entry zone of its latest swing?</li>
+<li>Has a candle <i>closed</i> back in the trend direction to confirm?</li>
+<li>Do the practical guards allow a trade (not too close to the weekly close, pair not already traded too often)?</li>
+</ol>
+<h2>What the status lines mean</h2>
+<table>
+<tr><th>Status</th><th>Meaning</th></tr>
+<tr><td><b>score below threshold</b></td><td>The live score has faded below the level needed for entries. The pair stays on the list but is not traded.</td></tr>
+<tr><td><b>D1 against</b></td><td>The daily trend points the other way. No entries until it agrees.</td></tr>
+<tr><td><b>stretched</b></td><td>Price is far from the entry zone; buying or selling here would mean chasing.</td></tr>
+<tr><td><b>waiting: in zone</b></td><td>Price is in the entry zone. The model is now waiting for a confirming candle close.</td></tr>
+<tr><td><b>NEW SETUP / ENTRY PENDING</b></td><td>Confirmation happened. An entry is taken at the open of the next hourly candle.</td></tr>
+<tr><td><b>late</b></td><td>The pullback went too deep. The swing is at risk and the setup is skipped.</td></tr>
+</table>
+<h2>Why waiting is a feature</h2>
+<p>Entering a good idea at a bad price is the most common way to lose with a correct bias. A pair can stay on WAIT all week and still move in the predicted direction; the model accepts missing some moves in exchange for entries with a clear stop. See <a href="pullback-vs-breakout-entries.html">pullback versus breakout entries</a>.</p>
+<h2>Wick-only touches</h2>
+<p>If price only spikes into the zone with a wick and the candle closes outside, the dashboard treats it as a false alarm. The candle body has to close inside.</p><div class="box warn"><p>Educational content, not investment advice. Past performance does not guarantee future results.</p></div><div class="next"><a href="how-currency-strength-is-calculated.html">← How currency strength is calculated</a><a href="full-low-trend-risk.html">Difference between FULL, LOW and TREND risk →</a></div>
+</main>
+<footer class="sf"><div class="sf-in"><nav aria-label="Site"><a href="../about.html">About</a><a href="../methodology.html">Methodology</a><a href="../learn/">Learn</a><a href="../performance-methodology.html">Performance & risk</a><a href="../disclaimer.html">Financial disclaimer</a><a href="../privacy.html">Privacy policy</a><a href="../terms.html">Terms of use</a><a href="../contact.html">Contact</a></nav>
+<p>PairPulse is an educational FX market dashboard. It is not investment advice. Trading foreign exchange on margin carries a high level of risk. Past performance does not guarantee future results.</p>
+<p>© 2026 PairPulse · <a href="mailto:aamirrehansh@gmail.com">aamirrehansh@gmail.com</a></p></div></footer>
+</body>
+</html>
