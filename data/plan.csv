@@ -281,11 +281,11 @@ N,2026-12-09,06:00,NZD,High,1,2,3,2.75,2,RBNZ Interest Rate Decision (New Zealan
 NZ,0.033333
 N,2026-12-09,12:00,EUR,Low,1,0,16.7,15.6,0,Trade Balance (Germany)
 NZ,-1
-N,2026-12-09,19:45,CAD,High,1,2,2.75,2.5,2,BoC Interest Rate Decision (Canada)
+N,2026-12-09,19:45,CAD,High,1,2,2.75,2.5,0,BoC Interest Rate Decision (Canada)
 NZ,0
 N,2026-12-09,20:00,USD,Low,1,0,3.67,3.75,0,Existing Home Sales (United States)
 NZ,-1
-N,2026-12-10,00:00,USD,High,1,2,4.25,4,2,Fed Interest Rate Decision (United States)
+N,2026-12-10,00:00,USD,High,1,2,4.25,4,0,Fed Interest Rate Decision (United States)
 NZ,0
 N,2026-12-10,04:50,JPY,Low,1,0,8.2,7.6,0,BSI Large Manufacturing Conditions (Japan)
 NZ,-1
