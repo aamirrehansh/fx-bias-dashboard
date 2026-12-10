@@ -1883,7 +1883,24 @@
     }
     render();
     const tv = $("#drawer.on [data-tcview]"); if (tv) openTradeChart(tv.dataset.tcview);   // keep an open trade chart live
+    else openMapLink();
   }
+
+  /* 10-Dec (Aamir): Discord trade-call / result cards link to the "PairPulse Trade Map" of that 5ers trade:
+     #map/<PAIR>/<open time yyyymmddHHMM UTC> opens the trade's H1 chart with its Fundamental and Technical points.
+     Tried after each live load until the trade is found; if it never is (too old), the Overview with the live trades stays. */
+  let mapLink = /^#map\/([A-Za-z]{6})\/(\d{12})$/.exec(location.hash);
+  function openMapLink() {
+    if (!mapLink) return;
+    const pair = mapLink[1].toUpperCase(), ts = mapLink[2], stamp = (t) => String(t || "").replace(/\D/g, "").slice(0, 12);
+    const hits = allTrades().filter((T) => T.pair.toUpperCase() === pair && stamp(T.t0) === ts);
+    const T = hits.find((x) => /5ers/i.test(x.acct) && x.open) || hits.find((x) => /5ers/i.test(x.acct)) || hits[0];
+    if (!T) { if (state.live5) mapLink = null; return; }
+    mapLink = null;
+    openTradeChart(tcKey(T));
+  }
+  if (mapLink) state.tab = "overview";
+  window.addEventListener("hashchange", () => { const m = /^#map\/([A-Za-z]{6})\/(\d{12})$/.exec(location.hash); if (m) { mapLink = m; openMapLink(); } });
 
   // Auto-trade pair status: remember expanded / collapsed per account
   document.addEventListener("toggle", (e) => { const d = e.target; if (d && d.classList && d.classList.contains("at-st")) LS.set(d.dataset.k, d.open); }, true);

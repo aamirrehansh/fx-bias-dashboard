@@ -231,12 +231,23 @@ def render(t, out_png, test=False, page=None):
     shutil.rmtree(d, ignore_errors=True)
 
 
+SITE = "https://aamirrehansh.github.io/fx-bias-dashboard/"
+
+
+def map_line(sym, opened):
+    """10-Dec-2026 (Aamir): guiding line with a small link to the trade's PairPulse Trade Map (app opens #map/PAIR/yyyymmddHHMM).
+    <url> inside the masked link stops Discord adding a big preview under the card."""
+    ts = "".join(ch for ch in str(opened or "") if ch.isdigit())[:12]
+    url = SITE + (f"#map/{sym.upper()[:6]}/{ts}" if len(ts) == 12 else "#overview")
+    return f"\n-# 🧭 To understand this trade call, visit [PairPulse Trade Map](<{url}>), which explains the fundamental and technical points."
+
+
 def open_text(t, test=False):
     sym, side = t["sym"].upper(), t["side"].upper()
     icon = "🟢" if side == "BUY" else "🔴"
     tr = f"  ·  {t['tier']}" if t.get("tier") else ""
     return (f"{'[TEST] ' if test else ''}{icon} **{side} {sym}**{tr}  ·  Entry `{fmt(sym, t['open'])}`  ·  "
-            f"TP `{fmt(sym, t['tp'])}`  ·  SL `{fmt(sym, t['sl'])}`")
+            f"TP `{fmt(sym, t['tp'])}`  ·  SL `{fmt(sym, t['sl'])}`" + map_line(sym, t.get("since")))
 
 
 def close_text(c, win, pips, test=False):
@@ -245,9 +256,9 @@ def close_text(c, win, pips, test=False):
     t = "[TEST] " if test else ""
     if why == "TP" or (why != "SL" and win):
         head = "✅ **TP HIT**" if why == "TP" else "✅ **CLOSED IN PROFIT**"
-        return f"{t}{head} {sym}  ·  {res}\n🤲 Alhamdulillah! All praise and thanks to ALLAH ALMIGHTY 🌙✨🙏"
+        return f"{t}{head} {sym}  ·  {res}\n🤲 Alhamdulillah! All praise and thanks to ALLAH ALMIGHTY 🌙✨🙏" + map_line(sym, c.get("opened"))
     head = "❌ **SL HIT**" if why == "SL" else "⚪ **CLOSED**"
-    return f"{t}{head} {sym}  ·  {res}\n🤲 Alhamdulillah in every condition. Better luck next time, In sha ALLAH 🌙💪🍀"
+    return f"{t}{head} {sym}  ·  {res}\n🤲 Alhamdulillah in every condition. Better luck next time, In sha ALLAH 🌙💪🍀" + map_line(sym, c.get("opened"))
 
 
 def post(hooks, text, png):
@@ -286,6 +297,18 @@ SAMPLE_CLOSE = [dict(SAMPLE["BUY"], close=1.16445, why="TP", opened=SAMPLE["BUY"
                 dict(SAMPLE["SELL"], close=208.812, why="SL", opened=SAMPLE["SELL"]["since"], at="2026-12-08T12:05:00Z")]
 
 
+def latest_closed():
+    """Most recent closed 5ers trade with SL/TP from the public feed (for --test), or None."""
+    try:
+        url = "https://raw.githubusercontent.com/aamirrehansh/fx-bias-dashboard/live/data/live_5ers.json"
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "fx-trade-call/1.0"}), timeout=20) as r:
+            cl = (json.load(r).get("autoTrade") or {}).get("closed") or []
+        cl = [c for c in cl if all(c.get(k) for k in ("sym", "side", "open", "close", "sl", "tp", "opened", "at"))]
+        return max(cl, key=lambda c: c["at"]) if cl else None
+    except Exception:
+        return None
+
+
 def main(a):
     if a and a[0] == "--sample":
         k = (a[2] if len(a) > 2 else "BUY").upper()
@@ -300,6 +323,17 @@ def main(a):
         if not hook:
             raise SystemExit("DISCORD_WEBHOOK_5ERS not set")
         png = os.path.join(tempfile.mkdtemp(), "trade.png")
+        real = latest_closed()
+        if real and not a[1:]:   # 10-Dec: the latest real 5ers trade (marked TEST) so the Trade Map link opens a real trade
+            o = {k: real[k] for k in ("sym", "side", "open", "sl", "tp")}
+            o["since"] = real["opened"]
+            render(o, png, test=True)
+            post(hook, open_text(o, True), png)
+            page, win, pips = close_html(real, test=True)
+            render(real, png, page=page)
+            post(hook, close_text(real, win, pips, True), png)
+            print("test cards posted for", real["sym"], real["opened"])
+            return 0
         for s in (a[1:] or ["BUY", "SELL"]):
             render(SAMPLE[s.upper()], png, test=True)
             post(hook, open_text(SAMPLE[s.upper()], True), png)
