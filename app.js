@@ -44,7 +44,7 @@
 
   const state = {
     wk: LS.get("fx_wk", null),
-    tab: (/^#(overview|currencies|factors|pairs|news|history|performance|reviews|about)$/.exec(location.hash) || [])[1] || LS.get("fx_tab", "overview"),   // 9-Dec: #reviews etc. links from the static pages
+    tab: (/^#(overview|keynews|currencies|factors|pairs|news|history|performance|reviews|about)$/.exec(location.hash) || [])[1] || LS.get("fx_tab", "overview"),   // 9-Dec: #reviews etc. links from the static pages
     pairFilter: LS.get("fx_pf", "short"),
     cotCcy: LS.get("fx_cotccy2", "ALL"),
     factor: LS.get("fx_factor", "fund"),
@@ -1474,13 +1474,14 @@
   });
 
   /* ---------- shell ---------- */
-  const TABS = [["overview", "Overview"], ["currencies", "Currencies"], ["factors", "Factors"], ["pairs", "Pairs"], ["news", "News"], ["history", "History"], ["performance", "Performance"], ["reviews", "Reviews"], ["about", "About"]];
+  const TABS = [["overview", "Overview"], ["keynews", "Key news"], ["currencies", "Currencies"], ["factors", "Factors"], ["pairs", "Pairs"], ["news", "News"], ["history", "History"], ["performance", "Performance"], ["reviews", "Reviews"], ["about", "About"]];
   // 9-Dec (Aamir): PairPulse look: icon per tab (sidebar on desktop, pills on phones)
   const TAB_IC = {
     overview: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     currencies: '<circle cx="9" cy="9" r="6"/><circle cx="15" cy="15" r="6"/>',
     factors: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
     pairs: '<path d="M7 4L3 8l4 4M3 8h13M17 20l4-4-4-4M21 16H8"/>',
+    keynews: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
     news: '<path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/>',
     history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"/>',
     performance: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
@@ -1544,7 +1545,7 @@
     const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
     return d ? `${d}d ${h}h ${m}m` : h ? `${h}h ${m}m ${String(x).padStart(2, "0")}s` : `${m}m ${String(x).padStart(2, "0")}s`;
   }
-  const nbTime = (t) => new Date(t).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const nbTime = (t) => new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" }) + " PKT";
   const nbName = (G) => G.rows.map((n) => n.event.replace(/\s*\([^)]*\)\s*$/, "")).join(" + ");
   const nbCountry = (G) => ((/\(([^)]+)\)\s*$/.exec(G.rows[0].event) || [])[1] || G.ccy);
   function nbImpact(G) {
@@ -1568,12 +1569,9 @@
     const mkt = isNum(E.market) ? ` · whole market ${f(E.market, 2)}% avg move${ratio ? `, <b>${ratio >= 1.15 ? f(ratio, 1) + "× a normal hour" : ratio <= 0.85 ? "quieter than a normal hour" : "about a normal hour"}</b>` : ""}` : "";
     return `<span class="nb-move"><b class="${cls(E.ccyMove, 0.02)}">${esc(G.ccy)} ${sg(E.ccyMove, 2)}%</b> vs the other 7 in the ${E.done ? "first hour" : `first ${mins} min (so far)`}${top ? ` · biggest ${top}` : ""}${mkt}${isNum(E.since) && E.done && Date.now() - G.t > 2 * 3600e3 ? ` · since release ${sg(E.since, 2)}%` : ""}</span>`;
   }
-  function newsBanner() {
-    const el = $("#newsBanner"); if (!el) return;
-    const w = WEEKS.find((x) => x.id === currentWeekId());
-    if (!w || w.missing) { el.innerHTML = ""; return; }
-    const s = snapshot(w), now = Date.now(), G = nbGroups(w, s);
-    if (!G.length) { el.innerHTML = ""; return; }
+  function nbFeatured(w, s, G) {
+    const now = Date.now();
+    if (!G.length) return "";
     const byImp = (a, b) => b.score - a.score || a.t - b.t;
     const upcoming = G.filter((g) => g.t > now).sort(byImp);
     const recent = G.filter((g) => g.t <= now && now - g.t < NB_SHOW_MS).sort(byImp);
@@ -1599,24 +1597,54 @@
       if (more || lastTxt) h += `<div class="nb-next">${[more ? "Then: " + more : "", lastTxt].filter(Boolean).join(" <span class=\"mut\">|</span> ")}</div>`;
     } else {
       const done = past.map((g) => ({ g, E: nbImpact(g) })).filter((x) => x.E && isNum(x.E.ccyMove)).sort((a, b) => Math.abs(b.E.ccyMove) - Math.abs(a.E.ccyMove));
-      if (!done.length) { el.innerHTML = ""; return; }
+      if (!done.length) return "";
       const { g, E } = done[0];
       h += head(g, "Week's biggest mover", `<span class="nb-cd mut">${nbTime(g.t)}</span>`);
       h += `<div class="nb-body">${nbResultRows(g)}</div><div class="nb-body">${nbMoveText(g, E)}</div><div class="nb-next">No High-impact releases left this week.</div>`;
     }
-    el.innerHTML = `<div class="nbanner" data-tab="news" title="Open this week's news">${h}</div>`;
+    return `<div class="nbanner">${h}</div>`;
   }
-  setInterval(() => {   // tick the countdowns; rebuild the banner when one reaches zero or every minute
-    const cds = document.querySelectorAll("#newsBanner [data-cd]"); let roll = false;
-    cds.forEach((c) => { const ms = +c.dataset.cd - Date.now(); if (ms <= 0) roll = true; c.textContent = nbCountdown(ms); });
-    if (roll || new Date().getSeconds() === 0) newsBanner();
+  /* 10-Dec (Aamir, 2nd msg): the banner took too much space on every tab. Now its own "Key news" tab in the left column,
+     with a red blinking dot while a High-impact release is still to come this week or came out in the last 3 h.
+     Tab = the featured release on top, then every High-impact release of the week: upcoming (soonest first), released (latest first). */
+  function knState() {
+    const w = WEEKS.find((x) => x.id === currentWeekId());
+    if (!w || w.missing) return { w, s: null, G: [] };
+    const s = snapshot(w); return { w, s, G: nbGroups(w, s) };
+  }
+  function knBlink() {
+    const b = document.querySelector('#tabs [data-tab="keynews"]'); if (!b) return;
+    const { G } = knState(), now = Date.now();
+    b.classList.toggle("kn-live", G.some((g) => g.t > now - NB_SHOW_MS));
+  }
+  function vKeyNews() {
+    const { w, s, G } = knState();
+    if (!w || !G.length) return card("Key news", "High-impact releases this week", `<p class="mut">No High-impact releases stored for this week.</p>`);
+    const now = Date.now(), up = G.filter((g) => g.t > now).sort((a, b) => a.t - b.t), rel = G.filter((g) => g.t <= now).sort((a, b) => b.t - a.t);
+    const imp = (g) => `<span class="tag ${g.score >= 10 ? "dn" : "warn"}">${g.score >= 10 ? "Very high" : g.score >= 8.5 ? "High" : "Medium-high"}</span>`;
+    const tm = (g) => new Date(g.t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const nm = (n) => esc(n.event.replace(/\s*\([^)]*\)\s*$/, ""));
+    const fcOf = (n) => (isNum(n.planForecast) ? n.planForecast : n.forecast);
+    const verdict = (n) => { const fc = fcOf(n); if (!isNum(n.actual) || !isNum(fc)) return isNum(n.actual) ? "" : `<span class="mut">not in yet</span>`; const d = (n.actual - fc) * (n.polarity || 1); return Math.abs(n.actual - fc) < 1e-9 ? `<span class="tag">as expected</span>` : d > 0 ? `<span class="tag up">better</span>` : `<span class="tag dn">worse</span>`; };
+    const moveCell = (g) => { const E = nbImpact(g); if (!E || !isNum(E.ccyMove)) return `<span class="mut">–</span>`; return `<b class="${cls(E.ccyMove, 0.02)}">${sg(E.ccyMove, 2)}%</b>${E.done ? "" : ` <span class="mut">so far</span>`}${E.top ? `<div class="mut" style="font-size:11px">${esc(E.top[0])} ${sg(E.top[1], 0)} pips</div>` : ""}`; };
+    const rows = (g, upc) => g.rows.map((n, i) => `<tr${upc && g === up[0] ? ' class="kn-next"' : ""}>${i === 0 ? `<td rowspan="${g.rows.length}" class="mut" style="white-space:nowrap">${tm(g)}</td><td rowspan="${g.rows.length}" class="ccy">${esc(g.ccy)}</td>` : ""}<td class="wrap" style="white-space:normal">${nm(n)}</td>${i === 0 ? `<td rowspan="${g.rows.length}">${imp(g)}</td>` : ""}<td class="r">${f(fcOf(n), 2)}</td><td class="r mut">${f(n.previous, 2)}</td><td class="r b">${isNum(n.actual) ? f(n.actual, 2) : "–"}</td><td>${upc ? "" : verdict(n)}</td>${i === 0 ? `<td rowspan="${g.rows.length}" class="r">${upc ? `in <b data-cd="${g.t}">${nbCountdown(g.t - now)}</b>` : moveCell(g)}</td>` : ""}</tr>`).join("");
+    const head = `<thead><tr><th>Time (PKT)</th><th>CCY</th><th>Event</th><th>Importance</th><th class="r">Forecast</th><th class="r">Previous</th><th class="r">Actual</th><th>Result</th><th class="r">Countdown / 1 h move</th></tr></thead>`;
+    const sec = (t, n) => `<tr><td colspan="9" style="background:var(--bg2);font-weight:700">${t} <span class="mut" style="font-weight:500">(${n})</span></td></tr>`;
+    const body = (up.length ? sec("Upcoming", up.length) + up.map((g) => rows(g, true)).join("") : "") + (rel.length ? sec("Released · latest first", rel.length) + rel.map((g) => rows(g, false)).join("") : "");
+    const I = state.nImpact;
+    return nbFeatured(w, s, G) + `<div style="height:16px"></div>` + card("High-impact news this week", `${G.length} release time${G.length === 1 ? "" : "s"} · forecasts from Forex Factory · move = the currency's average % change against the other 7 in the first hour after release, and its biggest pair${I && isNum(I.usualHour) ? ` · a normal hour moves the 28 pairs ${f(I.usualHour, 2)}% on average` : ""}`, `<div class="tw"><table>${head}<tbody>${body}</tbody></table></div>`);
+  }
+  setInterval(() => {   // tick the countdowns; rebuild the Key news tab when one reaches zero or every minute
+    let roll = false;
+    document.querySelectorAll("main [data-cd]").forEach((c) => { const ms = +c.dataset.cd - Date.now(); if (ms <= 0) roll = true; c.textContent = nbCountdown(ms); });
+    if (new Date().getSeconds() === 0 || roll) { knBlink(); if (state.tab === "keynews" && !$("#drawer.on")) render(); }
   }, 1000);
   function render() {
     if (state.tab === "trades") state.tab = "overview";
     const w = week();
     $("#weekSel").innerHTML = WEEKS.slice().reverse().map((x) => `<option value="${x.id}" ${x.id === state.wk ? "selected" : ""}>${esc(x.label)}${x.id === currentWeekId() ? " · current" : ""}${x.missing ? " (no file)" : ""}</option>`).join("");
     const nAl = w ? alertsFor(w).filter((a) => a.lvl !== "ok").length : 0;
-    $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" class="${state.tab === k ? "on" : ""}">${tabIc(k)}<span class="tl">${l}</span>${k === "overview" && nAl ? `<span class="badge">${nAl}</span>` : ""}</button>`).join("");
+    $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" class="${state.tab === k ? "on" : ""}">${tabIc(k)}<span class="tl">${l}</span>${k === "overview" && nAl ? `<span class="badge">${nAl}</span>` : ""}${k === "keynews" ? `<i class="kn-dot"></i>` : ""}</button>`).join("");
     const live = $("#liveDot");
     live.className = "status-dot " + (state.live && Date.now() - new Date(state.live.at).getTime() < 3 * 3600e3 ? "on" : navigator.onLine ? "" : "off");
     live.querySelector("span").textContent = state.live && Date.now() - new Date(state.live.at).getTime() < 3 * 3600e3 ? "Live" : navigator.onLine ? "Online" : "Offline";
@@ -1627,13 +1655,14 @@
     else if (state.tab === "factors") html = vFactors(w);
     else if (state.tab === "pairs") html = vPairs(w);
     else if (state.tab === "news") html = vNews(w);
+    else if (state.tab === "keynews") html = vKeyNews();
     else if (state.tab === "history") html = vHistory();
     else if (state.tab === "performance") html = vPerformance();
     else if (state.tab === "reviews") html = vReviews();
     else html = vAbout();
     $("#main").innerHTML = html;
     dataInfo();
-    newsBanner();
+    knBlink();
     fitTables();
   }
   /* 9-Dec (Aamir, AdSense prep): first-screen line under the header: last update time, data sources, Live / Delayed / Market closed */
