@@ -1515,7 +1515,7 @@
     $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" class="${state.tab === k ? "on" : ""}">${tabIc(k)}<span class="tl">${l}</span>${k === "overview" && nAl ? `<span class="badge">${nAl}</span>` : ""}</button>`).join("");
     const live = $("#liveDot");
     live.className = "status-dot " + (state.live && Date.now() - new Date(state.live.at).getTime() < 3 * 3600e3 ? "on" : navigator.onLine ? "" : "off");
-    live.querySelector("span").textContent = state.live && Date.now() - new Date(state.live.at).getTime() < 3 * 3600e3 ? "MT5 live" : navigator.onLine ? "Online" : "Offline";
+    live.querySelector("span").textContent = state.live && Date.now() - new Date(state.live.at).getTime() < 3 * 3600e3 ? "Live" : navigator.onLine ? "Online" : "Offline";
     let html = "";
     if (!w) html = `<div class="empty">No data.</div>`;
     else if (state.tab === "overview") html = vOverview(w);
