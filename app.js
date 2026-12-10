@@ -1507,6 +1507,110 @@
       </div>
     </section>`;
   }
+  /* ---------- 10-Dec (Aamir): key-news banner. The week's most important High-impact release still to come: why it matters,
+     countdown, then actual vs Forex Factory forecast and the price move it caused (news_impact.json, built every ~2 min by the
+     public-live job from the 28-pair MT5 price log). After its result has shown for 3 h the banner rolls to the next one. ---------- */
+  const NB_SHOW_MS = 3 * 3600e3;
+  const nbKind = (ev) => /interest rate decision|cash rate|rate statement|monetary policy/i.test(ev) ? "rate" : /non-?farm|employment change|unemployment rate|claimant/i.test(ev) ? "jobs" : /\bcpi\b|pce|inflation/i.test(ev) ? "cpi" : /gdp/i.test(ev) ? "gdp" : /pmi|ism/i.test(ev) ? "pmi" : /retail sales/i.test(ev) ? "retail" : "other";
+  const NB_RANK = { rate: 10, jobs: 9.5, cpi: 9, gdp: 7, retail: 6.5, pmi: 6.5, other: 6 };
+  const NB_CCY = { USD: 2, EUR: 1, JPY: 0.8, GBP: 0.8, AUD: 0.3, CAD: 0.3, CHF: 0.2, NZD: 0 };
+  const NB_BANK = { USD: "the Fed", EUR: "the ECB", GBP: "the Bank of England", JPY: "the Bank of Japan", CHF: "the SNB", CAD: "the Bank of Canada", AUD: "the RBA", NZD: "the RBNZ" };
+  function nbWhy(kind, ccy) {
+    const bank = NB_BANK[ccy] || "the central bank";
+    const t = {
+      rate: `A rate decision reprices ${ccy} at once: all seven ${ccy} pairs react, and a surprise in the rate or in the guidance on future moves can set the currency's direction for days.`,
+      jobs: `Jobs data is the main input to ${bank}'s next rate move, so a big miss or beat moves rate expectations and every ${ccy} pair with them.`,
+      cpi: `Inflation decides how long ${bank} keeps rates high. A hotter print usually lifts ${ccy}, a softer one weakens it, across all its pairs.`,
+      gdp: `GDP is the broadest read on the economy. A surprise shifts how markets see ${bank}'s next steps.`,
+      pmi: `Business surveys are the first look at the month's activity and often move ${ccy} when they cross the 50 line or miss by a wide margin.`,
+      retail: `Consumer spending drives most of the economy, so a sharp surprise moves ${ccy} and rate expectations.`,
+      other: `A High-impact release for ${ccy}: a clear surprise can move all seven ${ccy} pairs.`,
+    }[kind];
+    return t + (ccy === "USD" ? " USD sits on one side of most FX trades, so US news moves the whole market, not only USD pairs." : "");
+  }
+  function nbGroups(w, s) {
+    const g = {};
+    (s.news || []).filter((n) => n.impact === "High").forEach((n) => {
+      const t = relTime(n), k = t + "|" + n.ccy, kind = nbKind(n.event);
+      const x = g[k] || (g[k] = { t, ccy: n.ccy, rows: [], score: 0, kind });
+      x.rows.push(n); x.rows.sort((a, b) => a.event.length - b.event.length);
+      const sc = NB_RANK[kind] + (NB_CCY[n.ccy] || 0);
+      if (sc > x.score) { x.score = sc; x.kind = kind; }
+    });
+    return Object.values(g);
+  }
+  function nbCountdown(ms) {
+    if (ms <= 0) return "due now";
+    const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    return d ? `${d}d ${h}h ${m}m` : h ? `${h}h ${m}m ${String(x).padStart(2, "0")}s` : `${m}m ${String(x).padStart(2, "0")}s`;
+  }
+  const nbTime = (t) => new Date(t).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const nbName = (G) => G.rows.map((n) => n.event.replace(/\s*\([^)]*\)\s*$/, "")).join(" + ");
+  const nbCountry = (G) => ((/\(([^)]+)\)\s*$/.exec(G.rows[0].event) || [])[1] || G.ccy);
+  function nbImpact(G) {
+    const I = state.nImpact; if (!I || !Array.isArray(I.events)) return null;
+    return I.events.find((e) => e.ccy === G.ccy && Math.abs(Date.parse(e.utc) - G.t) < 60e3) || null;
+  }
+  function nbResultRows(G) {
+    return G.rows.map((n) => {
+      const fc = isNum(n.planForecast) ? n.planForecast : n.forecast, a = n.actual, pol = n.polarity || 1;
+      if (!isNum(a)) return `<span class="nb-kv"><b>${esc(n.event.replace(/\s*\([^)]*\)\s*$/, ""))}</b> actual not in yet · forecast ${f(fc, 2)}</span>`;
+      const d = isNum(fc) ? (a - fc) * pol : null;
+      const verdict = d === null ? "" : Math.abs(a - fc) < 1e-9 ? `<span class="tag">as expected</span>` : d > 0 ? `<span class="tag up">better than forecast</span>` : `<span class="tag dn">worse than forecast</span>`;
+      return `<span class="nb-kv"><b>${esc(n.event.replace(/\s*\([^)]*\)\s*$/, ""))}</b> actual <b>${f(a, 2)}</b> vs forecast ${f(fc, 2)} ${verdict}</span>`;
+    }).join("");
+  }
+  function nbMoveText(G, E) {
+    if (!E || !isNum(E.ccyMove)) return `<span class="mut">Price reaction appears here within a few minutes of the next live update.</span>`;
+    const mins = Math.max(1, Math.round((Date.parse(E.after) - G.t) / 60000));
+    const top = E.top ? `${esc(E.top[0])} ${sg(E.top[1], 0)} pips` : "";
+    const ratio = isNum(E.market) && isNum((state.nImpact || {}).usualHour) && state.nImpact.usualHour > 0 ? E.market / state.nImpact.usualHour : null;
+    const mkt = isNum(E.market) ? ` · whole market ${f(E.market, 2)}% avg move${ratio ? `, <b>${ratio >= 1.15 ? f(ratio, 1) + "× a normal hour" : ratio <= 0.85 ? "quieter than a normal hour" : "about a normal hour"}</b>` : ""}` : "";
+    return `<span class="nb-move"><b class="${cls(E.ccyMove, 0.02)}">${esc(G.ccy)} ${sg(E.ccyMove, 2)}%</b> vs the other 7 in the ${E.done ? "first hour" : `first ${mins} min (so far)`}${top ? ` · biggest ${top}` : ""}${mkt}${isNum(E.since) && E.done && Date.now() - G.t > 2 * 3600e3 ? ` · since release ${sg(E.since, 2)}%` : ""}</span>`;
+  }
+  function newsBanner() {
+    const el = $("#newsBanner"); if (!el) return;
+    const w = WEEKS.find((x) => x.id === currentWeekId());
+    if (!w || w.missing) { el.innerHTML = ""; return; }
+    const s = snapshot(w), now = Date.now(), G = nbGroups(w, s);
+    if (!G.length) { el.innerHTML = ""; return; }
+    const byImp = (a, b) => b.score - a.score || a.t - b.t;
+    const upcoming = G.filter((g) => g.t > now).sort(byImp);
+    const recent = G.filter((g) => g.t <= now && now - g.t < NB_SHOW_MS).sort(byImp);
+    const past = G.filter((g) => g.t <= now).sort((a, b) => b.t - a.t);
+    const stars = (g) => (g.score >= 10 ? "Very high" : g.score >= 8.5 ? "High" : "Medium-high");
+    const shortPairs = (ccy) => Object.values(s.pairs).filter((p) => SHORT.includes(p.tier) && (p.pair.slice(0, 3) === ccy || p.pair.slice(3) === ccy)).map((p) => p.pair);
+    const head = (g, label, cdHtml) => `<div class="nb-top"><span class="nb-lab">${label}</span><span class="nb-ccy">${esc(g.ccy)}</span><b class="nb-ev">${esc(nbCountry(g))} · ${esc(nbName(g))}</b><span class="tag ${g.score >= 10 ? "dn" : "warn"}">Importance: ${stars(g)}</span><span class="spacer"></span>${cdHtml}</div>`;
+    let h = "";
+    if (recent.length) {
+      const g = recent[0], E = nbImpact(g);
+      h += head(g, "Just released", `<span class="nb-cd mut">${nbTime(g.t)}</span>`);
+      h += `<div class="nb-body">${nbResultRows(g)}</div><div class="nb-body">${nbMoveText(g, E)}</div>`;
+      const nx = upcoming[0];
+      if (nx) h += `<div class="nb-next">Next key release: <b>${esc(nx.ccy)} ${esc(nbName(nx))}</b> · ${nbTime(nx.t)} · in <span data-cd="${nx.t}">${nbCountdown(nx.t - now)}</span></div>`;
+    } else if (upcoming.length) {
+      const g = upcoming[0], fcs = g.rows.map((n) => `<span class="nb-kv"><b>${esc(n.event.replace(/\s*\([^)]*\)\s*$/, ""))}</b> forecast ${f(isNum(n.planForecast) ? n.planForecast : n.forecast, 2)} · previous ${f(n.previous, 2)}</span>`).join("");
+      const sp = shortPairs(g.ccy), I = state.nImpact, nh = I && isNum(I.usualHour) ? ` A normal hour moves the 28 pairs about ${f(I.usualHour, 2)}% on average.` : "";
+      h += head(g, "Key release", `<span class="nb-cd">in <b data-cd="${g.t}">${nbCountdown(g.t - now)}</b><small>${nbTime(g.t)}</small></span>`);
+      h += `<div class="nb-body">${fcs}</div><p class="nb-why">${esc(nbWhy(g.kind, g.ccy))}${nh}${sp.length ? ` This week's shortlist pairs exposed: <b>${sp.map(esc).join(", ")}</b>.` : ""}</p>`;
+      const last = past.find((x) => nbImpact(x) && isNum(nbImpact(x).ccyMove));
+      const more = upcoming.slice(1, 3).map((x) => `${esc(x.ccy)} ${esc(nbName(x))} ${nbTime(x.t)}`).join(" · ");
+      const lastTxt = last ? `Last: <b>${esc(last.ccy)} ${esc(nbName(last))}</b> moved ${esc(last.ccy)} <b class="${cls(nbImpact(last).ccyMove, 0.02)}">${sg(nbImpact(last).ccyMove, 2)}%</b> in ${nbImpact(last).done ? "the first hour" : "its first minutes"}` : "";
+      if (more || lastTxt) h += `<div class="nb-next">${[more ? "Then: " + more : "", lastTxt].filter(Boolean).join(" <span class=\"mut\">|</span> ")}</div>`;
+    } else {
+      const done = past.map((g) => ({ g, E: nbImpact(g) })).filter((x) => x.E && isNum(x.E.ccyMove)).sort((a, b) => Math.abs(b.E.ccyMove) - Math.abs(a.E.ccyMove));
+      if (!done.length) { el.innerHTML = ""; return; }
+      const { g, E } = done[0];
+      h += head(g, "Week's biggest mover", `<span class="nb-cd mut">${nbTime(g.t)}</span>`);
+      h += `<div class="nb-body">${nbResultRows(g)}</div><div class="nb-body">${nbMoveText(g, E)}</div><div class="nb-next">No High-impact releases left this week.</div>`;
+    }
+    el.innerHTML = `<div class="nbanner" data-tab="news" title="Open this week's news">${h}</div>`;
+  }
+  setInterval(() => {   // tick the countdowns; rebuild the banner when one reaches zero or every minute
+    const cds = document.querySelectorAll("#newsBanner [data-cd]"); let roll = false;
+    cds.forEach((c) => { const ms = +c.dataset.cd - Date.now(); if (ms <= 0) roll = true; c.textContent = nbCountdown(ms); });
+    if (roll || new Date().getSeconds() === 0) newsBanner();
+  }, 1000);
   function render() {
     if (state.tab === "trades") state.tab = "overview";
     const w = week();
@@ -1529,6 +1633,7 @@
     else html = vAbout();
     $("#main").innerHTML = html;
     dataInfo();
+    newsBanner();
     fitTables();
   }
   /* 9-Dec (Aamir, AdSense prep): first-screen line under the header: last update time, data sources, Live / Delayed / Market closed */
@@ -1734,6 +1839,9 @@
     // 9-Dec (AdSense prep): permanent public record of every closed 5ers trade (written by tools/publish_public.py)
     try { const r = await fetch(`https://raw.githubusercontent.com/${PUB_REPO}/live/data/ledger_5ers.json?t=${Date.now()}`, { cache: "no-store" }); if (r.ok) { state.ledger = await r.json(); LS.set("fx_ledger5", state.ledger); } } catch (e) { }
     if (!state.ledger) state.ledger = LS.get("fx_ledger5", null);
+    // 10-Dec (Aamir): key-news banner price reaction (tools/news_impact.py via the public-live job)
+    try { const r = await fetch(`https://raw.githubusercontent.com/${PUB_REPO}/live/data/news_impact.json?t=${Date.now()}`, { cache: "no-store" }); if (r.ok) { state.nImpact = await r.json(); LS.set("fx_nimpact", state.nImpact); } } catch (e) { }
+    if (!state.nImpact) state.nImpact = LS.get("fx_nimpact", null);
     if (OWNER) { const jF = await fetchLiveFile("live_ftmo.json"); if (jF) { state.liveF = jF; LS.set("fx_liveF", jF); } else state.liveF = state.liveF || LS.get("fx_liveF", null); } else state.liveF = null;
     const w = WEEKS.find((x) => x.id === currentWeekId());
     if (w) {
