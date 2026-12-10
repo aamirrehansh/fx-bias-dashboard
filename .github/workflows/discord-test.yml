@@ -1,5 +1,5 @@
 # 8-Dec-2026 (Aamir): run this once from the Actions tab after adding the DISCORD_WEBHOOK_5ERS secret.
-# Posts two sample trade-call cards marked TEST (EURUSD buy, GBPJPY sell) so you can see them in Discord.
+# Posts TEST cards (call + result) of the latest real closed 5ers trade, with its Trade Map link (samples if none).
 name: Discord test card
 on:
   workflow_dispatch:
