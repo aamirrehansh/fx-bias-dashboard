@@ -38,7 +38,7 @@
   const sg = (v, d = 1) => (isNum(v) ? (v > 0 ? "+" : "") + v.toFixed(d) : "–");
   const cls = (v, eps = 0) => (!isNum(v) ? "mut" : v > eps ? "up" : v < -eps ? "dn" : "mut");
   const kfmt = (v) => (!isNum(v) ? "–" : Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + "k" : v.toFixed(0));
-  const pipSize = (pair) => (pair.endsWith("JPY") ? 0.01 : 0.0001);
+  const pipSize = (pair) => (pair.startsWith("XAU") ? 0.1 : pair.endsWith("JPY") ? 0.01 : 0.0001);
   const dirOf = (b) => (b === "BUY" ? 1 : b === "SELL" ? -1 : 0);
   const today = () => new Date().toISOString().slice(0, 10);
 
@@ -382,7 +382,7 @@
       <div class="kpi"><div class="l">Strongest / weakest</div><div class="v"><span class="up">${cs[0] ? cs[0].ccy : "–"}</span> <span class="mut" style="font-size:15px">vs</span> <span class="dn">${cs[cs.length - 1] ? cs[cs.length - 1].ccy : "–"}</span></div><div class="s">${cs[0] ? sg(cs[0].strength) : ""} / ${cs.length ? sg(cs[cs.length - 1].strength) : ""}</div></div>
       ${(() => { // 3-Dec (Aamir): result of the trades the EA actually took this week, in pips (open = live price, closed = exit price)
         const wk = new Date(w.id + "T00:00:00Z").getTime() - 2 * 864e5, inWk = (t) => t && new Date(t).getTime() >= wk;
-        const pipsOf = (sym, side, a, b) => (side === "BUY" ? b - a : a - b) / (String(sym).slice(0, 6).endsWith("JPY") ? 0.01 : 0.0001);
+        const pipsOf = (sym, side, a, b) => (side === "BUY" ? b - a : a - b) / (String(sym).startsWith("XAU") ? 0.1 : String(sym).slice(0, 6).endsWith("JPY") ? 0.01 : 0.0001);
         const res = (F) => { const A = F && F.autoTrade; if (!A || (F.week && F.week !== w.id)) return null;
           const o = (A.positions || []).filter((p) => inWk(p.since)).map((p) => ({ pips: pipsOf(p.sym, p.side, +p.open, +p.now), pl: +p.pl || 0, open: true }));
           const c = (A.closed || []).filter((x) => inWk(x.opened)).map((x) => ({ pips: pipsOf(x.sym, x.side, +x.open, +x.close), pl: +x.pl || 0, open: false }));
@@ -558,9 +558,9 @@
     return autoTradeBlock(w, L.autoTrade, L.at, true) + (fresh ? autoTradeBlock(w, F.autoTrade, F.at, false) : "") + (freshT ? autoTradeBlock(w, T.autoTrade, T.at, false, true) : "");
   }
   // 6-Dec (Aamir): public view = 5ers trades only, with entry / SL / TP and the result in pips. No lots, $, balance or risk.
-  const pipsOf = (sym, side, a, b) => (isNum(a) && isNum(b) ? (side === "BUY" ? b - a : a - b) / (String(sym).slice(0, 6).endsWith("JPY") ? 0.01 : 0.0001) : null);
+  const pipsOf = (sym, side, a, b) => (isNum(a) && isNum(b) ? (side === "BUY" ? b - a : a - b) / (String(sym).startsWith("XAU") ? 0.1 : String(sym).slice(0, 6).endsWith("JPY") ? 0.01 : 0.0001) : null);
   function publicTradeBlock(w, A, at) {
-    const TT = tradesOf("5ers", A), dp = (s) => (String(s).slice(0, 6).endsWith("JPY") ? 3 : 5), px = (s, v) => (isNum(+v) && +v ? (+v).toFixed(dp(s)) : "–");
+    const TT = tradesOf("5ers", A), dp = (s) => (String(s).startsWith("XAU") ? 2 : String(s).slice(0, 6).endsWith("JPY") ? 3 : 5), px = (s, v) => (isNum(+v) && +v ? (+v).toFixed(dp(s)) : "–");
     const cBtn = (T) => (T && tradeAvail(T) ? `<div><button class="tag info relbtn" data-tc="${esc(tcKey(T))}" title="H1 chart of this trade">chart ›</button></div>` : "");
     const tm = (t, d) => (t ? new Date(t).toLocaleString("en-GB", Object.assign({ timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" }, d ? { day: "numeric", month: "short" } : {})) : "");
     const pp = (v) => (isNum(v) ? `<span class="${v >= 0 ? "up" : "dn"}">${sg(v, 1)}p</span>` : "–");
@@ -654,7 +654,7 @@
   }
   const zoneOf = (p) => (!isNum(p) ? "" : p < 0 ? "beyond 0 (new extreme)" : p < 23.6 ? "0–23.6" : p < 38.2 ? "23.6–38.2" : p < 50 ? "38.2–50" : p <= 61.8 ? "50–61.8" : p <= 100 ? "61.8–100" : "beyond 100 (leg broken)");
   function fibCell(r, tf) {
-    const L = biasLeg(r, tf), dp = r.pair.endsWith("JPY") ? 3 : 5;
+    const L = biasLeg(r, tf), dp = (r.pair.startsWith("XAU") ? 2 : r.pair.endsWith("JPY") ? 3 : 5);
     if (!L) { const p = r[tf + "Pct"]; return isNum(p) && p ? f(p, 0) + "%" : "–"; }
     const rows = (tf === "d1" ? [1, 2, 3, 4] : [2, 3, 4]).map((k) => ({ px: L.lvl(FIBP[k]), o: 1, t: `<span class="mut">${FIBP[k]}</span> ${L.lvl(FIBP[k]).toFixed(dp)}` }));
     if (isNum(L.now)) rows.push({ px: L.now, o: 0, cls: "now", t: `now ${L.now.toFixed(dp)}` });
@@ -708,7 +708,7 @@
   // one-line Fib + reversal summary for alerts
   function fibLine(w, pair) {
     const r = liveSetup(w, pair); if (!r) return "";
-    const dp = pair.endsWith("JPY") ? 3 : 5, parts = [];
+    const dp = pair.startsWith("XAU") ? 2 : pair.endsWith("JPY") ? 3 : 5, parts = [];
     const H = biasLeg(r, "h1"), D = biasLeg(r, "d1");
     if (H) parts.push(`H1 retraced <b>${f(H.ret, 1)}%</b> (${zoneOf(H.ret)}) · 50 = ${H.lvl(50).toFixed(dp)} · 61.8 = ${H.lvl(61.8).toFixed(dp)}`);
     if (D) parts.push(`${D.against ? D.what : "D1"} retraced ${f(D.ret, 1)}%`);
@@ -722,7 +722,7 @@
     const r = L0.setups.find((x) => x.pair === pair); if (!r || !r.bars) return;
     tf = tf || state.chartTf || "h1"; state.chartTf = tf;
     const bars = (r.bars[tf] || []).filter((b) => Array.isArray(b) && b.length >= 5);
-    const dp = pair.endsWith("JPY") ? 3 : 5, L = biasLeg(r, tf), off = isNum(r.srvOff) ? r.srvOff : 0;
+    const dp = pair.startsWith("XAU") ? 2 : pair.endsWith("JPY") ? 3 : 5, L = biasLeg(r, tf), off = isNum(r.srvOff) ? r.srvOff : 0;
     const W = 860, H = 460, padL = 8, padR = 92, padT = 14, padB = 26;
     let svg = `<p class="mut">No ${tf.toUpperCase()} bars in the last update.</p>`;
     if (bars.length) {
@@ -916,7 +916,7 @@
     const dt = (x) => (x ? new Date(x).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "–");
     const tmx = (x) => (x ? new Date(x).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "–");
     const first = T.length ? T[T.length - 1].opened : null;
-    const dp = (r) => (String(r.sym).slice(0, 6).endsWith("JPY") ? 3 : 5);
+    const dp = (r) => (String(r.sym).startsWith("XAU") ? 2 : String(r.sym).slice(0, 6).endsWith("JPY") ? 3 : 5);
     const body = !T.length ? `<div class="empty">No closed trades yet.</div>` : `<div class="grid g4">
       <div class="kpi"><div class="l">Closed trades</div><div class="v">${T.length}</div><div class="s">${dt(first)} – ${dt(Date.now())}${open ? ` · ${open} open now` : ""}</div></div>
       <div class="kpi"><div class="l">Won / lost</div><div class="v"><span class="up">${won}</span> / <span class="dn">${lost}</span></div><div class="s">small sample: read with the trade count</div></div>
@@ -1055,7 +1055,7 @@
     const S = snapshot(w), p = S.pairs[T.pair] || {}, b = S.ccy[T.pair.slice(0, 3)] || {}, q = S.ccy[T.pair.slice(3, 6)] || {};
     const m = /FXBM \S+ (FULL|LOW|FLIP|TREND)\s+(FB|FL|TR|EG)?/.exec(T.comment || ""), band = T.log ? T.log.band : m ? m[1] : "";
     const code = T.log ? ({ FIBBREAK: "FB", FLIP: "FL", TREND: "TR", ENGULF: "EG" })[T.log.trig] : m ? m[2] : "";
-    const pip = T.pair.endsWith("JPY") ? 0.01 : 0.0001, slP = isNum(T.sl) && T.sl ? Math.abs(T.entry - T.sl) / pip : null, tpP = isNum(T.tp) && T.tp ? Math.abs(T.tp - T.entry) / pip : null;
+    const pip = T.pair.startsWith("XAU") ? 0.1 : T.pair.endsWith("JPY") ? 0.01 : 0.0001, slP = isNum(T.sl) && T.sl ? Math.abs(T.entry - T.sl) / pip : null, tpP = isNum(T.tp) && T.tp ? Math.abs(T.tp - T.entry) / pip : null;
     const stTx = (c) => `${c.ccy || ""} ${isNum(c.strength) ? sg(c.strength) : "–"}${c.fundBias ? ` · Fund ${c.fundBias}` : ""}${isNum(c.macro) ? ` · Macro ${sg(c.macro * 100, 0)}` : ""}`;
     const want = T.side === "BUY" ? "UP" : "DOWN", d1 = r ? r.d1Trend : (p.tech && p.tech.d1), h1 = r ? r.h1Trend : "";
     const dL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "d1") : null, hL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "h1") : null;
@@ -1063,7 +1063,7 @@
     const wt = (t) => (t ? (t === want ? " (with the trade)" : " (against the trade)") : "");
     const entryType = T.plan ? "Setup plan: entry at the open of the H1 candle after the alert, SL = alert's H1 level, TP 1R" : code === "FB" ? `Retracement entry: H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8, then close beyond the next Fib` : code === "FL" ? "Continuation entry: H1 flip to the trade side + Alligator open" : code === "TR" ? "Continuation entry: trend mode, H1 trend = bias" : code === "EG" ? "Retracement entry: engulfing in the entry zone" : "Entry type not in the closed-trade record";
     const nowFib = hL && isNum(hL.ret) ? ` · ${T.open ? "now" : "at the chart end"} ${hL.ret.toFixed(0)}% of the H1 leg, ${fibState(hL.ret)}` : "";
-    const dp = T.pair.endsWith("JPY") ? 3 : 5, px = (v) => (isNum(v) && v ? (+v).toFixed(dp) : "–");
+    const dp = T.pair.startsWith("XAU") ? 2 : T.pair.endsWith("JPY") ? 3 : 5, px = (v) => (isNum(v) && v ? (+v).toFixed(dp) : "–");
     const tech = [`Daily trend: ${d1 || "–"}${wt(d1)}${T.log && isNum(T.log.d1Ret) ? ` · D1 retraced ${T.log.d1Ret.toFixed(0)}% at entry` : dL && isNum(dL.ret) ? ` · D1 retraced ${dL.ret.toFixed(0)}%` : ""}`,
       `H1 trend: ${h1 || "–"}${wt(h1)}`,
       `Fib bias: ${entryType}${nowFib}`,
@@ -1260,7 +1260,7 @@
     const hist = WEEKS.filter((x) => !x.missing).map((x) => { const q = (x.pairs || []).find((y) => y.pair === pair); return { w: x, q }; });
     const ccys = [pair.slice(0, 3), pair.slice(3)];
     const news = s.news.filter((n) => ccys.includes(n.ccy));
-    const dp = pair.endsWith("JPY") ? 3 : 5;
+    const dp = pair.startsWith("XAU") ? 2 : pair.endsWith("JPY") ? 3 : 5;
     $("#drawer .panel").innerHTML = `<button class="iconbtn close" data-close>Close</button><h2 style="margin:0">${pair} ${biasTxt(p.planBias)} ${tier(p.tier)}</h2>
       <p class="mut" style="margin:6px 0 0">${esc(w.label)} · rank ${p.rank} · score ${sg(p.planScore)}${p.score !== p.planScore ? " → now " + sg(p.score) : ""}</p>
       <div class="kv"><span>Gate</span><span>${esc(p.gate || "–")}</span><span>Timing / SL</span><span>${esc(p.timing || "–")}</span><span>Final risk</span><span>${p.risk ? (p.risk * 100).toFixed(2) + "%" : "–"}</span><span>Fund. diff</span><span>${sg(p.fundDiff, 3)} (${esc(p.elig || "")})</span>

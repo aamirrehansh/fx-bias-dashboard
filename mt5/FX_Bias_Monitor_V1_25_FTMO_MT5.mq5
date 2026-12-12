@@ -1,6 +1,12 @@
 //+------------------------------------------------------------------+
 //| FX_Bias_Monitor_V1_25_FTMO_MT5.mq5 (SOLO defaults, 0.5% / 0.25%)|
-//| File name V1_25 = EA version 1.27 (Aamir 8-Dec: new name to reattach).|
+//| File name V1_25 = EA version 1.28 (FTMO file only: 1.27 + gold).  |
+//| V1.28 (13-Dec, Aamir): XAUUSD on the FTMO demo only. Backtest     |
+//| 2017-26: weekly gold fundamentals did not beat always-long, so    |
+//| gold is a fixed long-leaning pair (GoldBias, score GoldScore)     |
+//| traded by the same TREND-mode rules. Live check: BUY pauses while |
+//| the live USD strength >= GoldUsdBlock (SELL: <= -GoldUsdBlock).   |
+//| USD High news blocks entries as for any USD pair. Not in plan.csv.|
 //| V1.27 (7-Dec, Aamir): ROLLOVER-WICK FILTER. The first H1 bar     |
 //| after server midnight (rollover / week open) counts only from   |
 //| the previous close to its close for HL/LH, Fib legs, Fib-break  |
@@ -104,7 +110,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.27"
+#property version   "1.28"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -178,6 +184,12 @@ input int    NewsBlockMin   = 30;      // no new entry within N minutes of High 
 input double MaxSpreadPctSL = 15.0;    // skip while spread > this % of the SL distance (0 = off)
 input int    FridayCutoffUTC= 16;      // no new entries on Friday from this UTC hour
 input int    SlippagePoints = 20;
+input group "=== 1.28 GOLD (FTMO only, Aamir 13-Dec) ==="
+input bool   GoldOn         = true;     // 1.28: add XAUUSD to this EA's pair list (not in plan.csv)
+input string GoldPair       = "XAUUSD"; // broker symbol base (suffix auto-detected)
+input string GoldBias       = "BUY";    // long-leaning (backtest: always-long beat the weekly fundamentals)
+input double GoldScore      = 30.0;     // fixed score while the USD check passes (must be >= ScanMinScore to trade)
+input double GoldUsdBlock   = 30.0;     // pause gold BUYs while the live USD strength is >= this (SELLs while <= -this); 0 = off
 input group "=== 1.26 rollover SL lift (Aamir 7-Dec) ==="
 input bool   RollSLOff      = true;    // 1.26: take the broker SL off open trades around the daily close (spread spike) and put it back after the day-open cooling
 input int    RollSLBeforeMin= 120;     // 1.26: SL comes off this many minutes before the daily close (server midnight), Mon-Thu. Back on DayOpenCoolMin after the open (Mon-Fri)
@@ -462,6 +474,7 @@ bool ParsePlan(const string txt)
          int m=ArraySize(gPairs); ArrayResize(gPairs,m+1); gPairs[m]=p;
       }
    }
+   AddGold();   // 1.28
    for(int c=0;c<8;c++){ cFundPlan[c]=cFund[c]; pState[c]=""; pStatePrev[c]=""; pPlus[c]=(int)fCP[c]; pMinus[c]=(int)fCM[c]; }
    gLastPulse=0; ArrayResize(gPulseEv,0);
    if(gHasF && !gFundRaw)
@@ -475,6 +488,23 @@ bool ParsePlan(const string txt)
    gDirty=true;
    Recompute();
    return ArraySize(gPairs)>0;
+}
+
+// 1.28: XAUUSD row (FTMO only). Tier TRADE so the shortlist rules apply; Recompute() sets its live score.
+void AddGold()
+{
+   if(!GoldOn || ArraySize(gPairs)==0) return;
+   for(int i=0;i<ArraySize(gPairs);i++) if(gPairs[i].pair==GoldPair) return;
+   PairRow p;
+   p.pair=GoldPair; p.bias=(GoldBias=="SELL" ? "SELL" : "BUY"); p.tier="TRADE";
+   p.planScore=(p.bias=="BUY" ? GoldScore : -GoldScore); p.risk=0; p.d1Fail=EMPTY_VALUE; p.h1Fail=EMPTY_VALUE;
+   p.d1Trend=""; p.h1Trend="";
+   p.score=p.planScore; p.lastState=""; p.invalidSent=false; p.slSent=false; p.turnSent=false; p.entrySent=false;
+   p.sym=ResolveSymbol(p.pair);
+   if(p.sym==""){ PrintFormat("Gold: symbol %s not found on this broker, skipped",GoldPair); return; }
+   if(GlobalVariableCheck(GvName(p.pair,"st"))) p.lastState=StFromCode((int)GlobalVariableGet(GvName(p.pair,"st")));
+   int m=ArraySize(gPairs); ArrayResize(gPairs,m+1); gPairs[m]=p;
+   PrintFormat("Gold: %s added (%s, score %+.0f, paused while live USD strength %s %.0f)",p.sym,p.bias,p.planScore,(p.bias=="BUY"?">=":"<="),(p.bias=="BUY"?GoldUsdBlock:-GoldUsdBlock));
 }
 
 int CountShort(){ int c=0; for(int i=0;i<ArraySize(gPairs);i++) if(IsShort(gPairs[i].tier)) c++; return c; }
@@ -1733,7 +1763,7 @@ void FollowMaster()
 void FollowerPanel()
 {
    int tot=0; OpenOurs("",tot);
-   string s=StringFormat("FX Bias Monitor 1.27 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
+   string s=StringFormat("FX Bias Monitor 1.28 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
    for(int i=0;i<ArraySize(gTradeStat);i++) s+="  "+gTradeStat[i]+"\n";
    Comment(s);
 }
@@ -1835,6 +1865,13 @@ void Recompute()
    {
       int b=CcyIdx(StringSubstr(gPairs[p].pair,0,3)), q=CcyIdx(StringSubstr(gPairs[p].pair,3,3));
       if(b>=0 && q>=0) gPairs[p].score=cStr[b]-cStr[q];
+      else if(GoldOn && gPairs[p].pair==GoldPair)                                 // 1.28 gold: fixed score, paused by a strong live USD
+      {
+         double u=cStr[CcyIdx("USD")];
+         bool buy=(gPairs[p].bias=="BUY");
+         bool block=(GoldUsdBlock>0 && (buy ? u>=GoldUsdBlock : u<=-GoldUsdBlock));
+         gPairs[p].score=(block ? 0.0 : gPairs[p].planScore);
+      }
    }
 }
 
@@ -2045,7 +2082,7 @@ void PublishGitHub(const string json)
 //+------------------------------------------------------------------+
 void Panel()
 {
-   string s="FX Bias Monitor 1.27 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
+   string s="FX Bias Monitor 1.28 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
    int rel=0, mat=0; for(int i=0;i<ArraySize(gNews);i++){ if(gNews[i].released) rel++; if(gNews[i].matched) mat++; }
    s+=IntegerToString(rel)+"/"+IntegerToString(ArraySize(gNews))+" (matched "+IntegerToString(mat)+")\n";
    s+="Strength: ";
