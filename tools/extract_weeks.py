@@ -38,6 +38,10 @@ WEEKS = [
     ("2026-12-07", "7–11 Dec 2026", "Final_Weekly_Model_7-11_Dec_2026.xlsx", "final",
      {"calc": "Final_7-11Dec_calc.xlsx", "tracked": "data/pulse/tracked_2026-12-06.csv",
       "reweight": True}),  # 5-Dec build; macro = last week's final BabyPips until the new weekly BabyPips (Aamir)
+    ("2026-12-14", "14–18 Dec 2026", "Final_Weekly_Model_14-18_Dec_2026.xlsx", "final",
+     {"calc": "Final_14-18Dec_calc.xlsx", "tracked": "data/pulse/tracked_2026-12-13.csv",
+      "macro": ("data/pulse/babypips_2026-12-14.csv", "data/pulse/babypips_notes_2026-12-14.csv"),
+      "reweight": True}),  # 12-Dec build; macro = weekly BabyPips (11-Dec week) pasted by Aamir
 ]
 
 
