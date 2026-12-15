@@ -7,7 +7,9 @@
 //| Fib level past the deepest point, TP 1R) runs on the newest H1  |
 //| swing in the bias direction (BUY: lowest H1 low since the H1    |
 //| swing high, up to the highest high after it; SELL mirrored),    |
-//| or on the normal H1 bias leg when H1 already agrees. Risk =     |
+//| or on the normal H1 bias leg when H1 already agrees. Backtest   |
+//| 16-Dec: newest-swing part -0.17R/trade, so CounterNewestSwing = |
+//| false (counter trades only after H1 turns to the bias). Risk =  |
 //| RiskLowPct, comment code CT, no flip/engulf. Input UseCounterTrend.|
 //| V1.27 (7-Dec, Aamir): ROLLOVER-WICK FILTER. The first H1 bar     |
 //| after server midnight (rollover / week open) counts only from   |
@@ -165,6 +167,7 @@ input bool   UseFlipTrigger    = true;   // 1.18 (Aamir 2-Dec): H1 trend flip to
 input bool   FlipNeedAlligator = true;   // 1.18: flip only when the H1 Alligator (13/8/5 SMMA median, shift 8/5/3) is open in the bias direction
 input double FlipRiskPct       = 1.0;    // 1.18: fixed risk % for FLIP trades (OneRoyal trial 1%)
 input bool   UseCounterTrend   = true;   // 1.29 (Aamir 16-Dec): D1 trend against the bias -> Fib-break on the newest H1 bias-direction swing at RiskLowPct (half band)
+input bool   CounterNewestSwing= false;  // 1.29: also trade the newest bias-direction H1 swing while H1 is still AGAINST the bias (backtest 16-Dec: -0.17R/trade, off)
 input double CounterMinATR     = 1.0;    // 1.29: that H1 swing must be at least this x H1 ATR(14) tall
 input int    FlipSwingBars     = 10;     // 1.19: FLIP SL beyond the extreme of the flip candle + this many previous H1 candles (0 = new H1 trend-fails level)
 input double SLBufferATR    = 0.10;    // SL beyond the H1 leg's 100% swing by this x H1 ATR(14)
@@ -1570,6 +1573,7 @@ void AutoTrade()
       {
          if(h1.Trend()!=(buy?1:-1))                                                // H1 against too: newest bias-direction H1 swing
          {
+            if(!CounterNewestSwing){ TradeNote(p.pair,"counter-trend (D1 "+TrendTxt(d1.Trend())+"): waiting for the H1 trend to turn to the bias"); continue; }
             string cn=""; TrLeg CL=CounterLeg(p.sym,LH,buy,h1.Atr(),cn);
             if(!CL.ok){ TradeNote(p.pair,"counter-trend (D1 "+TrendTxt(d1.Trend())+"): "+cn); continue; }
             LH=CL;
