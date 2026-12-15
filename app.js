@@ -585,7 +585,7 @@
     const tot = pos.reduce((a, p) => a + (isNum(p.pl) ? p.pl : 0), 0);
     const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" }) : "");
     const posT = pos.length ? `<div class="tw"><table><thead><tr><th>Pair</th><th>Side</th><th class="r">Lots</th><th class="r">Open</th><th class="r">SL</th><th class="r">TP</th><th class="r">Now</th><th class="r">P/L</th><th>Since (PKT)</th></tr></thead><tbody>${pos.map((p) => `<tr><td class="ccy">${esc(p.sym)}${cBtn(TT.find((T) => T.open && T.sym === p.sym && T.t0 === p.since))}</td><td><span class="tag ${p.side === "BUY" ? "up" : "dn"}">${p.side}</span></td><td class="r">${p.lots}</td><td class="r">${p.open}</td><td class="r dn">${p.sl}</td><td class="r up">${p.tp}</td><td class="r b">${p.now}</td><td class="r b ${p.pl >= 0 ? "up" : "dn"}">${money(p.pl)}</td><td class="mut">${tm(p.since)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="mut" style="font-size:13px;margin-top:6px">No open auto-trades.</div>`;
-    const opT = op.length ? `<div style="margin-top:10px;font-size:13px"><b>${copy ? "Copied this session" : "Opened this session"}</b>${op.slice().reverse().map((o) => `<div class="kb-row ${o.side === "BUY" ? "up" : "dn"}"><span class="kb-ic">🤖</span><div style="flex:1"><b>${esc(o.pair)} ${o.side}</b> ${o.lots} lots @ ${o.price} · <span class="tag">${esc(o.band)} ${o.risk}%</span><br><span class="mut">SL ${o.sl} · TP ${o.tp} · D1 retraced ${isNum(o.d1Ret) ? o.d1Ret.toFixed(0) : "–"}% · ${o.trig === "TREND" ? `trend mode: H1 trend = bias` : o.trig === "FLIP" ? `H1 flip + Alligator trigger` : o.trig === "FIBBREAK" ? `Fib-break trigger, pullback ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}%` : `trigger at ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}% of the H1 leg`}</span></div><time>${tm(o.at)}</time></div>`).join("")}</div>` : "";
+    const opT = op.length ? `<div style="margin-top:10px;font-size:13px"><b>${copy ? "Copied this session" : "Opened this session"}</b>${op.slice().reverse().map((o) => `<div class="kb-row ${o.side === "BUY" ? "up" : "dn"}"><span class="kb-ic">🤖</span><div style="flex:1"><b>${esc(o.pair)} ${o.side}</b> ${o.lots} lots @ ${o.price} · <span class="tag">${esc(o.band)} ${o.risk}%</span><br><span class="mut">SL ${o.sl} · TP ${o.tp} · D1 retraced ${isNum(o.d1Ret) ? o.d1Ret.toFixed(0) : "–"}% · ${o.trig === "TREND" ? `trend mode: H1 trend = bias` : o.trig === "FLIP" ? `H1 flip + Alligator trigger` : o.trig === "COUNTER" ? `counter-trend Fib-break (D1 against the bias), pullback ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}%` : o.trig === "FIBBREAK" ? `Fib-break trigger, pullback ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}%` : `trigger at ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}% of the H1 leg`}</span></div><time>${tm(o.at)}</time></div>`).join("")}</div>` : "";
     // 1.21 (Aamir 3-Dec): result history of closed auto-trades (EA publishes the last 35 days)
     const cl = Array.isArray(A.closed) ? A.closed : null;
     let clT = "";
@@ -603,7 +603,7 @@
     const fails = st.map((x) => /order failed (\d+)/.exec(x)).filter(Boolean), fCodes = [...new Set(fails.map((m) => m[1]))];
     const failT = fCodes.length ? `<div class="kb-row dn" style="margin-top:8px"><span class="kb-ic">⛔</span><div style="flex:1"><b>The broker is refusing new orders</b> · ${fCodes.map((c) => `${c}${RC[c] ? ` = ${RC[c]}` : ""}`).join(" · ")}. Triggers fire but no trade can open until this is fixed on the account (for FTMO: trial / demo expired or account ended → start a new one and log the EA into it).</div></div>` : "";
     const head = A.on ? `ON · ${trend ? "TREND" : `FULL ${A.full}% / LOW ${A.low}%`} · ${pos.length} open${pos.length ? " · " + money(tot) : ""}` : "OFF (AutoTradeOn = false)";
-    return `<section class="keybox ${pos.length ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🤖 Auto-trade · ${acct}</span><span class="mut" style="font-weight:500">${head}</span></div>${failT}${posT}${clT}${opT}${stT}<div class="mut" style="font-size:11.5px;margin-top:8px">${trend ? `Forward test (3 Dec): enters every shortlisted pair (|score| ≥ 25) as soon as the H1 Dow trend agrees with the bias, no pullback wait and no D1 gate, at a fixed small risk. SL beyond the 10-candle H1 swing + 0.1 ATR, TP 1R. Compare with the pullback/flip EAs above and the bias-only hold on Performance.` : `${copy ? "Copies each OneRoyal auto-trade (same pair, side, band, SL and TP) at its own risk. " : master ? "" : "Runs the same rules on its own prices (no copying). "}Triggers: (1) after an H1 pullback into the 38.2–61.8% zone, an H1 body close back beyond the next Fib level (entry next H1 open, SL beyond the Fib level past the deepest point); (2) 1.18: H1 Dow trend flips to the bias (close beyond the H1 trend-fails level) with the H1 Alligator open the same way (SL beyond the 10-candle H1 swing low/high + 0.1 ATR from 1.19, fixed FLIP risk). D1 trend = bias. FULL band when D1 retraced 23.6–61.8%. SL beyond the H1 swing, TP ${"1R"} net.`} Magic ${A.magic}${isNum(A.balance) ? ` · balance ${A.balance.toFixed(2)} ${cur}` : ""}${L.at ? ` · update ${tm(L.at)} PKT` : ""}.</div></section>`;
+    return `<section class="keybox ${pos.length ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🤖 Auto-trade · ${acct}</span><span class="mut" style="font-weight:500">${head}</span></div>${failT}${posT}${clT}${opT}${stT}<div class="mut" style="font-size:11.5px;margin-top:8px">${trend ? `Forward test (3 Dec): enters every shortlisted pair (|score| ≥ 25) as soon as the H1 Dow trend agrees with the bias, no pullback wait and no D1 gate, at a fixed small risk. SL beyond the 10-candle H1 swing + 0.1 ATR, TP 1R. Compare with the pullback/flip EAs above and the bias-only hold on Performance.` : `${copy ? "Copies each OneRoyal auto-trade (same pair, side, band, SL and TP) at its own risk. " : master ? "" : "Runs the same rules on its own prices (no copying). "}Triggers: (1) after an H1 pullback into the 38.2–61.8% zone, an H1 body close back beyond the next Fib level (entry next H1 open, SL beyond the Fib level past the deepest point); (2) 1.18: H1 Dow trend flips to the bias (close beyond the H1 trend-fails level) with the H1 Alligator open the same way (SL beyond the 10-candle H1 swing low/high + 0.1 ATR from 1.19, fixed FLIP risk). D1 trend = bias; 1.29: when the D1 trend is against the bias, trigger (1) only, on the newest bias-direction H1 swing, at the LOW band (counter-trend). FULL band when D1 retraced 23.6–61.8%. SL beyond the H1 swing, TP ${"1R"} net.`} Magic ${A.magic}${isNum(A.balance) ? ` · balance ${A.balance.toFixed(2)} ${cur}` : ""}${L.at ? ` · update ${tm(L.at)} PKT` : ""}.</div></section>`;
   }
   function vKeyBox(w, keyAl) {
     const L = state.live;
@@ -642,10 +642,31 @@
   // Fib in the BIAS direction (Aamir 30-Nov): BUY = swing low -> high, retracement measured down from the high;
   // SELL = swing high -> low, measured up from the low. Leg from MT5 monitor 1.13 (r.d1Leg / r.h1Leg = [lo, hi, loT, hiT]).
   const FIBP = [0, 23.6, 38.2, 50, 61.8, 100];
-  function biasLeg(r, tf) {
+  // view = true (Fib columns, setup chart, alert line; 15-Dec Aamir): when the trend is AGAINST the bias, draw the Fib in the bias
+  // direction to plan the entry. D1: the bias-direction leg (BUY in a downtrend: LL -> pending LH), not the trend down-leg.
+  // H1: the newest swing in the bias direction (BUY: lowest H1 low since the pending LH -> highest high after it; SELL mirrored).
+  // Trade/plan checks call it without view, so they keep matching the EA.
+  function counterSwing(r, tf, buy) {
+    const g = r[tf + "Leg"], bars = (r.bars && r.bars[tf] || []).filter((b) => Array.isArray(b) && b.length >= 5);
+    if (bars.length < 3 || !Array.isArray(g)) return null;
+    const t0 = (buy ? g[3] : g[2]) || 0; let k = -1;   // swing starts at/after the pending LH (BUY) / HL (SELL)
+    for (let i = 0; i < bars.length; i++) { const b = bars[i]; if (b[0] < t0) continue; if (k < 0 || (buy ? b[3] < bars[k][3] : b[2] > bars[k][2])) k = i; }
+    if (k < 0 || k >= bars.length - 1) return null;   // no rebound yet
+    let j = k + 1; for (let i = k + 1; i < bars.length; i++) if (buy ? bars[i][2] > bars[j][2] : bars[i][3] < bars[j][3]) j = i;
+    const a = bars[k], b = bars[j];
+    return buy ? { lo: a[3], loT: a[0], hi: b[2], hiT: b[0] } : { hi: a[2], hiT: a[0], lo: b[3], loT: b[0] };
+  }
+  function biasLeg(r, tf, view) {
     const g = r[tf + "Leg"]; if (!Array.isArray(g) || !isNum(g[0]) || !isNum(g[1]) || g[1] <= g[0]) return null;
     const buy = r.bias === "BUY", now = isNum(r.bid) ? r.bid : r.close;
     let lo = g[0], hi = g[1], loT = g[2], hiT = g[3], fromTop = buy, against = false;
+    if (view && r[tf + "Trend"] === (buy ? "DOWN" : "UP")) {
+      let what = buy ? `${tf.toUpperCase()} up-leg (LL → pending LH)` : `${tf.toUpperCase()} down-leg (HH → pending HL)`;
+      if (tf === "h1") { const c = counterSwing(r, tf, buy); if (c && c.hi > c.lo) { ({ lo, hi, loT, hiT } = c); what = buy ? "newest H1 swing low → high" : "newest H1 swing high → low"; } }
+      const lvl = (p) => (fromTop ? hi - (hi - lo) * p / 100 : lo + (hi - lo) * p / 100);
+      const ret = isNum(now) ? (fromTop ? (hi - now) / (hi - lo) : (now - lo) / (hi - lo)) * 100 : null;
+      return { buy, lo, hi, loT, hiT, now, lvl, ret, fromTop, against: false, counter: true, what };
+    }
     // Aamir 30-Nov: D1 trend against the bias -> how much of the D1 trend leg has been retraced
     // (BUY in a D1 downtrend: last LH -> LL, measured up from the LL; SELL in a D1 uptrend: last HL -> HH, measured down from the HH)
     const ext = Array.isArray(r.d1Fib) ? r.d1Fib[0] : null, fail = r.d1Fail;
@@ -661,13 +682,13 @@
   }
   const zoneOf = (p) => (!isNum(p) ? "" : p < 0 ? "beyond 0 (new extreme)" : p < 23.6 ? "0–23.6" : p < 38.2 ? "23.6–38.2" : p < 50 ? "38.2–50" : p <= 61.8 ? "50–61.8" : p <= 100 ? "61.8–100" : "beyond 100 (leg broken)");
   function fibCell(r, tf) {
-    const L = biasLeg(r, tf), dp = (r.pair.startsWith("XAU") ? 2 : r.pair.endsWith("JPY") ? 3 : 5);
+    const L = biasLeg(r, tf, true), dp = (r.pair.startsWith("XAU") ? 2 : r.pair.endsWith("JPY") ? 3 : 5);
     if (!L) { const p = r[tf + "Pct"]; return isNum(p) && p ? f(p, 0) + "%" : "–"; }
     const rows = (tf === "d1" ? [1, 2, 3, 4] : [2, 3, 4]).map((k) => ({ px: L.lvl(FIBP[k]), o: 1, t: `<span class="mut">${FIBP[k]}</span> ${L.lvl(FIBP[k]).toFixed(dp)}` }));
     if (isNum(L.now)) rows.push({ px: L.now, o: 0, cls: "now", t: `now ${L.now.toFixed(dp)}` });
     rows.sort((a, b) => (b.px - a.px) || (a.o - b.o));
     const good = isNum(L.ret) && L.ret >= 50 && L.ret <= 61.8;
-    return `<div class="fib"><div class="b ${good ? "up" : ""}" title="Fib of the ${L.what}">retraced ${isNum(L.ret) ? f(L.ret, 1) + "%" : "–"}</div><div class="mut" style="font-size:10.5px">${zoneOf(L.ret)}${L.against ? ` · of ${L.what}` : ""}</div>${rows.map((x) => `<div${x.cls ? ` class="${x.cls}"` : ""}>${x.t}</div>`).join("")}<div style="font-size:10.5px;max-width:190px;white-space:normal">${revText(r, tf, true)}</div></div>`;
+    return `<div class="fib"><div class="b ${good ? "up" : ""}" title="Fib of the ${L.what}">retraced ${isNum(L.ret) ? f(L.ret, 1) + "%" : "–"}</div><div class="mut" style="font-size:10.5px">${zoneOf(L.ret)}${L.against || L.counter ? ` · of ${L.what}` : ""}</div>${rows.map((x) => `<div${x.cls ? ` class="${x.cls}"` : ""}>${x.t}</div>`).join("")}<div style="font-size:10.5px;max-width:190px;white-space:normal">${revText(r, tf, true)}</div></div>`;
   }
 
   // First reversal candle in the bias direction since the pullback began (closed bars only; Aamir 30-Nov).
@@ -716,9 +737,9 @@
   function fibLine(w, pair) {
     const r = liveSetup(w, pair); if (!r) return "";
     const dp = pair.startsWith("XAU") ? 2 : pair.endsWith("JPY") ? 3 : 5, parts = [];
-    const H = biasLeg(r, "h1"), D = biasLeg(r, "d1");
+    const H = biasLeg(r, "h1", true), D = biasLeg(r, "d1", true);
     if (H) parts.push(`H1 retraced <b>${f(H.ret, 1)}%</b> (${zoneOf(H.ret)}) · 50 = ${H.lvl(50).toFixed(dp)} · 61.8 = ${H.lvl(61.8).toFixed(dp)}`);
-    if (D) parts.push(`${D.against ? D.what : "D1"} retraced ${f(D.ret, 1)}%`);
+    if (D) parts.push(`${D.against || D.counter ? D.what : "D1"} retraced ${f(D.ret, 1)}%`);
     const rv = [revText(r, "h1"), revText(r, "d1", true)].filter(Boolean).join(" · ");
     return parts.length || rv ? `<div class="fibline">${parts.join(" · ")}${rv ? `<br>${rv}` : ""}</div>` : "";
   }
@@ -728,29 +749,36 @@
     const L0 = state.live; if (!L0 || !Array.isArray(L0.setups)) return;
     const r = L0.setups.find((x) => x.pair === pair); if (!r || !r.bars) return;
     tf = tf || state.chartTf || "h1"; state.chartTf = tf;
-    const bars = (r.bars[tf] || []).filter((b) => Array.isArray(b) && b.length >= 5);
-    const dp = pair.startsWith("XAU") ? 2 : pair.endsWith("JPY") ? 3 : 5, L = biasLeg(r, tf), off = isNum(r.srvOff) ? r.srvOff : 0;
+    let bars = (r.bars[tf] || []).filter((b) => Array.isArray(b) && b.length >= 5);
+    const dp = pair.startsWith("XAU") ? 2 : pair.endsWith("JPY") ? 3 : 5, L = biasLeg(r, tf, true), off = isNum(r.srvOff) ? r.srvOff : 0;
+    // 16-Dec (Aamir): zoom onto the measured leg (from ~20 bars before it, at least the last 60 bars) so the candles are readable
+    { const MIN = tf === "d1" ? 40 : 60;
+      if (L && bars.length > MIN) { const t = Math.min(L.loT || Infinity, L.hiT || Infinity), k = bars.findIndex((b) => b[0] >= t);
+        if (k > 0) bars = bars.slice(Math.max(0, Math.min(k - 20, bars.length - MIN))); } }
     const W = 860, H = 460, padL = 8, padR = 92, padT = 14, padB = 26;
     let svg = `<p class="mut">No ${tf.toUpperCase()} bars in the last update.</p>`;
     if (bars.length) {
       let lo = Math.min(...bars.map((b) => b[3])), hi = Math.max(...bars.map((b) => b[2]));
       const extra = [];
       if (L) extra.push(L.lo, L.hi);
-      const fail = r[tf + "Fail"]; if (isNum(fail)) extra.push(fail);
       extra.filter(isNum).forEach((v) => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
-      const m = (hi - lo) * 0.04 || 1e-4; lo -= m; hi += m;
-      const n = bars.length, cw = (W - padL - padR) / n;
+      // the trend-fails level only stretches the scale when it is near; far away it is shown as an off-chart note
+      const fail = r[tf + "Fail"], span0 = hi - lo, failIn = isNum(fail) && fail >= lo - span0 * 0.6 && fail <= hi + span0 * 0.6;
+      if (failIn) { lo = Math.min(lo, fail); hi = Math.max(hi, fail); }
+      const m = (hi - lo) * 0.06 || 1e-4; lo -= m; hi += m;
+      const FUT = 8, n = bars.length, cw = (W - padL - padR) / (n + FUT);   // empty bars on the right keep the last candles clear of the labels
+      const labs = [];   // right-axis labels, spread apart below so they never overlap
       const X = (i) => padL + cw * (i + 0.5), Y = (v) => padT + (hi - v) / (hi - lo) * (H - padT - padB);
       const idxOf = (t) => { if (!t) return -1; let k = -1; for (let i = 0; i < n; i++) if (bars[i][0] <= t) k = i; return k; };
       let g = "";
       // Fib levels in the bias direction
       if (L) {
         const i0 = Math.max(0, Math.min(idxOf(L.loT), idxOf(L.hiT)));
-        const zA = Y(L.lvl(50)), zB = Y(L.lvl(61.8));
+        const zA = Y(L.lvl(ZONE[tf][0])), zB = Y(L.lvl(ZONE[tf][1]));
         g += `<rect x="${X(i0)}" y="${Math.min(zA, zB)}" width="${W - padR - X(i0)}" height="${Math.abs(zB - zA)}" fill="var(--upbg)"/>`;
-        FIBP.forEach((p) => { const y = Y(L.lvl(p)); const key = p === 50 || p === 61.8;
+        FIBP.forEach((p) => { const y = Y(L.lvl(p)); const key = p === ZONE[tf][0] || p === 61.8;
           g += `<line x1="${X(i0)}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${p === 0 || p === 100 ? "var(--ink2)" : key ? "var(--up)" : "var(--faint)"}" stroke-width="${key ? 1.2 : 0.8}" ${p === 0 || p === 100 ? "" : 'stroke-dasharray="4 3"'}/>`;
-          g += `<text x="${W - padR + 4}" y="${y + 3.5}" font-size="10.5" fill="var(--ink2)">${p} · ${L.lvl(p).toFixed(dp)}</text>`; });
+          labs.push({ y, t: `${p} · ${L.lvl(p).toFixed(dp)}` }); });
         const iL = idxOf(L.loT), iH = idxOf(L.hiT);
         if (iL >= 0 && iH >= 0) g += `<line x1="${X(iL)}" y1="${Y(L.lo)}" x2="${X(iH)}" y2="${Y(L.hi)}" stroke="var(--gold)" stroke-width="1.4" stroke-dasharray="2 3"/>`;
       }
@@ -766,11 +794,19 @@
         const ly = buyB ? yB + 13 : yT - 6;
         g += `<rect x="${x0}" y="${yT}" width="${x1 - x0}" height="${yB - yT}" fill="none" stroke="${col}" stroke-width="1.5" rx="2" ${fail ? 'stroke-dasharray="3 2"' : ""}/><text x="${(x0 + x1) / 2}" y="${ly}" font-size="10.5" font-weight="700" fill="${col}" text-anchor="middle">${fail ? "failed" : e.strong ? "TRIGGER" : "engulf"}</text>`; });
       // fail level (structure fails / SL beyond) and pending HL/LH
-      if (isNum(fail)) { const y = Y(fail); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--dn)" stroke-width="1" stroke-dasharray="6 4"/><text x="${padL + 4}" y="${y - 4}" font-size="10.5" fill="var(--dn)">${tf.toUpperCase()} trend fails ${fail.toFixed(dp)}</text>`; }
+      if (isNum(fail) && !failIn) { const up = fail > hi, y = up ? padT + 10 : H - padB - 6; g += `<text x="${padL + 4}" y="${y}" font-size="10.5" fill="var(--dn)">${up ? "↑" : "↓"} ${tf.toUpperCase()} trend fails ${fail.toFixed(dp)} (off chart)</text>`; }
+      if (failIn) { const y = Y(fail); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--dn)" stroke-width="1" stroke-dasharray="6 4"/><text x="${padL + 4}" y="${y - 4}" font-size="10.5" fill="var(--dn)">${tf.toUpperCase()} trend fails ${fail.toFixed(dp)}</text>`; }
       const pend = r[tf + "Pend"], ip = idxOf(r[tf + "PendT"]);
       if (isNum(pend) && pend && ip >= 0) g += `<circle cx="${X(ip)}" cy="${Y(pend)}" r="4.5" fill="none" stroke="var(--gold)" stroke-width="2"/><text x="${X(ip) + 7}" y="${Y(pend) + 4}" font-size="10.5" fill="var(--gold)">pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"}</text>`;
       const now = isNum(r.bid) ? r.bid : r.close;
-      if (isNum(now)) { const y = Y(now); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--info)" stroke-width="1"/><rect x="${W - padR + 1}" y="${y - 8}" width="${padR - 2}" height="16" rx="3" fill="var(--info)"/><text x="${W - padR + 5}" y="${y + 4}" font-size="10.5" fill="#06101f" font-weight="700">${now.toFixed(dp)}</text>`; }
+      if (isNum(now)) { const y = Y(now); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--info)" stroke-width="1"/>`; labs.push({ y, now: true, t: now.toFixed(dp) }); }
+      // spread the right-axis labels at least 14 px apart (price box keeps its place when it can), with a tick back to the real level
+      labs.sort((a, b) => a.y - b.y); const GAP = 14;
+      labs.forEach((a, i) => { a.ly = Math.max(a.y, i ? labs[i - 1].ly + GAP : padT); });
+      for (let i = labs.length - 1; i >= 0; i--) { const lim = i === labs.length - 1 ? H - padB : labs[i + 1].ly - GAP; if (labs[i].ly > lim) labs[i].ly = lim; }
+      labs.forEach((a) => { const tick = Math.abs(a.ly - a.y) > 1 ? `<line x1="${W - padR}" y1="${a.y}" x2="${W - padR + 3}" y2="${a.ly}" stroke="var(--faint)" stroke-width="0.8"/>` : "";
+        g += tick + (a.now ? `<rect x="${W - padR + 3}" y="${a.ly - 8}" width="${padR - 4}" height="16" rx="3" fill="var(--info)"/><text x="${W - padR + 7}" y="${a.ly + 4}" font-size="10.5" fill="#06101f" font-weight="700">${a.t}</text>`
+          : `<text x="${W - padR + 6}" y="${a.ly + 3.5}" font-size="10.5" fill="var(--ink2)">${a.t}</text>`); });
       // x labels (bar times are broker server time; shown in PKT)
       const step = Math.ceil(n / 7);
       for (let i = 0; i < n; i += step) { const d = new Date((bars[i][0] - off) * 1000);
@@ -784,9 +820,9 @@
       <h2 style="margin:0">${esc(pair)} <span class="${r.bias === "BUY" ? "up" : "dn"}">${r.bias}</span> <span class="mut" style="font-size:13px">score ${sg(r.score)}</span></h2>
       <p class="mut" style="margin:6px 0 12px">As of the last MT5 update, ${esc(at)} PKT · ${esc(r.status || "")}</p>
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${seg}
-        ${L ? `<span>${L.against ? L.what : tf.toUpperCase()} retraced <b class="${L.ret >= 50 && L.ret <= 61.8 ? "up" : ""}">${f(L.ret, 1)}%</b> <span class="mut">(${zoneOf(L.ret)})</span></span>` : `<span class="mut">No ${tf.toUpperCase()} swing in the bias direction yet.</span>`}</div>
+        ${L ? `<span>${L.against || L.counter ? L.what : tf.toUpperCase()} retraced <b class="${L.ret >= 50 && L.ret <= 61.8 ? "up" : ""}">${f(L.ret, 1)}%</b> <span class="mut">(${zoneOf(L.ret)})</span></span>` : `<span class="mut">No ${tf.toUpperCase()} swing in the bias direction yet.</span>`}</div>
       ${svg}
-      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.against ? " (D1 trend is against the bias, so this shows how much of the D1 trend leg has been retraced)" : ""}.` : ""} Green band = entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Trigger line below = the auto-trader's current status for this pair.</p>
+      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.counter ? ` (${tf.toUpperCase()} trend is against the bias, so the Fib is drawn in the bias direction to plan the entry)` : ""}.` : ""} Green band = entry zone (${ZONE[tf][0]}–${ZONE[tf][1]}). Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Trigger line below = the auto-trader's current status for this pair.</p>
       <p style="margin:8px 0 0">${revText(r, tf)}</p>`;
     $("#drawer").classList.add("on");
   }
@@ -1063,15 +1099,15 @@
   }
   function tradeLogic(w, T, r) {
     const S = snapshot(w), p = S.pairs[T.pair] || {}, b = S.ccy[T.pair.slice(0, 3)] || {}, q = S.ccy[T.pair.slice(3, 6)] || {};
-    const m = /FXBM \S+ (FULL|LOW|FLIP|TREND)\s+(FB|FL|TR|EG)?/.exec(T.comment || ""), band = T.log ? T.log.band : m ? m[1] : "";
-    const code = T.log ? ({ FIBBREAK: "FB", FLIP: "FL", TREND: "TR", ENGULF: "EG" })[T.log.trig] : m ? m[2] : "";
+    const m = /FXBM \S+ (FULL|LOW|FLIP|TREND)\s+(FB|FL|TR|EG|CT)?/.exec(T.comment || ""), band = T.log ? T.log.band : m ? m[1] : "";
+    const code = T.log ? ({ FIBBREAK: "FB", FLIP: "FL", TREND: "TR", ENGULF: "EG", COUNTER: "CT" })[T.log.trig] : m ? m[2] : "";
     const pip = T.pair.startsWith("XAU") ? 0.1 : T.pair.endsWith("JPY") ? 0.01 : 0.0001, slP = isNum(T.sl) && T.sl ? Math.abs(T.entry - T.sl) / pip : null, tpP = isNum(T.tp) && T.tp ? Math.abs(T.tp - T.entry) / pip : null;
     const stTx = (c) => `${c.ccy || ""} ${isNum(c.strength) ? sg(c.strength) : "–"}${c.fundBias ? ` · Fund ${c.fundBias}` : ""}${isNum(c.macro) ? ` · Macro ${sg(c.macro * 100, 0)}` : ""}`;
     const want = T.side === "BUY" ? "UP" : "DOWN", d1 = r ? r.d1Trend : (p.tech && p.tech.d1), h1 = r ? r.h1Trend : "";
     const dL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "d1") : null, hL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "h1") : null;
     const fund = [`Score ${isNum(p.score) ? sg(p.score) : "–"} now (Sunday ${isNum(p.planScore) ? sg(p.planScore) : "–"}) · ${p.tier || "–"}`, `Base ${stTx(b)}`, `Quote ${stTx(q)}`].concat(fundExtra(w, T, b, q));
     const wt = (t) => (t ? (t === want ? " (with the trade)" : " (against the trade)") : "");
-    const entryType = T.plan ? "Setup plan: entry at the open of the H1 candle after the alert, SL = alert's H1 level, TP 1R" : code === "FB" ? `Retracement entry: H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8, then close beyond the next Fib` : code === "FL" ? "Continuation entry: H1 flip to the trade side + Alligator open" : code === "TR" ? "Continuation entry: trend mode, H1 trend = bias" : code === "EG" ? "Retracement entry: engulfing in the entry zone" : "Entry type not in the closed-trade record";
+    const entryType = T.plan ? "Setup plan: entry at the open of the H1 candle after the alert, SL = alert's H1 level, TP 1R" : code === "FB" ? `Retracement entry: H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8, then close beyond the next Fib` : code === "CT" ? `Counter-trend entry (half band): D1 trend against the bias, H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8 of the newest bias-direction H1 swing, then close beyond the next Fib` : code === "FL" ? "Continuation entry: H1 flip to the trade side + Alligator open" : code === "TR" ? "Continuation entry: trend mode, H1 trend = bias" : code === "EG" ? "Retracement entry: engulfing in the entry zone" : "Entry type not in the closed-trade record";
     const nowFib = hL && isNum(hL.ret) ? ` · ${T.open ? "now" : "at the chart end"} ${hL.ret.toFixed(0)}% of the H1 leg, ${fibState(hL.ret)}` : "";
     const dp = T.pair.startsWith("XAU") ? 2 : T.pair.endsWith("JPY") ? 3 : 5, px = (v) => (isNum(v) && v ? (+v).toFixed(dp) : "–");
     const tech = [`Daily trend: ${d1 || "–"}${wt(d1)}${T.log && isNum(T.log.d1Ret) ? ` · D1 retraced ${T.log.d1Ret.toFixed(0)}% at entry` : dL && isNum(dL.ret) ? ` · D1 retraced ${dL.ret.toFixed(0)}%` : ""}`,
