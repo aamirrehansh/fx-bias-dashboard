@@ -642,10 +642,31 @@
   // Fib in the BIAS direction (Aamir 30-Nov): BUY = swing low -> high, retracement measured down from the high;
   // SELL = swing high -> low, measured up from the low. Leg from MT5 monitor 1.13 (r.d1Leg / r.h1Leg = [lo, hi, loT, hiT]).
   const FIBP = [0, 23.6, 38.2, 50, 61.8, 100];
-  function biasLeg(r, tf) {
+  // view = true (Fib columns, setup chart, alert line; 15-Dec Aamir): when the trend is AGAINST the bias, draw the Fib in the bias
+  // direction to plan the entry. D1: the bias-direction leg (BUY in a downtrend: LL -> pending LH), not the trend down-leg.
+  // H1: the newest swing in the bias direction (BUY: lowest H1 low since the pending LH -> highest high after it; SELL mirrored).
+  // Trade/plan checks call it without view, so they keep matching the EA.
+  function counterSwing(r, tf, buy) {
+    const g = r[tf + "Leg"], bars = (r.bars && r.bars[tf] || []).filter((b) => Array.isArray(b) && b.length >= 5);
+    if (bars.length < 3 || !Array.isArray(g)) return null;
+    const t0 = (buy ? g[3] : g[2]) || 0; let k = -1;   // swing starts at/after the pending LH (BUY) / HL (SELL)
+    for (let i = 0; i < bars.length; i++) { const b = bars[i]; if (b[0] < t0) continue; if (k < 0 || (buy ? b[3] < bars[k][3] : b[2] > bars[k][2])) k = i; }
+    if (k < 0 || k >= bars.length - 1) return null;   // no rebound yet
+    let j = k + 1; for (let i = k + 1; i < bars.length; i++) if (buy ? bars[i][2] > bars[j][2] : bars[i][3] < bars[j][3]) j = i;
+    const a = bars[k], b = bars[j];
+    return buy ? { lo: a[3], loT: a[0], hi: b[2], hiT: b[0] } : { hi: a[2], hiT: a[0], lo: b[3], loT: b[0] };
+  }
+  function biasLeg(r, tf, view) {
     const g = r[tf + "Leg"]; if (!Array.isArray(g) || !isNum(g[0]) || !isNum(g[1]) || g[1] <= g[0]) return null;
     const buy = r.bias === "BUY", now = isNum(r.bid) ? r.bid : r.close;
     let lo = g[0], hi = g[1], loT = g[2], hiT = g[3], fromTop = buy, against = false;
+    if (view && r[tf + "Trend"] === (buy ? "DOWN" : "UP")) {
+      let what = buy ? `${tf.toUpperCase()} up-leg (LL → pending LH)` : `${tf.toUpperCase()} down-leg (HH → pending HL)`;
+      if (tf === "h1") { const c = counterSwing(r, tf, buy); if (c && c.hi > c.lo) { ({ lo, hi, loT, hiT } = c); what = buy ? "newest H1 swing low → high" : "newest H1 swing high → low"; } }
+      const lvl = (p) => (fromTop ? hi - (hi - lo) * p / 100 : lo + (hi - lo) * p / 100);
+      const ret = isNum(now) ? (fromTop ? (hi - now) / (hi - lo) : (now - lo) / (hi - lo)) * 100 : null;
+      return { buy, lo, hi, loT, hiT, now, lvl, ret, fromTop, against: false, counter: true, what };
+    }
     // Aamir 30-Nov: D1 trend against the bias -> how much of the D1 trend leg has been retraced
     // (BUY in a D1 downtrend: last LH -> LL, measured up from the LL; SELL in a D1 uptrend: last HL -> HH, measured down from the HH)
     const ext = Array.isArray(r.d1Fib) ? r.d1Fib[0] : null, fail = r.d1Fail;
@@ -661,13 +682,13 @@
   }
   const zoneOf = (p) => (!isNum(p) ? "" : p < 0 ? "beyond 0 (new extreme)" : p < 23.6 ? "0–23.6" : p < 38.2 ? "23.6–38.2" : p < 50 ? "38.2–50" : p <= 61.8 ? "50–61.8" : p <= 100 ? "61.8–100" : "beyond 100 (leg broken)");
   function fibCell(r, tf) {
-    const L = biasLeg(r, tf), dp = (r.pair.startsWith("XAU") ? 2 : r.pair.endsWith("JPY") ? 3 : 5);
+    const L = biasLeg(r, tf, true), dp = (r.pair.startsWith("XAU") ? 2 : r.pair.endsWith("JPY") ? 3 : 5);
     if (!L) { const p = r[tf + "Pct"]; return isNum(p) && p ? f(p, 0) + "%" : "–"; }
     const rows = (tf === "d1" ? [1, 2, 3, 4] : [2, 3, 4]).map((k) => ({ px: L.lvl(FIBP[k]), o: 1, t: `<span class="mut">${FIBP[k]}</span> ${L.lvl(FIBP[k]).toFixed(dp)}` }));
     if (isNum(L.now)) rows.push({ px: L.now, o: 0, cls: "now", t: `now ${L.now.toFixed(dp)}` });
     rows.sort((a, b) => (b.px - a.px) || (a.o - b.o));
     const good = isNum(L.ret) && L.ret >= 50 && L.ret <= 61.8;
-    return `<div class="fib"><div class="b ${good ? "up" : ""}" title="Fib of the ${L.what}">retraced ${isNum(L.ret) ? f(L.ret, 1) + "%" : "–"}</div><div class="mut" style="font-size:10.5px">${zoneOf(L.ret)}${L.against ? ` · of ${L.what}` : ""}</div>${rows.map((x) => `<div${x.cls ? ` class="${x.cls}"` : ""}>${x.t}</div>`).join("")}<div style="font-size:10.5px;max-width:190px;white-space:normal">${revText(r, tf, true)}</div></div>`;
+    return `<div class="fib"><div class="b ${good ? "up" : ""}" title="Fib of the ${L.what}">retraced ${isNum(L.ret) ? f(L.ret, 1) + "%" : "–"}</div><div class="mut" style="font-size:10.5px">${zoneOf(L.ret)}${L.against || L.counter ? ` · of ${L.what}` : ""}</div>${rows.map((x) => `<div${x.cls ? ` class="${x.cls}"` : ""}>${x.t}</div>`).join("")}<div style="font-size:10.5px;max-width:190px;white-space:normal">${revText(r, tf, true)}</div></div>`;
   }
 
   // First reversal candle in the bias direction since the pullback began (closed bars only; Aamir 30-Nov).
@@ -716,9 +737,9 @@
   function fibLine(w, pair) {
     const r = liveSetup(w, pair); if (!r) return "";
     const dp = pair.startsWith("XAU") ? 2 : pair.endsWith("JPY") ? 3 : 5, parts = [];
-    const H = biasLeg(r, "h1"), D = biasLeg(r, "d1");
+    const H = biasLeg(r, "h1", true), D = biasLeg(r, "d1", true);
     if (H) parts.push(`H1 retraced <b>${f(H.ret, 1)}%</b> (${zoneOf(H.ret)}) · 50 = ${H.lvl(50).toFixed(dp)} · 61.8 = ${H.lvl(61.8).toFixed(dp)}`);
-    if (D) parts.push(`${D.against ? D.what : "D1"} retraced ${f(D.ret, 1)}%`);
+    if (D) parts.push(`${D.against || D.counter ? D.what : "D1"} retraced ${f(D.ret, 1)}%`);
     const rv = [revText(r, "h1"), revText(r, "d1", true)].filter(Boolean).join(" · ");
     return parts.length || rv ? `<div class="fibline">${parts.join(" · ")}${rv ? `<br>${rv}` : ""}</div>` : "";
   }
@@ -729,7 +750,7 @@
     const r = L0.setups.find((x) => x.pair === pair); if (!r || !r.bars) return;
     tf = tf || state.chartTf || "h1"; state.chartTf = tf;
     const bars = (r.bars[tf] || []).filter((b) => Array.isArray(b) && b.length >= 5);
-    const dp = pair.startsWith("XAU") ? 2 : pair.endsWith("JPY") ? 3 : 5, L = biasLeg(r, tf), off = isNum(r.srvOff) ? r.srvOff : 0;
+    const dp = pair.startsWith("XAU") ? 2 : pair.endsWith("JPY") ? 3 : 5, L = biasLeg(r, tf, true), off = isNum(r.srvOff) ? r.srvOff : 0;
     const W = 860, H = 460, padL = 8, padR = 92, padT = 14, padB = 26;
     let svg = `<p class="mut">No ${tf.toUpperCase()} bars in the last update.</p>`;
     if (bars.length) {
@@ -784,9 +805,9 @@
       <h2 style="margin:0">${esc(pair)} <span class="${r.bias === "BUY" ? "up" : "dn"}">${r.bias}</span> <span class="mut" style="font-size:13px">score ${sg(r.score)}</span></h2>
       <p class="mut" style="margin:6px 0 12px">As of the last MT5 update, ${esc(at)} PKT · ${esc(r.status || "")}</p>
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${seg}
-        ${L ? `<span>${L.against ? L.what : tf.toUpperCase()} retraced <b class="${L.ret >= 50 && L.ret <= 61.8 ? "up" : ""}">${f(L.ret, 1)}%</b> <span class="mut">(${zoneOf(L.ret)})</span></span>` : `<span class="mut">No ${tf.toUpperCase()} swing in the bias direction yet.</span>`}</div>
+        ${L ? `<span>${L.against || L.counter ? L.what : tf.toUpperCase()} retraced <b class="${L.ret >= 50 && L.ret <= 61.8 ? "up" : ""}">${f(L.ret, 1)}%</b> <span class="mut">(${zoneOf(L.ret)})</span></span>` : `<span class="mut">No ${tf.toUpperCase()} swing in the bias direction yet.</span>`}</div>
       ${svg}
-      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.against ? " (D1 trend is against the bias, so this shows how much of the D1 trend leg has been retraced)" : ""}.` : ""} Green band = entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Trigger line below = the auto-trader's current status for this pair.</p>
+      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.counter ? ` (${tf.toUpperCase()} trend is against the bias, so the Fib is drawn in the bias direction to plan the entry)` : ""}.` : ""} Green band = entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Trigger line below = the auto-trader's current status for this pair.</p>
       <p style="margin:8px 0 0">${revText(r, tf)}</p>`;
     $("#drawer").classList.add("on");
   }
