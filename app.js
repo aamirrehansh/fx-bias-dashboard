@@ -749,29 +749,36 @@
     const L0 = state.live; if (!L0 || !Array.isArray(L0.setups)) return;
     const r = L0.setups.find((x) => x.pair === pair); if (!r || !r.bars) return;
     tf = tf || state.chartTf || "h1"; state.chartTf = tf;
-    const bars = (r.bars[tf] || []).filter((b) => Array.isArray(b) && b.length >= 5);
+    let bars = (r.bars[tf] || []).filter((b) => Array.isArray(b) && b.length >= 5);
     const dp = pair.startsWith("XAU") ? 2 : pair.endsWith("JPY") ? 3 : 5, L = biasLeg(r, tf, true), off = isNum(r.srvOff) ? r.srvOff : 0;
+    // 16-Dec (Aamir): zoom onto the measured leg (from ~20 bars before it, at least the last 60 bars) so the candles are readable
+    { const MIN = tf === "d1" ? 40 : 60;
+      if (L && bars.length > MIN) { const t = Math.min(L.loT || Infinity, L.hiT || Infinity), k = bars.findIndex((b) => b[0] >= t);
+        if (k > 0) bars = bars.slice(Math.max(0, Math.min(k - 20, bars.length - MIN))); } }
     const W = 860, H = 460, padL = 8, padR = 92, padT = 14, padB = 26;
     let svg = `<p class="mut">No ${tf.toUpperCase()} bars in the last update.</p>`;
     if (bars.length) {
       let lo = Math.min(...bars.map((b) => b[3])), hi = Math.max(...bars.map((b) => b[2]));
       const extra = [];
       if (L) extra.push(L.lo, L.hi);
-      const fail = r[tf + "Fail"]; if (isNum(fail)) extra.push(fail);
       extra.filter(isNum).forEach((v) => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
-      const m = (hi - lo) * 0.04 || 1e-4; lo -= m; hi += m;
-      const n = bars.length, cw = (W - padL - padR) / n;
+      // the trend-fails level only stretches the scale when it is near; far away it is shown as an off-chart note
+      const fail = r[tf + "Fail"], span0 = hi - lo, failIn = isNum(fail) && fail >= lo - span0 * 0.6 && fail <= hi + span0 * 0.6;
+      if (failIn) { lo = Math.min(lo, fail); hi = Math.max(hi, fail); }
+      const m = (hi - lo) * 0.06 || 1e-4; lo -= m; hi += m;
+      const FUT = 8, n = bars.length, cw = (W - padL - padR) / (n + FUT);   // empty bars on the right keep the last candles clear of the labels
+      const labs = [];   // right-axis labels, spread apart below so they never overlap
       const X = (i) => padL + cw * (i + 0.5), Y = (v) => padT + (hi - v) / (hi - lo) * (H - padT - padB);
       const idxOf = (t) => { if (!t) return -1; let k = -1; for (let i = 0; i < n; i++) if (bars[i][0] <= t) k = i; return k; };
       let g = "";
       // Fib levels in the bias direction
       if (L) {
         const i0 = Math.max(0, Math.min(idxOf(L.loT), idxOf(L.hiT)));
-        const zA = Y(L.lvl(50)), zB = Y(L.lvl(61.8));
+        const zA = Y(L.lvl(ZONE[tf][0])), zB = Y(L.lvl(ZONE[tf][1]));
         g += `<rect x="${X(i0)}" y="${Math.min(zA, zB)}" width="${W - padR - X(i0)}" height="${Math.abs(zB - zA)}" fill="var(--upbg)"/>`;
-        FIBP.forEach((p) => { const y = Y(L.lvl(p)); const key = p === 50 || p === 61.8;
+        FIBP.forEach((p) => { const y = Y(L.lvl(p)); const key = p === ZONE[tf][0] || p === 61.8;
           g += `<line x1="${X(i0)}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${p === 0 || p === 100 ? "var(--ink2)" : key ? "var(--up)" : "var(--faint)"}" stroke-width="${key ? 1.2 : 0.8}" ${p === 0 || p === 100 ? "" : 'stroke-dasharray="4 3"'}/>`;
-          g += `<text x="${W - padR + 4}" y="${y + 3.5}" font-size="10.5" fill="var(--ink2)">${p} · ${L.lvl(p).toFixed(dp)}</text>`; });
+          labs.push({ y, t: `${p} · ${L.lvl(p).toFixed(dp)}` }); });
         const iL = idxOf(L.loT), iH = idxOf(L.hiT);
         if (iL >= 0 && iH >= 0) g += `<line x1="${X(iL)}" y1="${Y(L.lo)}" x2="${X(iH)}" y2="${Y(L.hi)}" stroke="var(--gold)" stroke-width="1.4" stroke-dasharray="2 3"/>`;
       }
@@ -787,11 +794,19 @@
         const ly = buyB ? yB + 13 : yT - 6;
         g += `<rect x="${x0}" y="${yT}" width="${x1 - x0}" height="${yB - yT}" fill="none" stroke="${col}" stroke-width="1.5" rx="2" ${fail ? 'stroke-dasharray="3 2"' : ""}/><text x="${(x0 + x1) / 2}" y="${ly}" font-size="10.5" font-weight="700" fill="${col}" text-anchor="middle">${fail ? "failed" : e.strong ? "TRIGGER" : "engulf"}</text>`; });
       // fail level (structure fails / SL beyond) and pending HL/LH
-      if (isNum(fail)) { const y = Y(fail); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--dn)" stroke-width="1" stroke-dasharray="6 4"/><text x="${padL + 4}" y="${y - 4}" font-size="10.5" fill="var(--dn)">${tf.toUpperCase()} trend fails ${fail.toFixed(dp)}</text>`; }
+      if (isNum(fail) && !failIn) { const up = fail > hi, y = up ? padT + 10 : H - padB - 6; g += `<text x="${padL + 4}" y="${y}" font-size="10.5" fill="var(--dn)">${up ? "↑" : "↓"} ${tf.toUpperCase()} trend fails ${fail.toFixed(dp)} (off chart)</text>`; }
+      if (failIn) { const y = Y(fail); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--dn)" stroke-width="1" stroke-dasharray="6 4"/><text x="${padL + 4}" y="${y - 4}" font-size="10.5" fill="var(--dn)">${tf.toUpperCase()} trend fails ${fail.toFixed(dp)}</text>`; }
       const pend = r[tf + "Pend"], ip = idxOf(r[tf + "PendT"]);
       if (isNum(pend) && pend && ip >= 0) g += `<circle cx="${X(ip)}" cy="${Y(pend)}" r="4.5" fill="none" stroke="var(--gold)" stroke-width="2"/><text x="${X(ip) + 7}" y="${Y(pend) + 4}" font-size="10.5" fill="var(--gold)">pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"}</text>`;
       const now = isNum(r.bid) ? r.bid : r.close;
-      if (isNum(now)) { const y = Y(now); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--info)" stroke-width="1"/><rect x="${W - padR + 1}" y="${y - 8}" width="${padR - 2}" height="16" rx="3" fill="var(--info)"/><text x="${W - padR + 5}" y="${y + 4}" font-size="10.5" fill="#06101f" font-weight="700">${now.toFixed(dp)}</text>`; }
+      if (isNum(now)) { const y = Y(now); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--info)" stroke-width="1"/>`; labs.push({ y, now: true, t: now.toFixed(dp) }); }
+      // spread the right-axis labels at least 14 px apart (price box keeps its place when it can), with a tick back to the real level
+      labs.sort((a, b) => a.y - b.y); const GAP = 14;
+      labs.forEach((a, i) => { a.ly = Math.max(a.y, i ? labs[i - 1].ly + GAP : padT); });
+      for (let i = labs.length - 1; i >= 0; i--) { const lim = i === labs.length - 1 ? H - padB : labs[i + 1].ly - GAP; if (labs[i].ly > lim) labs[i].ly = lim; }
+      labs.forEach((a) => { const tick = Math.abs(a.ly - a.y) > 1 ? `<line x1="${W - padR}" y1="${a.y}" x2="${W - padR + 3}" y2="${a.ly}" stroke="var(--faint)" stroke-width="0.8"/>` : "";
+        g += tick + (a.now ? `<rect x="${W - padR + 3}" y="${a.ly - 8}" width="${padR - 4}" height="16" rx="3" fill="var(--info)"/><text x="${W - padR + 7}" y="${a.ly + 4}" font-size="10.5" fill="#06101f" font-weight="700">${a.t}</text>`
+          : `<text x="${W - padR + 6}" y="${a.ly + 3.5}" font-size="10.5" fill="var(--ink2)">${a.t}</text>`); });
       // x labels (bar times are broker server time; shown in PKT)
       const step = Math.ceil(n / 7);
       for (let i = 0; i < n; i += step) { const d = new Date((bars[i][0] - off) * 1000);
@@ -807,7 +822,7 @@
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${seg}
         ${L ? `<span>${L.against || L.counter ? L.what : tf.toUpperCase()} retraced <b class="${L.ret >= 50 && L.ret <= 61.8 ? "up" : ""}">${f(L.ret, 1)}%</b> <span class="mut">(${zoneOf(L.ret)})</span></span>` : `<span class="mut">No ${tf.toUpperCase()} swing in the bias direction yet.</span>`}</div>
       ${svg}
-      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.counter ? ` (${tf.toUpperCase()} trend is against the bias, so the Fib is drawn in the bias direction to plan the entry)` : ""}.` : ""} Green band = entry zone. Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Trigger line below = the auto-trader's current status for this pair.</p>
+      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.counter ? ` (${tf.toUpperCase()} trend is against the bias, so the Fib is drawn in the bias direction to plan the entry)` : ""}.` : ""} Green band = entry zone (${ZONE[tf][0]}–${ZONE[tf][1]}). Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Trigger line below = the auto-trader's current status for this pair.</p>
       <p style="margin:8px 0 0">${revText(r, tf)}</p>`;
     $("#drawer").classList.add("on");
   }
