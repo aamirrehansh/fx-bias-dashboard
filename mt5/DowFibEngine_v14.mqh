@@ -1,40 +1,75 @@
 //+------------------------------------------------------------------+
-//| DowFibEngine_v14.mqh                                              |
-//| v14 = dow_fib_mtf14.pine: + sweep rule (a sweep beyond the last   |
-//|   HL / LH without a trend break becomes the new pending HL / LH;  |
-//|   trend then fails only beyond the swept level), HH / LL never    |
-//|   move back on a successive HL / LH.                              |
-//| Line-by-line MQL5 port of Aamir's TradingView indicator           |
-//| "Dow Fib Structure MTF (Daily + 1H)" (dow_fib_mtf11.pine, v6):    |
-//| the structure ENGINE only (method core / scanExt / feed).         |
+//| DowFibEngine_v14.mqh  (engine = "Dow Fib MTF v3.3 - Mentor        |
+//| Marking 09-12-2026", Aamir 15-Dec-2026)                           |
 //|                                                                   |
-//| New vs the mtf6 port:                                             |
-//|  - seqMode: successive lower highs / higher lows confirm the      |
-//|    previous pending LH / HL even without a new LL / HH.           |
-//|  - trend ends only after brkBars consecutive closes beyond the    |
-//|    last HL / LH by more than brkBuf x ATR(14) of the structure TF |
-//|    (single-candle spikes = sweeps).                               |
-//|  - FibBase(): Fib 100% anchor = newest HL / LH incl. pending      |
-//|    (indicator default "Newest HL / LH (incl. pending)").          |
+//| Same file name and same class / methods as before, so the EAs     |
+//| only need this file pasted over the old one and a Compile.        |
+//| The old engine (dow_fib_mtf14 port) is kept in the repo as        |
+//| DowFibEngine_v14_pre33.mqh.                                       |
 //|                                                                   |
-//| Usage (Aamir's current settings):                                 |
-//|   CDowFibEngine d1(23.6, 3, 730, true, true, 2, 0.5, true);       |
-//|   CDowFibEngine h1(38.2, 5, 120, true, true, 2, 0.5, true);       |
+//| Port of the ENGINE of the TradingView indicator (no drawings):    |
+//|  1. 1H marking starts from the Daily top (downtrend) / bottom     |
+//|     (uptrend). The H1 engine runs its own Daily engine bar by bar |
+//|     exactly like the indicator on a 1H chart.                     |
+//|  2. The low becomes an LL (high an HH) once price retraces the    |
+//|     min % of last LH (or start) -> low, after >= 3 candles and    |
+//|     with a leg >= 3 x ATR. Shallow pullbacks never move the Fib.  |
+//|  3. LH / HL is marked only after that LL / HH breaks (wick) =     |
+//|     extreme of the pullback.                                      |
+//|  4. A pullback that swept the last HL / LH (or sits within        |
+//|     0.3 x ATR of it) is not marked, but the next Fib starts       |
+//|     from it.                                                      |
+//|  5. 1H against the Daily trend ends after two of its levels break |
+//|     and 5 closes stay beyond both.                                |
+//|  6. Otherwise the trend changes only when the last TWO HL / LH    |
+//|     are broken by a close and price sustains (holds, pulls back   |
+//|     the min %, then closes beyond the extreme), or a 3rd level    |
+//|     breaks (5 closes if no 3rd level), or (Daily) 10 closes.      |
+//| New trend starts from the furthest point of the old trend.        |
+//|                                                                   |
+//| Usage (unchanged):                                                |
+//|   CDowFibEngine d1(23.6, 3, 730, true, true, 2, 0.5, true, true); |
+//|   CDowFibEngine h1(38.2, 5, 120, true, true, 2, 0.5, true, true); |
 //|   d1.Build(sym, PERIOD_D1);  h1.Build(sym, PERIOD_H1);            |
-//|   Trend() 1/-1/0 | FailLevel() last HL/LH | Extreme() HH/LL       |
-//|   HasPending() Pending() PendingPct() | OriginPrice() OriginTime() |
-//|   FibBase(true)  = 100% anchor (pending if any, else FailLevel)   |
-//|   FibLevel(pct, true) = price at pct% (0 = HH/LL, 100 = anchor)   |
-//| Old 5-argument constructor still compiles (defaults 2 / 0.5 / on). |
-//| 7-Dec-2026 (Aamir): optional ROLLOVER-WICK FILTER. When           |
-//|   g_DF_RollFix = true, the first H1 bar after server midnight     |
-//|   (daily rollover / week open) counts only from the previous      |
-//|   close to its own close: its spread-spike wicks are ignored, so  |
-//|   they can't make a fake HL / LH. Default false = unchanged.      |
+//| Swing / impulse / close / breakBars / breakBuf / seq / sweep      |
+//| arguments are accepted but no longer used (v3.3 has its own      |
+//| rules, settings below = indicator defaults).                      |
+//|   Trend()       1 / -1 / 0                                        |
+//|   FailLevel()   Fib 100% anchor = last HL / LH, or the swept      |
+//|                 pullback the Fib now starts from (mentor rule 4)  |
+//|   LastLevel()   last MARKED HL / LH (or trend start), table value |
+//|   SecondLevel() 2nd HL / LH (trend at risk beyond)                |
+//|   Extreme()     latest HH / LL (Fib 0%)                           |
+//|   HasPending() Pending() PendingPct()  HL? / LH? once the pullback |
+//|                 reached the min %   PendingIsSweep() = beyond the |
+//|                 last level (will not be marked)                   |
+//|   FibBase(newest) FibLevel(pct, newest)  0% = HH / LL, 100% =     |
+//|                 FailLevel() (newest = pending HL? / LH? instead)  |
+//|   OriginPrice() OriginTime() Atr() BreakLevel() Describe()        |
+//| Rollover-wick filter (g_DF_RollFix, EA input IgnoreRollWicks)     |
+//| still applies to H1 bars.                                         |
 //+------------------------------------------------------------------+
 #property strict
 
 bool g_DF_RollFix = false;   // set by the EA (input IgnoreRollWicks)
+
+// ---- v3.3 rule settings (indicator defaults) ----
+double g_DF_MinLegATR = 3.0;    // Ignore legs smaller than (x ATR)
+bool   g_DF_WickBreak = true;   // LL / HH break confirmed by Wick (false = Close)
+double g_DF_SameTol   = 0.3;    // Same area: do not mark a level closer to the last one than (x ATR)
+int    g_DF_MinBars   = 3;      // Pullback: min candles after the LL / HH
+int    g_DF_WarmN     = 40;     // Bars used to find the first top / bottom (Daily)
+bool   g_DF_SusHold   = true;   // sustain = "Hold, then new high / low" (false = consecutive closes)
+int    g_DF_SusBars   = 5;      // Closes beyond both levels
+bool   g_DF_BackD     = true;   // 1H against the Daily trend: two broken levels are enough
+int    g_DF_SusDay    = 10;     // Daily: closes beyond both broken levels that end the trend
+bool   g_DF_Use3rd    = true;   // Also change trend when the 3rd HL / LH breaks
+bool   g_DF_LinkD1    = true;   // Start 1H marking from the Daily top / bottom
+double g_DF_D1Fib     = 23.6;   // Daily min retracement used for the 1H link
+int    g_DF_D1Days    = 730;    // Daily lookback (days) used for the 1H link
+int    g_DF_H1MinDays = 730;    // 1H lookback floor (indicator default 730)
+bool   g_DF_Logged    = false;
+
 bool DFRollBar(const string sym, const ENUM_TIMEFRAMES tf, const int s)
 {
    if(!g_DF_RollFix || tf != PERIOD_H1) return false;
@@ -78,339 +113,412 @@ void DFFixRates(MqlRates &r[], const ENUM_TIMEFRAMES tf)
    }
 }
 
+//+------------------------------------------------------------------+
+//| CDFEng: one structure engine (Pine type Eng without drawings).   |
+//| Working values are price x trend sign, so up and down trends use |
+//| the same rules (Pine bH / bL / bC).                               |
+//+------------------------------------------------------------------+
+class CDFEng
+{
+public:
+   // settings
+   double   fibMin;
+   int      maxN;        // Daily only: closes beyond both levels that end the trend (0 = off)
+   bool     linked;      // 1H linked to the Daily (no warm start of its own)
+   int      dt;          // Daily trend (linked engines)
+   // structure-bar history
+   double   hs[], ls[], cs[], ats[];
+   datetime hts[], lts[];
+   int      n;
+   double   atr;
+   // trend state
+   int      trend;
+   bool     fromWindow;
+   int      oIdx;
+   double   oPx;
+   double   ks[];        // trend start, then every marked HL / LH (working values)
+   datetime kT[];        // their times (for the Daily -> 1H link fallback)
+   double   anc;  int ancIdx;     // Fib start
+   double   ext;  int extIdx;     // Fib end (HH / LL)
+   bool     hasPb; double pb; int pbIdx;   // deepest point of the pullback
+   bool     def;                  // HH / LL defined (retracement reached)
+   double   top;  int topIdx;     // furthest point of the trend
+   bool     su, suDef; int suN;
+   double   suP;  bool hasSuR; double suR;
+   bool     evTurn;               // a trend started / changed during the last call
+
+   CDFEng() { Init(23.6, 0, false); }
+
+   void Init(double fib, int mx, bool lnk)
+   {
+      fibMin = fib; maxN = mx; linked = lnk; dt = 0;
+      n = 0; atr = 0;
+      ArrayResize(hs, 0); ArrayResize(ls, 0); ArrayResize(cs, 0); ArrayResize(ats, 0);
+      ArrayResize(hts, 0); ArrayResize(lts, 0);
+      ArrayResize(ks, 0); ArrayResize(kT, 0);
+      trend = 0; fromWindow = false; oIdx = 0; oPx = 0;
+      anc = 0; ancIdx = 0; ext = 0; extIdx = 0;
+      hasPb = false; pb = 0; pbIdx = -1; def = false;
+      top = 0; topIdx = 0;
+      su = false; suDef = false; suN = 0; suP = 0; hasSuR = false; suR = 0;
+      evTurn = false;
+   }
+
+   double BH(int i) const { return trend == 1 ? hs[i] : -ls[i]; }
+   double BL(int i) const { return trend == 1 ? ls[i] : -hs[i]; }
+   double BC(int i) const { return trend * cs[i]; }
+   double LastK()   const { int m = ArraySize(ks); return m > 0 ? ks[m - 1] : 0.0; }
+   // n-th latest HL / LH of the current trend (0 = last); the trend start is the oldest one
+   double LvlBack(int k) const { int m = ArraySize(ks); if(m == 0) return 0.0; return ks[MathMax(m - 1 - k, 0)]; }
+
+   void PushK(double v, datetime t)
+   {
+      int m = ArraySize(ks);
+      ArrayResize(ks, m + 1, 64); ArrayResize(kT, m + 1, 64);
+      ks[m] = v; kT[m] = t;
+   }
+
+   // Pine: method core - one structure bar of the active trend (no trend-change check)
+   void Core(int i)
+   {
+      double h = BH(i), l = BL(i), c = BC(i);
+      if(h > top) { top = h; topIdx = i; }
+      if(def)
+      {
+         if(hasPb && l < pb) { pb = l; pbIdx = i; }
+         if((g_DF_WickBreak ? h : c) > ext && hasPb)
+         {
+            // HH broken -> the pullback low is the HL, unless it swept the last HL
+            if(pb > LastK() + g_DF_SameTol * ats[i])
+               PushK(pb, trend == 1 ? lts[pbIdx] : hts[pbIdx]);
+            // the next Fib starts from this low, marked or swept
+            anc = pb; ancIdx = pbIdx;
+            // new leg: highest point since that low, then the pullback after it
+            int p0 = pbIdx;
+            ext = BH(p0); extIdx = p0;
+            for(int k = p0; k <= i; k++) if(BH(k) > ext) { ext = BH(k); extIdx = k; }
+            hasPb = false; pbIdx = -1;
+            if(extIdx < i)
+               for(int k = extIdx + 1; k <= i; k++)
+                  if(!hasPb || BL(k) < pb) { pb = BL(k); pbIdx = k; hasPb = true; }
+            def = false;
+         }
+      }
+      else if(h > ext)
+      {
+         ext = h; extIdx = i; hasPb = false; pbIdx = -1;
+      }
+      else if(!hasPb || l < pb)
+      {
+         pb = l; pbIdx = i; hasPb = true;
+      }
+      // HH / LL is defined once the pullback reaches the min retracement of last HL / LH -> HH / LL
+      if(!def && hasPb)
+      {
+         double leg = ext - anc;
+         if(leg > 0 && leg >= g_DF_MinLegATR * ats[i] && pbIdx - extIdx >= g_DF_MinBars && (ext - pb) / leg * 100.0 >= fibMin)
+            def = true;
+      }
+   }
+
+   // Pine: method begin - start a trend at bar i (its bottom for an uptrend, its top for a downtrend)
+   void Begin(int dir, int i)
+   {
+      trend = dir;
+      bool up = (dir == 1);
+      oIdx = i;
+      oPx  = up ? ls[i] : hs[i];
+      anc = BL(i); ancIdx = i;
+      ext = BH(i); extIdx = i;
+      hasPb = false; pbIdx = -1; def = false;
+      top = ext; topIdx = i;
+      su = false; suDef = false; suN = 0;
+      ArrayResize(ks, 0); ArrayResize(kT, 0);
+      PushK(anc, up ? lts[i] : hts[i]);
+   }
+
+   // Pine: method ended - two HL / LH broken by a close and price sustains beyond them
+   bool Ended(int i)
+   {
+      bool   r = false;
+      double h = BH(i), l = BL(i), c = BC(i);
+      double two = LvlBack(1);
+      if(!(c < two))
+      {
+         su = false; suDef = false; suN = 0;
+      }
+      else
+      {
+         suN++;
+         if(!su)
+         {
+            su = true; suDef = false;
+            suP = hasPb ? MathMin(pb, l) : l;
+            hasSuR = false;
+         }
+         else if(suDef)
+            r = (g_DF_SusHold && c < suP);
+         else if(l < suP)
+         {
+            suP = l; hasSuR = false;
+         }
+         else
+         {
+            suR = hasSuR ? MathMax(suR, h) : h; hasSuR = true;
+            double den = top - suP;
+            if(den > 0 && (suR - suP) / den * 100.0 >= fibMin) suDef = true;
+         }
+         if(!g_DF_SusHold && suN >= g_DF_SusBars) r = true;
+         if(maxN > 0 && suN >= maxN) r = true;
+         if(g_DF_BackD && dt != 0 && trend != dt && suN >= g_DF_SusBars) r = true;
+         double three = LvlBack(2);
+         if(g_DF_Use3rd && (ArraySize(ks) > 2 ? c < three : suN >= g_DF_SusBars)) r = true;
+      }
+      return r;
+   }
+
+   // Pine: method process
+   void Process(int i)
+   {
+      Core(i);
+      if(Ended(i))
+      {
+         // the new trend starts from the furthest point of the old one; mark it again from there
+         int old = trend, i0 = topIdx;
+         fromWindow = false;
+         Begin(-old, i0);
+         evTurn = true;
+         for(int k = i0 + 1; k <= i; k++) Core(k);
+      }
+   }
+
+   // Pine: method startFrom - begin at bar i and mark everything after it
+   void StartFrom(int dir, int i, bool win)
+   {
+      fromWindow = win;
+      Begin(dir, i);
+      for(int k = i + 1; k <= n - 1; k++) Process(k);
+   }
+
+   datetime OriginT() const { return n > 0 ? (trend == 1 ? lts[oIdx] : hts[oIdx]) : 0; }
+
+   // Pine: method linkTo - 1H marking starts from the Daily top / bottom
+   void LinkTo(const CDFEng &d)
+   {
+      if(n <= 0 || d.trend == 0) return;
+      bool up = (d.trend == 1);
+      datetime t0 = d.OriginT();
+      long day = 86400;
+      int at = -1;
+      if((long)lts[0] <= (long)t0 + day)
+      {
+         // the Daily start is inside the loaded history: use the true bottom / top since then
+         at = n - 1;
+         for(int k = n - 1; k >= 0; k--)
+         {
+            if((up ? lts[k] : hts[k]) < t0) break;
+            if(up ? ls[k] <= ls[at] : hs[k] >= hs[at]) at = k;
+         }
+      }
+      else if(ArraySize(d.kT) > 0)
+      {
+         // the Daily start is older than the loaded history: start from the oldest Daily HL / LH inside it
+         long tl = -1;
+         for(int k = 0; k < ArraySize(d.kT); k++)
+            if((long)d.kT[k] >= (long)lts[0] && (tl < 0 || (long)d.kT[k] < tl)) tl = (long)d.kT[k];
+         if(tl >= 0)
+            for(int k = 0; k < n; k++)
+            {
+               long tk = (long)(up ? lts[k] : hts[k]);
+               if(tk >= tl + day) break;
+               if(tk >= tl && (at == -1 || (up ? ls[k] < ls[at] : hs[k] > hs[at]))) at = k;
+            }
+      }
+      if(at >= 0)
+      {
+         dt = d.trend;
+         StartFrom(d.trend, at, false);
+      }
+   }
+
+   // Pine: method feed - one completed structure bar
+   void Feed(double h, double l, double c, datetime hT, datetime lT, datetime startT)
+   {
+      if(hT < startT) return;
+      int    m  = n;
+      double pc = m > 0 ? cs[m - 1] : c;
+      double tr = MathMax(h - l, MathMax(MathAbs(h - pc), MathAbs(l - pc)));
+      atr = m > 0 ? (atr * 13.0 + tr) / 14.0 : tr;
+      ArrayResize(hs, m + 1, 4096); ArrayResize(ls, m + 1, 4096); ArrayResize(cs, m + 1, 4096); ArrayResize(ats, m + 1, 4096);
+      ArrayResize(hts, m + 1, 4096); ArrayResize(lts, m + 1, 4096);
+      hs[m] = h; ls[m] = l; cs[m] = c; hts[m] = hT; lts[m] = lT; ats[m] = atr;
+      n = m + 1;
+      if(trend != 0)
+         Process(m);
+      else if(!linked && m + 1 >= g_DF_WarmN)
+      {
+         // first trend: from the earlier of the highest high / lowest low of the first bars
+         int iH = 0, iL = 0;
+         for(int k = 1; k <= m; k++)
+         {
+            if(hs[k] > hs[iH]) iH = k;
+            if(ls[k] < ls[iL]) iL = k;
+         }
+         StartFrom(iL < iH ? 1 : -1, MathMin(iH, iL), true);
+         evTurn = true;
+      }
+   }
+};
+
+//+------------------------------------------------------------------+
+//| CDowFibEngine: same public methods as before.                    |
+//+------------------------------------------------------------------+
 class CDowFibEngine
 {
 private:
-   // settings
    double   m_fibMin;
-   int      m_sw;
    int      m_days;
-   bool     m_useImp;     // "Last impulse" (true) vs "Last HL / LH (whole leg)"
-   bool     m_brkClose;   // "Close" (true) vs "Wick"
-   int      m_brkBars;    // closes beyond HL / LH to end trend
-   double   m_brkBuf;     // break buffer x ATR
-   bool     m_seq;        // successive lower highs / higher lows count
-   bool     m_sweepRule;  // v14: sweep beyond last HL / LH becomes the new pending HL / LH
-   bool     m_pendSweep;
-   // structure-bar history
-   double   m_hs[], m_ls[], m_cs[];
-   datetime m_hts[], m_lts[];
-   int      m_n;
-   // trend state
-   int      m_trend;
-   bool     m_fromWindow;
-   int      m_oIdx;
-   double   m_oPx;
-   double   m_legLow;  int m_legLowIdx;
-   double   m_legHigh; int m_legHighIdx;
-   double   m_impLow, m_impHigh;
-   bool     m_hasMn;   double m_mn; int m_mnIdx;
-   bool     m_hasMx;   double m_mx; int m_mxIdx;
-   bool     m_hasPend; double m_pend; int m_pendIdx; double m_pendRet;
-   bool     m_hasPX;   double m_pX;   int m_pXIdx;
-   bool     m_hasAtr;  double m_atr;
-   int      m_brkCnt;
+   CDFEng   m_e;
 
-   void Push(double h, double l, double c, datetime hT, datetime lT)
+   static bool LoadRates(const string sym, const ENUM_TIMEFRAMES tf, const datetime from, const datetime to, MqlRates &r[])
    {
-      ArrayResize(m_hs, m_n + 1, 1024); ArrayResize(m_ls, m_n + 1, 1024); ArrayResize(m_cs, m_n + 1, 1024);
-      ArrayResize(m_hts, m_n + 1, 1024); ArrayResize(m_lts, m_n + 1, 1024);
-      m_hs[m_n] = h; m_ls[m_n] = l; m_cs[m_n] = c; m_hts[m_n] = hT; m_lts[m_n] = lT;
-      m_n++;
+      ArraySetAsSeries(r, false);
+      ResetLastError();
+      int got = CopyRates(sym, tf, from, to, r);
+      return (got > 0);
    }
 
-   // Pine: method scanExt - extreme reached since the pending HL / LH
-   void ScanExt(int i)
-   {
-      m_hasPX = false; m_pX = 0; m_pXIdx = -1;
-      if(m_hasPend && m_pendIdx >= 0 && m_pendIdx < i)
-      {
-         for(int k = m_pendIdx + 1; k <= i; k++)
-         {
-            double v = (m_trend == 1) ? m_hs[k] : m_ls[k];
-            if(!m_hasPX || (m_trend == 1 ? v > m_pX : v < m_pX))
-            { m_pX = v; m_pXIdx = k; m_hasPX = true; }
-         }
-      }
-   }
-
-   // Pine: method core(Eng e, int i) - one structure bar of the active trend
-   void Core(int i)
-   {
-      int    sw = m_sw;
-      double h  = m_hs[i];
-      double l  = m_ls[i];
-      double c  = m_cs[i];
-      double uS = m_brkClose ? c : h;
-      double dS = m_brkClose ? c : l;
-      int    pi = i - sw;
-      bool   isPH = false, isPL = false;
-      if(pi - sw >= 0)
-      {
-         isPH = true; isPL = true;
-         double ph0 = m_hs[pi], pl0 = m_ls[pi];
-         for(int j = 1; j <= sw; j++)
-         {
-            if(m_hs[pi - j] >= ph0 || m_hs[pi + j] > ph0) isPH = false;
-            if(m_ls[pi - j] <= pl0 || m_ls[pi + j] < pl0) isPL = false;
-         }
-      }
-      if(m_trend == 1)
-      {
-         // pullback low -> pending HL if it retraced at least fibMin
-         if(isPL && pi > m_legHighIdx && m_ls[pi] > m_legLow)
-         {
-            double p = m_ls[pi];
-            if(m_seq && m_hasPend && p > m_pend && pi > m_pendIdx && m_hasPX && m_pXIdx < pi && m_pX > m_pend)
-            {
-               // successive higher low: previous pending low becomes an HL
-               double r2 = (m_pX - p) / (m_pX - m_pend) * 100.0;
-               if(r2 >= m_fibMin)
-               {
-                  m_legLow = m_pend; m_legLowIdx = m_pendIdx; m_impLow = m_pend;
-                  if(m_pX > m_legHigh) { m_legHigh = m_pX;  m_legHighIdx = m_pXIdx; }
-                  m_hasMn = false;
-                  m_pend = p; m_pendIdx = pi; m_pendRet = r2; m_hasPend = true; m_pendSweep = false;
-                  ScanExt(i);
-               }
-            }
-            else
-            {
-               double bs  = m_useImp ? m_impLow : m_legLow;
-               double rng = m_legHigh - bs;
-               double ret = rng > 0 ? (m_legHigh - p) / rng * 100.0 : 0.0;
-               if(ret >= m_fibMin && (!m_hasPend || p < m_pend))
-               {
-                  m_pend = p; m_pendIdx = pi; m_pendRet = ret; m_hasPend = true; m_pendSweep = false;
-                  ScanExt(i);
-               }
-            }
-         }
-         else if(m_sweepRule && isPL && pi > m_legHighIdx && m_ls[pi] <= m_legLow && (!m_hasPend || m_ls[pi] < m_pend))
-         {
-            // sweep below the last HL without a trend break -> swept low is the new pending HL
-            double p = m_ls[pi];
-            if(m_hasPend && !m_pendSweep) { m_legLow = m_pend; m_legLowIdx = m_pendIdx; }
-            double rng = m_legHigh - m_legLow;
-            m_pendRet = rng > 0 ? (m_legHigh - p) / rng * 100.0 : 0.0;
-            m_pend = p; m_pendIdx = pi; m_pendSweep = true; m_hasPend = true;
-            ScanExt(i);
-         }
-         if(m_hasPend)
-         {
-            // break of the HH confirms the HL
-            if(uS > m_legHigh)
-            {
-               m_legLow = m_pend; m_legLowIdx = m_pendIdx; m_impLow = m_pend;
-               m_hasMn = false; m_hasPend = false; m_pendSweep = false; m_pendIdx = -1;
-               m_legHigh = h; m_legHighIdx = i;
-            }
-         }
-         else if(h > m_legHigh)
-         {
-            if(m_hasMn && m_mnIdx - m_legHighIdx >= sw && m_mn > m_legLow) m_impLow = m_mn;
-            m_legHigh = h; m_legHighIdx = i; m_hasMn = false;
-         }
-         if(m_legHighIdx != i && (!m_hasMn || l < m_mn)) { m_mn = l; m_mnIdx = i; m_hasMn = true; }
-         if(m_hasPend && i > m_pendIdx && (!m_hasPX || h > m_pX)) { m_pX = h; m_pXIdx = i; m_hasPX = true; }
-      }
-      else if(m_trend == -1)
-      {
-         // pullback high -> pending LH if it retraced at least fibMin
-         if(isPH && pi > m_legLowIdx && m_hs[pi] < m_legHigh)
-         {
-            double p = m_hs[pi];
-            if(m_seq && m_hasPend && p < m_pend && pi > m_pendIdx && m_hasPX && m_pXIdx < pi && m_pX < m_pend)
-            {
-               // successive lower high: previous pending high becomes an LH
-               double r2 = (p - m_pX) / (m_pend - m_pX) * 100.0;
-               if(r2 >= m_fibMin)
-               {
-                  m_legHigh = m_pend; m_legHighIdx = m_pendIdx; m_impHigh = m_pend;
-                  if(m_pX < m_legLow) { m_legLow = m_pX;    m_legLowIdx = m_pXIdx; }
-                  m_hasMx = false;
-                  m_pend = p; m_pendIdx = pi; m_pendRet = r2; m_hasPend = true; m_pendSweep = false;
-                  ScanExt(i);
-               }
-            }
-            else
-            {
-               double bs  = m_useImp ? m_impHigh : m_legHigh;
-               double rng = bs - m_legLow;
-               double ret = rng > 0 ? (p - m_legLow) / rng * 100.0 : 0.0;
-               if(ret >= m_fibMin && (!m_hasPend || p > m_pend))
-               {
-                  m_pend = p; m_pendIdx = pi; m_pendRet = ret; m_hasPend = true; m_pendSweep = false;
-                  ScanExt(i);
-               }
-            }
-         }
-         else if(m_sweepRule && isPH && pi > m_legLowIdx && m_hs[pi] >= m_legHigh && (!m_hasPend || m_hs[pi] > m_pend))
-         {
-            // sweep above the last LH without a trend break -> swept high is the new pending LH
-            double p = m_hs[pi];
-            if(m_hasPend && !m_pendSweep) { m_legHigh = m_pend; m_legHighIdx = m_pendIdx; }
-            double rng = m_legHigh - m_legLow;
-            m_pendRet = rng > 0 ? (p - m_legLow) / rng * 100.0 : 0.0;
-            m_pend = p; m_pendIdx = pi; m_pendSweep = true; m_hasPend = true;
-            ScanExt(i);
-         }
-         if(m_hasPend)
-         {
-            // break of the LL confirms the LH
-            if(dS < m_legLow)
-            {
-               m_legHigh = m_pend; m_legHighIdx = m_pendIdx; m_impHigh = m_pend;
-               m_hasMx = false; m_hasPend = false; m_pendSweep = false; m_pendIdx = -1;
-               m_legLow = l; m_legLowIdx = i;
-            }
-         }
-         else if(l < m_legLow)
-         {
-            if(m_hasMx && m_mxIdx - m_legLowIdx >= sw && m_mx < m_legHigh) m_impHigh = m_mx;
-            m_legLow = l; m_legLowIdx = i; m_hasMx = false;
-         }
-         if(m_legLowIdx != i && (!m_hasMx || h > m_mx)) { m_mx = h; m_mxIdx = i; m_hasMx = true; }
-         if(m_hasPend && i > m_pendIdx && (!m_hasPX || l < m_pX)) { m_pX = l; m_pXIdx = i; m_hasPX = true; }
-      }
-   }
-
-   // Pine: method feed(...) - one completed structure bar
-   void Feed(double h, double l, double c, datetime hT, datetime lT, datetime startT)
-   {
-      if(m_trend == 0)
-      {
-         if(hT >= startT)
-         {
-            Push(h, l, c, hT, lT);
-            m_trend = 1; m_fromWindow = true;
-            m_oIdx = 0; m_oPx = l;
-            m_legLow = l; m_legLowIdx = 0;
-            m_legHigh = h; m_legHighIdx = 0;
-            m_impLow = l;
-            m_atr = h - l; m_hasAtr = true;
-         }
-         return;
-      }
-      Push(h, l, c, hT, lT);
-      int i = m_n - 1;
-      double pc = m_cs[i - 1];
-      double tr = MathMax(h - l, MathMax(MathAbs(h - pc), MathAbs(l - pc)));
-      m_atr = m_hasAtr ? (m_atr * 13.0 + tr) / 14.0 : tr; m_hasAtr = true;
-      Core(i);
-      double uS  = m_brkClose ? c : h;
-      double dS  = m_brkClose ? c : l;
-      double buf = m_brkBuf * m_atr;
-      bool   swp   = m_pendSweep && m_hasPend;
-      double lvlLo = swp ? MathMin(m_pend, m_legLow) : m_legLow;
-      double lvlHi = swp ? MathMax(m_pend, m_legHigh) : m_legHigh;
-      bool beyond = (m_trend == 1) ? (dS < lvlLo - buf) : (uS > lvlHi + buf);
-      m_brkCnt = beyond ? m_brkCnt + 1 : 0;
-      // trend change (CHoCH) -> new trend starts from the latest HH / LL, replay from there
-      if(m_trend == 1 && m_brkCnt >= m_brkBars)
-      {
-         m_brkCnt = 0;
-         m_trend = -1; m_fromWindow = false;
-         m_oIdx = m_legHighIdx; m_oPx = m_legHigh;
-         m_legHigh = m_oPx; m_legHighIdx = m_oIdx;
-         m_legLow = m_ls[m_oIdx]; m_legLowIdx = m_oIdx;
-         m_impHigh = m_oPx;
-         m_hasMx = false; m_hasPend = false; m_pendSweep = false; m_pendIdx = -1;
-         for(int k = m_oIdx + 1; k <= i; k++) Core(k);
-      }
-      else if(m_trend == -1 && m_brkCnt >= m_brkBars)
-      {
-         m_brkCnt = 0;
-         m_trend = 1; m_fromWindow = false;
-         m_oIdx = m_legLowIdx; m_oPx = m_legLow;
-         m_legLow = m_oPx; m_legLowIdx = m_oIdx;
-         m_legHigh = m_hs[m_oIdx]; m_legHighIdx = m_oIdx;
-         m_impLow = m_oPx;
-         m_hasMn = false; m_hasPend = false; m_pendSweep = false; m_pendIdx = -1;
-         for(int k = m_oIdx + 1; k <= i; k++) Core(k);
-      }
-   }
+   static datetime DayOf(const datetime t) { long v = (long)t; return (datetime)(v - v % 86400); }
 
 public:
    CDowFibEngine(double fibMin, int swingBars, int lookbackDays, bool lastImpulse, bool breakByClose,
                  int breakBars = 2, double breakBufAtr = 0.5, bool seqMode = true, bool sweepRule = true)
    {
-      m_fibMin = fibMin; m_sw = swingBars; m_days = lookbackDays;
-      m_useImp = lastImpulse; m_brkClose = breakByClose;
-      m_brkBars = MathMax(1, breakBars); m_brkBuf = MathMax(0.0, breakBufAtr); m_seq = seqMode; m_sweepRule = sweepRule;
-      Reset();
+      m_fibMin = fibMin; m_days = lookbackDays;
+      m_e.Init(fibMin, 0, false);
    }
 
-   void Reset()
-   {
-      m_n = 0;
-      ArrayResize(m_hs, 0); ArrayResize(m_ls, 0); ArrayResize(m_cs, 0); ArrayResize(m_hts, 0); ArrayResize(m_lts, 0);
-      m_trend = 0; m_fromWindow = false; m_oIdx = 0; m_oPx = 0;
-      m_legLow = 0; m_legLowIdx = 0; m_legHigh = 0; m_legHighIdx = 0;
-      m_impLow = 0; m_impHigh = 0;
-      m_hasMn = false; m_mn = 0; m_mnIdx = 0;
-      m_hasMx = false; m_mx = 0; m_mxIdx = 0;
-      m_hasPend = false; m_pend = 0; m_pendIdx = -1; m_pendRet = 0; m_pendSweep = false;
-      m_hasPX = false; m_pX = 0; m_pXIdx = -1;
-      m_hasAtr = false; m_atr = 0; m_brkCnt = 0;
-   }
+   void Reset() { m_e.Init(m_fibMin, 0, false); }
 
    // Rebuild from closed bars of symbol/tf inside the lookback window. false = not enough history.
-   // asOf (server time, 0 = now): use only bars fully closed by then (for checking against a past TradingView reading)
+   // asOf (server time, 0 = now): use only bars fully closed by then.
+   // D1 (and above): Daily engine on its own. H1 (and below): the 1H engine runs together with a Daily
+   // engine, bar by bar, as the indicator does on a 1H chart (1H marking starts from the Daily top / bottom).
    bool Build(string symbol, ENUM_TIMEFRAMES tf, datetime asOf = 0)
    {
-      Reset();
+      if(!g_DF_Logged) { g_DF_Logged = true; Print("DowFibEngine: Dow Fib MTF v3.3 mentor marking (15-Dec-2026)"); }
       // Pine: start = last_bar_time - days. Aamir reads the table on a 1H chart, so last_bar_time = current H1 bar.
       datetime lastT = iTime(symbol, PERIOD_H1, 0);
       if(asOf > 0) { int sh = iBarShift(symbol, PERIOD_H1, asOf, false); lastT = (sh >= 0 ? iTime(symbol, PERIOD_H1, sh) : asOf); }
       if(lastT <= 0) lastT = iTime(symbol, tf, 0);
       if(lastT <= 0) return false;
       int per = PeriodSeconds(tf);
-      datetime startT = lastT - (datetime)((long)m_days * 86400);
-      int oldest = iBarShift(symbol, tf, startT, false);
-      int bars = Bars(symbol, tf);
-      if(oldest < 0 || oldest >= bars) oldest = bars - 1;
-      for(int s = oldest; s >= 1; s--)
+      datetime endT = (asOf > 0 ? asOf : lastT + per);
+
+      if(tf >= PERIOD_D1 || !g_DF_LinkD1)
       {
-         datetime t = iTime(symbol, tf, s);
-         double h = DFHigh(symbol, tf, s), l = DFLow(symbol, tf, s), c = iClose(symbol, tf, s);   // 7-Dec: rollover-wick filter (off unless g_DF_RollFix)
-         if(t <= 0 || h <= 0) continue;
-         if(asOf > 0 && t + per > asOf) break;              // bar not closed yet at asOf
-         Feed(h, l, c, t, t, startT);
+         m_e.Init(m_fibMin, tf >= PERIOD_D1 ? g_DF_SusDay : 0, false);
+         datetime startT = lastT - (datetime)((long)m_days * 86400);
+         MqlRates r[];
+         if(!LoadRates(symbol, tf, startT - per, endT, r)) return false;
+         DFFixRates(r, tf);
+         datetime cur = iTime(symbol, tf, 0);
+         for(int k = 0; k < ArraySize(r); k++)
+         {
+            datetime t = r[k].time;
+            if(t <= 0 || r[k].high <= 0) continue;
+            if(asOf > 0) { if(t + per > asOf) break; }       // bar not closed yet at asOf
+            else if(t >= cur) break;                         // forming bar
+            m_e.Feed(r[k].high, r[k].low, r[k].close, t, t, startT);
+         }
+         return (m_e.trend != 0);
       }
-      return (m_trend != 0);
+
+      // ---- 1H linked to the Daily ----
+      int days = MathMax(m_days, g_DF_H1MinDays);
+      datetime hStart = lastT - (datetime)((long)days * 86400);
+      datetime dStart = lastT - (datetime)((long)g_DF_D1Days * 86400);
+      MqlRates hr[], dr[];
+      if(!LoadRates(symbol, tf, hStart - per, lastT, hr)) return false;     // chart bars up to the current one
+      if(!LoadRates(symbol, PERIOD_D1, dStart - 86400, lastT, dr)) return false;
+      DFFixRates(hr, tf);
+      CDFEng d;
+      d.Init(g_DF_D1Fib, g_DF_SusDay, false);
+      m_e.Init(m_fibMin, 0, true);
+      int nh = ArraySize(hr), nd = ArraySize(dr), dp = 0;
+      // Daily bars older than the first 1H bar
+      datetime firstDay = (nh > 0 ? DayOf(hr[0].time) : lastT);
+      bool turned = false;
+      while(dp < nd && dr[dp].time < firstDay)
+      {
+         d.evTurn = false;
+         if(dr[dp].high > 0) d.Feed(dr[dp].high, dr[dp].low, dr[dp].close, dr[dp].time, dr[dp].time, dStart);
+         turned = turned || d.evTurn;
+         dp++;
+      }
+      for(int j = 0; j < nh; j++)
+      {
+         if(hr[j].time > lastT) break;
+         if(j > 0)
+         {
+            datetime prevDay = DayOf(hr[j-1].time);
+            datetime thisDay = DayOf(hr[j].time);
+            if(thisDay != prevDay)
+               while(dp < nd && dr[dp].time <= prevDay)
+               {
+                  d.evTurn = false;
+                  if(dr[dp].high > 0) d.Feed(dr[dp].high, dr[dp].low, dr[dp].close, dr[dp].time, dr[dp].time, dStart);
+                  turned = turned || d.evTurn;
+                  dp++;
+               }
+         }
+         m_e.dt = d.trend;
+         if(j > 0 && hr[j-1].high > 0)
+            m_e.Feed(hr[j-1].high, hr[j-1].low, hr[j-1].close, hr[j-1].time, hr[j-1].time, hStart);
+         if(turned || m_e.trend == 0)
+            m_e.LinkTo(d);
+         turned = false;
+      }
+      return (m_e.trend != 0);
    }
 
-   int      Trend()       const { return m_trend; }
-   double   FailLevel()   const { return (m_pendSweep && m_hasPend) ? m_pend : (m_trend == 1 ? m_legLow : m_legHigh); }   // table "Last HL / LH (fails beyond)"
-   bool     PendingIsSweep() const { return m_pendSweep && m_hasPend; }
-   double   Extreme()     const { return m_trend == 1 ? m_legHigh : m_legLow; }   // Latest HH / LL
-   bool     HasPending()  const { return m_hasPend; }
-   double   Pending()     const { return m_hasPend ? m_pend : 0.0; }
-   double   PendingPct()  const { return m_hasPend ? m_pendRet : 0.0; }
-   double   OriginPrice() const { return m_oPx; }
-   datetime OriginTime()  const { return (m_n > 0) ? (m_trend == 1 ? m_lts[m_oIdx] : m_hts[m_oIdx]) : 0; }
-   double   Atr()         const { return m_atr; }                                  // ATR(14) of the structure TF
-   double   BreakLevel()  const                                                     // trend really ends beyond this (fail +/- buffer)
-   { return m_trend == 1 ? FailLevel() - m_brkBuf * m_atr : FailLevel() + m_brkBuf * m_atr; }
-   // Fib 100% anchor: "Newest HL / LH (incl. pending)" when newest = true, else last confirmed HL / LH
-   double   FibBase(bool newest = true) const { return (newest && m_hasPend && !m_pendSweep) ? m_pend : (m_trend == 1 ? m_legLow : m_legHigh); }
+   int      Trend()       const { return m_e.trend; }
+   // Fib 100% anchor: last HL / LH, or the swept pullback the next Fib starts from
+   double   FailLevel()   const { return m_e.trend * m_e.anc; }
+   double   LastLevel()   const { return m_e.trend * m_e.LvlBack(0); }
+   double   SecondLevel() const { return m_e.trend * m_e.LvlBack(1); }
+   bool     HasPending()  const { return m_e.trend != 0 && m_e.def && m_e.hasPb; }
+   bool     PendingIsSweep() const { return HasPending() && m_e.pb <= m_e.LastK(); }
+   double   Extreme()     const { return m_e.trend * m_e.ext; }   // Latest HH / LL
+   double   Pending()     const { return HasPending() ? m_e.trend * m_e.pb : 0.0; }
+   double   PendingPct()  const
+   {
+      if(!HasPending()) return 0.0;
+      double leg = m_e.ext - m_e.anc;
+      return leg > 0 ? (m_e.ext - m_e.pb) / leg * 100.0 : 0.0;
+   }
+   double   OriginPrice() const { return m_e.oPx; }
+   datetime OriginTime()  const { return m_e.OriginT(); }
+   double   Atr()         const { return m_e.atr; }               // ATR(14) of the structure TF
+   double   BreakLevel()  const { return SecondLevel(); }         // trend at risk beyond the 2nd HL / LH
+   double   FibBase(bool newest = true) const { return (newest && HasPending() && !PendingIsSweep()) ? Pending() : FailLevel(); }
    // price at pct% of the Fib (0% = latest HH / LL, 100% = anchor), same formula as the indicator
    double   FibLevel(double pct, bool newest = true) const
    {
-      double ext = Extreme(), base = FibBase(newest);
-      return (m_trend == 1) ? ext - (ext - base) * pct / 100.0 : ext + (base - ext) * pct / 100.0;
+      double ex = Extreme(), base = FibBase(newest);
+      return (m_e.trend == 1) ? ex - (ex - base) * pct / 100.0 : ex + (base - ex) * pct / 100.0;
    }
    string   Describe(int digits) const
    {
-      if(m_trend == 0) return "no structure";
-      return StringFormat("%s since %s @ %s%s | fails beyond %s | latest %s %s | pending %s",
-                          m_trend == 1 ? "UPTREND" : "DOWNTREND", TimeToString(OriginTime(), TIME_DATE),
-                          DoubleToString(m_oPx, digits), m_fromWindow ? " (lookback)" : "",
-                          DoubleToString(FailLevel(), digits),
-                          m_trend == 1 ? "HH" : "LL", DoubleToString(Extreme(), digits),
-                          m_hasPend ? DoubleToString(m_pend, digits) + StringFormat(" %.1f%%", m_pendRet)
-                                    : StringFormat("none (<%.1f%%)", m_fibMin));
+      if(m_e.trend == 0) return "no structure";
+      return StringFormat("%s since %s @ %s%s | last %s %s | 2nd %s | fib from %s | latest %s %s | pending %s",
+                          m_e.trend == 1 ? "UPTREND" : "DOWNTREND", TimeToString(OriginTime(), TIME_DATE),
+                          DoubleToString(m_e.oPx, digits), m_e.fromWindow ? " (lookback)" : "",
+                          m_e.trend == 1 ? "HL" : "LH", DoubleToString(LastLevel(), digits),
+                          DoubleToString(SecondLevel(), digits), DoubleToString(FailLevel(), digits),
+                          m_e.trend == 1 ? "HH" : "LL", DoubleToString(Extreme(), digits),
+                          HasPending() ? DoubleToString(Pending(), digits) + StringFormat(" %.1f%%", PendingPct()) + (PendingIsSweep() ? " (sweep)" : "")
+                                       : StringFormat("none (<%.1f%%)", m_fibMin));
    }
 };
 //+------------------------------------------------------------------+
