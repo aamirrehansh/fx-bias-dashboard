@@ -1,6 +1,14 @@
 //+------------------------------------------------------------------+
 //| FX_Bias_Monitor_V1_25_OneRoyal_MT5.mq5                          |
-//| File name V1_25 = EA version 1.27 (Aamir 8-Dec: new name to reattach).|
+//| File name V1_25 = EA version 1.29 (Aamir 8-Dec: new name to reattach).|
+//| V1.29 (16-Dec, Aamir): COUNTER-TREND entry at the LOW (half) band.|
+//| When the D1 trend is AGAINST the bias the pair is no longer     |
+//| skipped: the Fib-break trigger (38.2-61.8 zone, SL beyond the   |
+//| Fib level past the deepest point, TP 1R) runs on the newest H1  |
+//| swing in the bias direction (BUY: lowest H1 low since the H1    |
+//| swing high, up to the highest high after it; SELL mirrored),    |
+//| or on the normal H1 bias leg when H1 already agrees. Risk =     |
+//| RiskLowPct, comment code CT, no flip/engulf. Input UseCounterTrend.|
 //| V1.27 (7-Dec, Aamir): ROLLOVER-WICK FILTER. The first H1 bar     |
 //| after server midnight (rollover / week open) counts only from   |
 //| the previous close to its close for HL/LH, Fib legs, Fib-break  |
@@ -98,7 +106,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.27"
+#property version   "1.29"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -156,6 +164,8 @@ input bool   UseFibBreakTrigger= true;   // 1.17 (Aamir 2-Dec): H1 body close ba
 input bool   UseFlipTrigger    = true;   // 1.18 (Aamir 2-Dec): H1 trend flip to the bias direction (close beyond H1 trend-fails) opens trades
 input bool   FlipNeedAlligator = true;   // 1.18: flip only when the H1 Alligator (13/8/5 SMMA median, shift 8/5/3) is open in the bias direction
 input double FlipRiskPct       = 1.0;    // 1.18: fixed risk % for FLIP trades (OneRoyal trial 1%)
+input bool   UseCounterTrend   = true;   // 1.29 (Aamir 16-Dec): D1 trend against the bias -> Fib-break on the newest H1 bias-direction swing at RiskLowPct (half band)
+input double CounterMinATR     = 1.0;    // 1.29: that H1 swing must be at least this x H1 ATR(14) tall
 input int    FlipSwingBars     = 10;     // 1.19: FLIP SL beyond the extreme of the flip candle + this many previous H1 candles (0 = new H1 trend-fails level)
 input double SLBufferATR    = 0.10;    // SL beyond the H1 leg's 100% swing by this x H1 ATR(14)
 input double TP_R           = 1.0;     // TP in R, net of commission (Aamir 1-Dec: start with 1R)
@@ -1361,6 +1371,23 @@ TrLeg LegOf(CDowFibEngine &e,const string sym,const ENUM_TIMEFRAMES tf,const boo
    return L;
 }
 double RetOf(const TrLeg &L,const bool buy,const double px){ return (buy ? (L.hi-px)/(L.hi-L.lo) : (px-L.lo)/(L.hi-L.lo))*100.0; }
+// 1.29 COUNTER-TREND leg (same as the dashboard's H1 Fib when the trend is against the bias):
+// BUY: lowest closed-H1 low since the bias leg's swing high (L.hiT), then the highest high after it. SELL mirrored.
+TrLeg CounterLeg(const string sym,const TrLeg &L,const bool buy,const double atr,string &note)
+{
+   TrLeg C; C.ok=false; C.lo=EMPTY_VALUE; C.hi=EMPTY_VALUE; C.loT=0; C.hiT=0; note="";
+   datetime T=(buy ? L.hiT : L.loT); if(T<=0){ note="no H1 swing yet"; return C; }
+   int shT=iBarShift(sym,PERIOD_H1,T,false); if(shT<1){ note="H1 swing just formed"; return C; }
+   int k=(buy ? DFLowest(sym,PERIOD_H1,shT,1) : DFHighest(sym,PERIOD_H1,shT,1));   // closed bars from the swing to the last close
+   if(k<2){ note="no bounce in the bias direction yet"; return C; }
+   int j=(buy ? DFHighest(sym,PERIOD_H1,k-1,1) : DFLowest(sym,PERIOD_H1,k-1,1));
+   if(j<1){ note="no bounce in the bias direction yet"; return C; }
+   if(buy){ C.lo=DFLow(sym,PERIOD_H1,k); C.loT=iTime(sym,PERIOD_H1,k); C.hi=DFHigh(sym,PERIOD_H1,j); C.hiT=iTime(sym,PERIOD_H1,j); }
+   else   { C.hi=DFHigh(sym,PERIOD_H1,k); C.hiT=iTime(sym,PERIOD_H1,k); C.lo=DFLow(sym,PERIOD_H1,j); C.loT=iTime(sym,PERIOD_H1,j); }
+   if(!(C.hi>C.lo)){ note="no bias-direction H1 swing"; return C; }
+   if(atr>0 && C.hi-C.lo<CounterMinATR*atr){ note=StringFormat("bias-direction H1 swing only %.1f ATR",(C.hi-C.lo)/atr); return C; }
+   C.ok=true; return C;
+}
 
 // port of app.js reversalInfo(): latest valid STRONG engulfing in the zone since the pullback began.
 // returns closed-bar shift of the trigger (1 = last closed bar), 0 = none; x = its low (BUY) / high (SELL)
@@ -1530,24 +1557,41 @@ void AutoTrade()
       CDowFibEngine d1(D1FibMin,D1Swing,D1Days,true,true,DFBreakBars,DFBreakBuf,true,true);
       CDowFibEngine h1(H1FibMin,H1Swing,H1Days,true,true,DFBreakBars,DFBreakBuf,true,true);
       if(!d1.Build(p.sym,PERIOD_D1) || !h1.Build(p.sym,PERIOD_H1)){ TradeNote(p.pair,"no history"); retry=true; continue; }
-      if(d1.Trend()!=(buy?1:-1)){ TradeNote(p.pair,"D1 trend "+TrendTxt(d1.Trend())+" against bias"); continue; }
+      bool ct=false;                                                               // 1.29 counter-trend (D1 against the bias)
+      if(d1.Trend()!=(buy?1:-1))
+      {
+         if(!UseCounterTrend){ TradeNote(p.pair,"D1 trend "+TrendTxt(d1.Trend())+" against bias"); continue; }
+         ct=true;
+      }
       double d1c=iClose(p.sym,PERIOD_D1,1), dF=d1.FailLevel();
-      if(dF>0 && ((buy && d1c<dF) || (!buy && d1c>dF))){ TradeNote(p.pair,"D1 closed beyond trend-fails"); continue; }
+      if(!ct && dF>0 && ((buy && d1c<dF) || (!buy && d1c>dF))){ TradeNote(p.pair,"D1 closed beyond trend-fails"); continue; }
       TrLeg LH=LegOf(h1,p.sym,PERIOD_H1,buy), LD=LegOf(d1,p.sym,PERIOD_D1,buy);
-      if(!LH.ok || !LD.ok){ TradeNote(p.pair,"no H1/D1 leg"); continue; }
+      if(ct)
+      {
+         if(h1.Trend()!=(buy?1:-1))                                                // H1 against too: newest bias-direction H1 swing
+         {
+            string cn=""; TrLeg CL=CounterLeg(p.sym,LH,buy,h1.Atr(),cn);
+            if(!CL.ok){ TradeNote(p.pair,"counter-trend (D1 "+TrendTxt(d1.Trend())+"): "+cn); continue; }
+            LH=CL;
+         }
+         if(!LH.ok){ TradeNote(p.pair,"counter-trend: no H1 leg"); continue; }
+      }
+      else if(!LH.ok || !LD.ok){ TradeNote(p.pair,"no H1/D1 leg"); continue; }
       double x=0, at=0; string note="", kind="";
       int sh=0;
-      if(UseEngulfTrigger){ sh=StrongEngulf(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,x,at,note); if(sh>0) kind="ENGULF"; }
+      // 1.29: counter-trend = Fib-break only (no engulf / flip), half band
+      if(!ct && UseEngulfTrigger){ sh=StrongEngulf(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,x,at,note); if(sh>0) kind="ENGULF"; }
       double fbSl=0, fbAt=0; string fbNote="";
-      int fsh=(UseFibBreakTrigger ? FibBreak(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,fbSl,fbAt,fbNote) : 0);
+      int fsh=((UseFibBreakTrigger || ct) ? FibBreak(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,fbSl,fbAt,fbNote) : 0);
       if(fsh>0 && (sh<=0 || fsh<sh)){ sh=fsh; at=fbAt; kind="FIBBREAK"; }     // the more recent trigger wins
       string flNote="";
-      if(UseFlipTrigger)                                                          // 1.18 H1 flip + Alligator
+      if(UseFlipTrigger && !ct)                                                   // 1.18 H1 flip + Alligator
       {
          int flp=FlipBar(p.sym,buy,TriggerMaxAgeBars,flNote);
          if(flp>0 && FlipNeedAlligator && !AlligatorOpen(p.sym,flp,buy)){ flNote="H1 flip but Alligator not open"; flp=0; }
          if(flp>0 && (sh<=0 || flp<sh)){ sh=flp; at=0; kind="FLIP"; }
       }
+      if(sh<=0 && ct){ TradeNote(p.pair,"counter-trend (D1 "+TrendTxt(d1.Trend())+"), waiting: "+fbNote); continue; }
       if(sh<=0)
       {
          string w="";
@@ -1568,9 +1612,9 @@ void AutoTrade()
       double px=(buy ? tk.ask : tk.bid);
       double hRet=RetOf(LH,buy,(buy?tk.bid:tk.ask));
       if(kind!="FLIP" && (hRet<0 || hRet>100)){ TradeNote(p.pair,StringFormat("TRIGGER but price left the H1 leg (%.0f%%)",hRet)); continue; }
-      double dRet=RetOf(LD,buy,(buy?tk.bid:tk.ask));
-      if(dRet>100){ TradeNote(p.pair,StringFormat("D1 retracement %.0f%% (beyond 100)",dRet)); continue; }
-      bool full=(dRet>=D1ZoneMin && dRet<=D1ZoneMax);
+      double dRet=(LD.ok ? RetOf(LD,buy,(buy?tk.bid:tk.ask)) : 0);
+      if(!ct && dRet>100){ TradeNote(p.pair,StringFormat("D1 retracement %.0f%% (beyond 100)",dRet)); continue; }
+      bool full=(!ct && dRet>=D1ZoneMin && dRet<=D1ZoneMax);                      // 1.29: counter-trend is always the LOW (half) band
       double riskPct=(full ? RiskFullPct : RiskLowPct);
       if(kind=="FLIP") riskPct=FlipRiskPct;                                       // 1.18: fixed risk for flips
       string bandTx=(kind=="FLIP" ? "FLIP" : (full?"FULL":"LOW"));
@@ -1601,7 +1645,7 @@ void AutoTrade()
       if(tvp<=0) tvp=SymbolInfoDouble(p.sym,SYMBOL_TRADE_TICK_VALUE);
       double tpDist=(TP_R*lossLot+CommissionPerLot)/(tvp/ts)*1.0;
       double tp=NormalizeDouble(buy ? px+tpDist : px-tpDist,dg);
-      string cmt=StringFormat("FXBM %s %s %s %s",p.pair,bandTx,(kind=="FIBBREAK"?"FB":(kind=="FLIP"?"FL":"EG")),StringSubstr(gWeekId,5));
+      string cmt=StringFormat("FXBM %s %s %s %s",p.pair,bandTx,(ct?"CT":(kind=="FIBBREAK"?"FB":(kind=="FLIP"?"FL":"EG"))),StringSubstr(gWeekId,5));
       string hw="";
       if(HedgeBlocked(p.sym,buy,hw))                                              // 1.24b no-hedge guard (any magic / manual)
       {
@@ -1620,10 +1664,10 @@ void AutoTrade()
          GlobalVariableSet(TrGv(p.pair,"n"),done+1);
          double fill=gTrade.ResultPrice(); if(fill<=0) fill=px;
          string msg=StringFormat("%sTRADE OPENED %s %s %.2f lots @ %s (%s band %.1f%%, D1 %.0f%%, %s trigger H1 %s at %.0f%% of leg). SL %s, TP %s (%.1fR net).",
-                    (IsSolo()?AccountLabel+" ":""),(buy?"BUY":"SELL"),p.pair,lots,DoubleToString(fill,dg),bandTx,riskPct,dRet,kind,TimeToString(trigT,TIME_DATE|TIME_MINUTES),at,DoubleToString(sl,dg),DoubleToString(tp,dg),TP_R);
-         TradeNote(p.pair,"OPENED "+bandTx+" "+kind);
+                    (IsSolo()?AccountLabel+" ":""),(buy?"BUY":"SELL"),p.pair,lots,DoubleToString(fill,dg),bandTx,riskPct,dRet,(ct?"COUNTER-TREND":kind),TimeToString(trigT,TIME_DATE|TIME_MINUTES),at,DoubleToString(sl,dg),DoubleToString(tp,dg),TP_R);
+         TradeNote(p.pair,"OPENED "+bandTx+" "+(ct?"COUNTER":kind));
          string j=StringFormat("{\"at\":\"%s\",\"pair\":\"%s\",\"side\":\"%s\",\"lots\":%s,\"price\":%s,\"sl\":%s,\"tp\":%s,\"band\":\"%s\",\"risk\":%s,\"d1Ret\":%s,\"trigAt\":%s,\"trig\":\"%s\"}",
-                    IsoUtc(TimeGMT()),p.pair,(buy?"BUY":"SELL"),DoubleToString(lots,2),DoubleToString(fill,dg),DoubleToString(sl,dg),DoubleToString(tp,dg),bandTx,D2S(riskPct,2),D2S(dRet,1),D2S(at,1),kind);
+                    IsoUtc(TimeGMT()),p.pair,(buy?"BUY":"SELL"),DoubleToString(lots,2),DoubleToString(fill,dg),DoubleToString(sl,dg),DoubleToString(tp,dg),bandTx,D2S(riskPct,2),(LD.ok?D2S(dRet,1):"null"),D2S(at,1),(ct?"COUNTER":kind));
          int n=ArraySize(gTradeLog); ArrayResize(gTradeLog,n+1); gTradeLog[n]=j;
          TradeAlert(p.pair,msg);
          tot++;
