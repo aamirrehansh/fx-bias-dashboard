@@ -81,6 +81,29 @@
       (last.pairs || []).forEach((p) => { if (pmap[p.pair]) { pmap[p.pair].score = p.score; pmap[p.pair].bias = p.bias || (p.score >= 0 ? "BUY" : "SELL"); } });
       if (last.news && last.news.length) news = mergeNews(news, last.news);
     }
+    // 17-Dec (Aamir): live.json sends no Macro, so with the EA snapshot newest the Macro column fell back to the Sunday value,
+    // and for up to an hour after a BabyPips pulse push (the EA reloads plan.csv hourly) its strength still holds the old Macro.
+    // Use the pulse Macro and move strength / pair scores by the gap between it and the Macro the EA's strength implies.
+    const MP = w.macroPulse && w.macroPulse.at && Array.isArray(w.macroPulse.rows) ? w.macroPulse.rows : null;
+    if (MP && w.weights && isNum(w.weights.macro)) {
+      const wt = w.weights, live = !!(last && last.live), dM = {};
+      MP.forEach((r) => {
+        const c = cmap[r.ccy]; if (!c || !isNum(r.macro)) return;
+        let was = isNum(c.macro) ? c.macro : 0;
+        if (live && isNum(c.strength) && wt.macro) {  // the Macro inside the EA's live strength (Fund/News live, COT/Seas plan, + carry)
+          const rest = (wt.fund || 0) * (c.fund || 0) + (wt.cot || 0) * (c.cot || 0) + (wt.seas || 0) * (c.seas || 0) + (wt.news || 0) * (c.news || 0);
+          was = (c.strength - (wt.carry ? c.carry || 0 : 0) - 100 * rest) / (100 * wt.macro);
+        }
+        c.macroPlan = isNum(c.macroPlan) ? c.macroPlan : r.macroPlan;
+        c.macro = r.macro;
+        if (isNum(c.strength) && Math.abs(r.macro - was) > 0.01) { dM[r.ccy] = 100 * wt.macro * (r.macro - was); c.strength += dM[r.ccy]; c.macroFix = dM[r.ccy]; }
+      });
+      if (Object.keys(dM).length) {
+        Object.values(cmap).filter((c) => isNum(c.strength)).sort((a, b) => b.strength - a.strength).forEach((c, i) => (c.rank = i + 1));
+        Object.values(pmap).forEach((p) => { const b = p.base || p.pair.slice(0, 3), q = p.quote || p.pair.slice(3), d = (dM[b] || 0) - (dM[q] || 0);
+          if (d && isNum(p.score)) { p.score += d; p.bias = p.score >= 0 ? "BUY" : "SELL"; } });
+      }
+    }
     // 4-Dec (Aamir): releases the EA missed. Fill actuals from the week's MT5 calendar values (name aliases), then
     // a release still without an actual 2h after its time is flagged "late" (it keeps its Sunday score).
     if (L && L.week === w.id && Array.isArray(L.mt5cal)) news = fillFromMt5Cal(news, L.mt5cal);
@@ -444,7 +467,7 @@
     const dm = ccyDayMove(w);
     const dayCell = (c) => { const x = dm && dm.v[c.ccy]; return isNum(x) ? `<span class="b ${cls(x, 0.02)}">${sg(x, 2)}%</span> <span class="mut" style="font-size:10px">#${dm.rank[c.ccy]}</span>` : `<span class="mut">–</span>`; };
     let h = card("Ranking by layer", `Factor scores −100…+100 · weights Fund ${pct(wt.fund)}, COT ${pct(wt.cot)}, Seas ${pct(wt.seas)}, News ${pct(wt.news)}, Macro ${pct(wt.macro)}${wt.carry ? " · Rate carry ±15 pts" : ""}`,
-      `<div class="tw"><table><thead><tr><th>#</th><th>CCY</th><th>Score</th><th class="r">Today</th><th class="r">This week</th><th class="c">Fund</th><th class="c">COT</th><th class="c">Seas</th><th class="c">News</th><th class="c">Macro</th>${wt.carry ? `<th class="c" title="Rate-day carry: points added for 4 weeks after a rate decision that moved the currency 0.5% or more">Carry</th>` : ""}<th>Flags</th></tr></thead><tbody>${cs.map((c, i) => `<tr><td class="mut">${i + 1}</td><td class="ccy ${cls(c.strength, 4)}">${c.ccy}</td><td class="b ${cls(c.strength)}">${sg(c.strength, 1)}</td><td class="r">${dayCell(c)}</td><td class="r">${mvCell(c)}</td><td class="c">${pill(c.fund)}</td><td class="c">${pill(c.cot)}</td><td class="c">${pill(c.seas)}</td><td class="c">${pill(c.news)}${isNum(c.planNews) && c.planNews !== c.news ? `<div class="mut" style="font-size:10px">plan ${Math.round(c.planNews * 100)}</div>` : ""}</td><td class="c">${pill(c.macro)}</td>${wt.carry ? `<td class="c">${pill(c.carry || 0, 15)}</td>` : ""}<td class="wrap">${flagsFor(c)}</td></tr>`).join("")}</tbody></table></div>`,
+      `<div class="tw"><table><thead><tr><th>#</th><th>CCY</th><th>Score</th><th class="r">Today</th><th class="r">This week</th><th class="c">Fund</th><th class="c">COT</th><th class="c">Seas</th><th class="c">News</th><th class="c">Macro</th>${wt.carry ? `<th class="c" title="Rate-day carry: points added for 4 weeks after a rate decision that moved the currency 0.5% or more">Carry</th>` : ""}<th>Flags</th></tr></thead><tbody>${cs.map((c, i) => `<tr><td class="mut">${i + 1}</td><td class="ccy ${cls(c.strength, 4)}">${c.ccy}</td><td class="b ${cls(c.strength)}">${sg(c.strength, 1)}</td><td class="r">${dayCell(c)}</td><td class="r">${mvCell(c)}</td><td class="c">${pill(c.fund)}</td><td class="c">${pill(c.cot)}</td><td class="c">${pill(c.seas)}</td><td class="c">${pill(c.news)}${isNum(c.planNews) && c.planNews !== c.news ? `<div class="mut" style="font-size:10px">plan ${Math.round(c.planNews * 100)}</div>` : ""}</td><td class="c">${pill(c.macro)}${isNum(c.macroPlan) && Math.abs(c.macroPlan - c.macro) > 1e-6 ? `<div class="mut" style="font-size:10px">Sun ${Math.round(c.macroPlan * 100)}</div>` : ""}</td>${wt.carry ? `<td class="c">${pill(c.carry || 0, 15)}</td>` : ""}<td class="wrap">${flagsFor(c)}</td></tr>`).join("")}</tbody></table></div>`,
       `Updated · ${s.at ? new Date(s.at).toLocaleString() : w.start + " (Sunday plan)"}` + (dm ? ` · Today = average move against the other 7 since yesterday's MT5 daily close` : "") + (mv ? ` · This week = average move of the currency against the other 7 since last Friday close (${esc(mv.src)}); #rank by move; ✓ = moving with the model score` : ""));
     const rows = cs.map((c) => {
       const lw = pw && (pw.currencies || []).find((x) => x.ccy === c.ccy);
