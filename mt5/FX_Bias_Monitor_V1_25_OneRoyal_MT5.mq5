@@ -1,6 +1,11 @@
 //+------------------------------------------------------------------+
 //| FX_Bias_Monitor_V1_25_OneRoyal_MT5.mq5                          |
-//| File name V1_25 = EA version 1.29 (Aamir 8-Dec: new name to reattach).|
+//| File name V1_25 = EA version 1.30 (Aamir 8-Dec: new name to reattach).|
+//| V1.30 (16-Dec, Aamir): RATE-DAY CARRY. plan.csv K,<ccy>,<pts> |
+//| rows (+-15 pts = 0.15 x +-1) are added to each currency strength.|
+//| Carry = sign of the currency's move over the 25h after its own |
+//| rate decision when that move is >= 0.5%, held 4 weeks.         |
+//| Backtest 16-Dec: picks 50% -> 55% right. Old plans: no K rows.  |
 //| V1.29 (16-Dec, Aamir): COUNTER-TREND entry at the LOW (half) band.|
 //| When the D1 trend is AGAINST the bias the pair is no longer     |
 //| skipped: the Fib-break trigger (38.2-61.8 zone, SL beyond the   |
@@ -108,7 +113,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.29"
+#property version   "1.30"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -197,6 +202,7 @@ input double CopyMaxSlipR   = 0.25;       // FOLLOWER: skip if price moved more 
 //--- model data
 string   CCY[8] = {"USD","EUR","GBP","JPY","CHF","CAD","AUD","NZD"};
 double   cFund[8], cCot[8], cSeas[8], cNewsPlan[8], cMacro[8], cStrPlan[8];
+double   cCarry[8];                // 1.30: rate-day carry points per currency (plan K rows), added to strength
 double   cNews[8], cStr[8];
 double   wFund=0.4, wCot=0.2, wSeas=0.1, wNews=0.15, wMacro=0.15, newsMinW=2.0;
 string   gWeekId="", gWeekEnd="", gWeekLabel="";
@@ -412,6 +418,7 @@ bool ParsePlan(const string txt)
    if(n<5) return false;
    ArrayResize(gNews,0); ArrayResize(gPairs,0);
    ArrayResize(tCcy,0); ArrayResize(tName,0); ArrayResize(tPol,0); gHasF=false; gFundRaw=false;
+   ArrayInitialize(cCarry,0);
    double defFS[19]={2,10,25,50,0.25,0.5,0.75,1,1,0.75,0.5,0.5,0.25,0,3,0.25,0.25,0.125,0.375};
    ArrayCopy(gFS,defFS);
    for(int i=0;i<n;i++)
@@ -422,6 +429,7 @@ bool ParsePlan(const string txt)
       if(k<2) continue;
       if(f[0]=="WEEK" && k>=4){ gWeekId=f[1]; gWeekEnd=f[2]; gWeekLabel=f[3]; }
       else if(f[0]=="W" && k>=6){ wFund=Num(f[1]); wCot=Num(f[2]); wSeas=Num(f[3]); wNews=Num(f[4]); wMacro=Num(f[5]); if(k>=7 && Num(f[6])!=EMPTY_VALUE) newsMinW=Num(f[6]); gNewsSized=(k>=8 && StringToInteger(f[7])==1); }
+      else if(f[0]=="K" && k>=3){ int c=CcyIdx(f[1]); double v=Num(f[2]); if(c>=0 && v!=EMPTY_VALUE) cCarry[c]=v; }   // 1.30 rate-day carry (points)
       else if(f[0]=="NZ" && k>=2){ int m=ArraySize(gNews); if(m>0){ double v=Num(f[1]); gNews[m-1].miss=(v==EMPTY_VALUE ? -1 : v); } }
       else if(f[0]=="C" && k>=8)
       {
@@ -1859,7 +1867,7 @@ void Recompute()
    {
       cNews[c]=sum[c]/MathMax(wt[c],newsMinW);   // = News sheet: SUM / MAX(weight, Settings!B41)
       if(gNewsSized) cNews[c]=MathMax(-1.0,MathMin(1.0,cNews[c]));   // 1.25: sized rule caps the factor at +-1
-      cStr[c]=100.0*(wFund*cFund[c]+wCot*cCot[c]+wSeas*cSeas[c]+wNews*cNews[c]+wMacro*cMacro[c]);
+      cStr[c]=100.0*(wFund*cFund[c]+wCot*cCot[c]+wSeas*cSeas[c]+wNews*cNews[c]+wMacro*cMacro[c])+cCarry[c];   // 1.30: + rate-day carry
    }
    for(int p=0;p<ArraySize(gPairs);p++)
    {

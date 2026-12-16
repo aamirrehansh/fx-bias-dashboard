@@ -1,0 +1,107 @@
+{
+ "rule": "move >= 0.5% over 26h after the decision, held 28 days, +-15 pts",
+ "decisions": [
+  {
+   "utc": "2026-10-28T01:00Z",
+   "ccy": "NZD",
+   "event": "RBNZ Official Cash Rate",
+   "move": -1.124,
+   "measuredAt": "2026-12-16T10:51:41Z"
+  },
+  {
+   "utc": "2026-10-28T13:45Z",
+   "ccy": "CAD",
+   "event": "BoC Overnight Rate",
+   "move": 0.19,
+   "measuredAt": "2026-12-16T10:51:41Z"
+  },
+  {
+   "utc": "2026-10-28T18:00Z",
+   "ccy": "USD",
+   "event": "Fed Funds Rate",
+   "move": -0.248,
+   "measuredAt": "2026-12-16T10:51:41Z"
+  },
+  {
+   "utc": "2026-10-29T13:15Z",
+   "ccy": "EUR",
+   "event": "ECB Main Refinancing Rate",
+   "move": -0.106,
+   "measuredAt": "2026-12-16T10:51:41Z"
+  },
+  {
+   "utc": "2026-10-30T03:02Z",
+   "ccy": "JPY",
+   "event": "BoJ Policy Rate",
+   "move": 0.16,
+   "measuredAt": "2026-12-16T10:51:41Z"
+  },
+  {
+   "utc": "2026-11-03T03:30Z",
+   "ccy": "AUD",
+   "event": "RBA Cash Rate",
+   "move": -0.546,
+   "measuredAt": "2026-12-16T10:51:41Z"
+  },
+  {
+   "utc": "2026-11-05T12:00Z",
+   "ccy": "GBP",
+   "event": "BoE Official Bank Rate",
+   "move": 0.152,
+   "measuredAt": "2026-12-16T10:51:41Z"
+  },
+  {
+   "utc": "2026-12-08T03:30Z",
+   "ccy": "AUD",
+   "event": "RBA Interest Rate Decision",
+   "move": 0.381,
+   "measuredAt": "2026-12-16T10:51:41Z"
+  },
+  {
+   "utc": "2026-12-09T01:00Z",
+   "ccy": "NZD",
+   "event": "RBNZ Interest Rate Decision",
+   "move": 0.023,
+   "measuredAt": "2026-12-16T10:51:41Z"
+  },
+  {
+   "utc": "2026-12-09T14:45Z",
+   "ccy": "CAD",
+   "event": "BoC Interest Rate Decision",
+   "move": -0.35,
+   "measuredAt": "2026-12-16T10:51:41Z"
+  },
+  {
+   "utc": "2026-12-09T19:00Z",
+   "ccy": "USD",
+   "event": "Fed Interest Rate Decision",
+   "move": 1.057,
+   "measuredAt": "2026-12-16T10:51:41Z"
+  },
+  {
+   "utc": "2026-12-10T08:30Z",
+   "ccy": "CHF",
+   "event": "SNB Interest Rate Decision",
+   "move": -0.118,
+   "measuredAt": "2026-12-16T10:51:41Z"
+  },
+  {
+   "utc": "2026-12-17T12:00Z",
+   "ccy": "GBP",
+   "event": "BoE Interest Rate Decision",
+   "move": null
+  },
+  {
+   "utc": "2026-12-17T13:15Z",
+   "ccy": "EUR",
+   "event": "ECB Interest Rate Decision",
+   "move": null
+  },
+  {
+   "utc": "2026-12-18T03:00Z",
+   "ccy": "JPY",
+   "event": "BoJ Interest Rate Decision",
+   "move": null
+  }
+ ]
+}
