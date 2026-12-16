@@ -338,7 +338,7 @@ def rescore_from_actuals(week, path, ts, note, fund=None):
         rows = [n for n in news if n["ccy"] == c["ccy"] and n.get("weight") is not None]
         sw = sum(n["weight"] for n in rows)
         ns = sum(n["score"] or 0 for n in rows) / max(sw, minw)
-        st = 100 * (wt["fund"] * c["fund"] + wt["cot"] * c["cot"] + wt["seas"] * c["seas"] + wt["news"] * ns + wt["macro"] * c["macro"])
+        st = _strength(wt, c, ns)
         cur.append({"ccy": c["ccy"], "fund": c["fund"], "cot": c["cot"], "seas": c["seas"], "news": round(ns, 6), "macro": c["macro"], "strength": round(st, 6)})
     order = sorted(cur, key=lambda x: -x["strength"])
     for i, c in enumerate(order):
@@ -534,8 +534,42 @@ def rank_fund(week):
     return out
 
 
-def _strength(wt, c):
-    return round(100 * (wt["fund"] * c["fund"] + wt["cot"] * c["cot"] + wt["seas"] * c["seas"] + wt["news"] * c["news"] + wt["macro"] * c["macro"]), 6)
+def carry_pts(wt, ccy):
+    """Rate-day carry points for a currency (Aamir 16-Dec: +-15 pts, tools/rate_carry.py); 0 for older weeks."""
+    k = wt.get("carry") or {}
+    return 100 * (k.get("w") or 0) * (k.get("f") or {}).get(ccy, 0)
+
+
+def _strength(wt, c, news=None):
+    nv = c["news"] if news is None else news
+    return round(100 * (wt["fund"] * c["fund"] + wt["cot"] * c["cot"] + wt["seas"] * c["seas"] + wt["news"] * nv + wt["macro"] * c["macro"]) + carry_pts(wt, c["ccy"]), 6)
+
+
+def apply_carry(week):
+    """Add the rate-day carry (ledger data/rate_carry.json) to the Sunday plan and every snapshot of this week."""
+    import rate_carry
+    L = rate_carry.load()
+    if rate_carry.register_from_news(L, week.get("news")):  # this week's decisions, measured next Sunday
+        rate_carry.save(L)
+    r = rate_carry.carry(L, week["id"])
+    wt = week["weights"]
+    wt["carry"] = {"w": rate_carry.CARRY_PTS / 100, "f": r["factor"],
+                   "used": [{k: d[k] for k in ("utc", "ccy", "event", "move", "sign")} for d in r["used"]]}
+    for c in week["currencies"]:
+        c["carry"] = r["factor"][c["ccy"]]
+        c.setdefault("strengthNoCarry", c["strength"])
+        c["strength"] = _strength(wt, c)
+    for i, c in enumerate(sorted(week["currencies"], key=lambda x: -x["strength"])):
+        c["rank"] = i + 1
+    smap = {c["ccy"]: c["strength"] for c in week["currencies"]}
+    for p in week["pairs"]:
+        p["score"] = round(smap[p["pair"][:3]] - smap[p["pair"][3:]], 6)
+        p["bias"] = "BUY" if p["score"] >= 0 else "SELL"
+    for u in week.get("updates", []):
+        for c in u["currencies"]:
+            c["strength"] = _strength(wt, c)
+        u["pairs"] = _pairs(week, {c["ccy"]: c["strength"] for c in u["currencies"]})
+    return week
 
 
 def _pairs(week, smap):
@@ -676,7 +710,7 @@ def rescore_macro(week, prev, mp, note):
     for c0 in week["currencies"]:
         c = dict(src.get(c0["ccy"], c0))
         c["macro"] = mm[c0["ccy"]]
-        st = 100 * (wt["fund"] * c["fund"] + wt["cot"] * c["cot"] + wt["seas"] * c["seas"] + wt["news"] * c["news"] + wt["macro"] * c["macro"])
+        st = _strength(wt, c)
         cur.append({"ccy": c0["ccy"], "fund": c["fund"], "cot": c["cot"], "seas": c["seas"], "news": c["news"], "macro": c["macro"], "strength": round(st, 6)})
     for i, c in enumerate(sorted(cur, key=lambda x: -x["strength"])):
         c["rank"] = i + 1
@@ -726,6 +760,9 @@ def write_plan(weeks, path):
     mpm = {r["ccy"]: r["macro"] for r in (w.get("macroPulse") or {}).get("rows", [])}  # macro pulse replaces Sunday Macro
     for c in w["currencies"]:
         L.append("C,%s,%s,%s,%s,%s,%s,%s" % (c["ccy"], n(c["fund"]), n(c["cot"]), n(c["seas"]), n(c["news"]), n(mpm.get(c["ccy"], c["macro"])), n(c["strength"])))
+    if wt.get("carry"):  # EA 1.30+: rate-day carry points added to each currency strength
+        for c in w["currencies"]:
+            L.append("K,%s,%s" % (c["ccy"], n(round(carry_pts(wt, c["ccy"]), 6))))
     fs = wt.get("fundSet") or FUND_DEFAULT
     L.append("FS," + ",".join(n(fs[k]) for k in FUND_KEYS))
     for c in w["currencies"]:
@@ -794,6 +831,9 @@ def main(out):
         base["updates"] = ups
         if extra.get("reweight"):
             apply_new_weights(base, extra["reweight"] if isinstance(extra["reweight"], dict) else None)
+            ups = base["updates"]
+        if extra.get("carry"):  # Aamir 16-Dec: rate-day carry +-15 pts (from 21-25 Dec)
+            apply_carry(base)
             ups = base["updates"]
         if extra.get("macro"):
             mp = compute_macro_pulse(base, os.path.join(ROOT, extra["macro"][0]), extra["macro"][1])
