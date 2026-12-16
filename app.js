@@ -613,7 +613,9 @@
     const pBtn = (pair, side, sl, at) => { const r = (Array.isArray(L.setups) ? L.setups : []).find((x) => x.pair === pair), g = planGone(r, side, at);
       if (g) return `<div style="font-size:12px;margin-top:4px"><span class="tag ${/wick only/.test(g) ? "dn" : "up"}">${/wick only/.test(g) ? "NO TRIGGER" : "TRIGGERED"}</span> <span class="mut">${esc(g)}</span></div>`;
       return r && r.bars && isNum(sl) && at ? `<button class="tag info relbtn" style="margin-top:6px" data-tc="${esc(planKey(pair, side, sl, at))}" title="H1 chart with planned entry, SL and TP (1R), live until one is hit">chart ›</button>` : ""; };
-    const now = entries.map((r) => `<div class="kb-row up click" data-pair="${esc(r.pair)}"><span class="kb-ic">🎯</span><div style="flex:1"><b>${esc(r.pair)} ${r.bias}</b> <span class="mut">score ${sg(r.score)}</span><br><span>${esc(r.status)}</span>${isNum(r.h1Fail) ? ` <span class="mut">· SL beyond ${r.h1Fail}</span>` : ""}${fibLine(w, r.pair)}<div>${pBtn(r.pair, r.bias, r.h1Fail, L.at)}</div></div><span class="tag up">ENTRY NOW</span></div>`).join("");
+    // 16-Dec: counter-trend entries (H1/D1 against the bias) have no H1 trend-fails SL; the EA's own SL is on the trade chart (Trades), so no setup plan here
+    const ctr = (r) => /COUNTER|counter-trend/.test(r.status || "") || r.h1Trend === (r.bias === "BUY" ? "DOWN" : "UP");
+    const now = entries.map((r) => `<div class="kb-row up click" data-pair="${esc(r.pair)}"><span class="kb-ic">🎯</span><div style="flex:1"><b>${esc(r.pair)} ${r.bias}</b> <span class="mut">score ${sg(r.score)}</span><br><span>${esc(r.status)}</span>${isNum(r.h1Fail) && !ctr(r) ? ` <span class="mut">· SL beyond ${r.h1Fail}</span>` : ""}${fibLine(w, r.pair)}<div>${ctr(r) ? "" : pBtn(r.pair, r.bias, r.h1Fail, L.at)}</div></div><span class="tag up">ENTRY NOW</span></div>`).join("");
     // NEW SETUP alerts expire once price leaves the entry bracket (H1 pullback 50-61.8%) or crosses the SL level (Aamir 27-Nov)
     const setupState = (a) => {
       const m = /NEW SETUP ([A-Z]{6}) (BUY|SELL)/.exec(a.text); if (!m) return null;
@@ -1104,7 +1106,7 @@
     const pip = T.pair.startsWith("XAU") ? 0.1 : T.pair.endsWith("JPY") ? 0.01 : 0.0001, slP = isNum(T.sl) && T.sl ? Math.abs(T.entry - T.sl) / pip : null, tpP = isNum(T.tp) && T.tp ? Math.abs(T.tp - T.entry) / pip : null;
     const stTx = (c) => `${c.ccy || ""} ${isNum(c.strength) ? sg(c.strength) : "–"}${c.fundBias ? ` · Fund ${c.fundBias}` : ""}${isNum(c.macro) ? ` · Macro ${sg(c.macro * 100, 0)}` : ""}`;
     const want = T.side === "BUY" ? "UP" : "DOWN", d1 = r ? r.d1Trend : (p.tech && p.tech.d1), h1 = r ? r.h1Trend : "";
-    const dL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "d1") : null, hL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "h1") : null;
+    const dL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "d1", true) : null, hL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "h1", true) : null;
     const fund = [`Score ${isNum(p.score) ? sg(p.score) : "–"} now (Sunday ${isNum(p.planScore) ? sg(p.planScore) : "–"}) · ${p.tier || "–"}`, `Base ${stTx(b)}`, `Quote ${stTx(q)}`].concat(fundExtra(w, T, b, q));
     const wt = (t) => (t ? (t === want ? " (with the trade)" : " (against the trade)") : "");
     const entryType = T.plan ? "Setup plan: entry at the open of the H1 candle after the alert, SL = alert's H1 level, TP 1R" : code === "FB" ? `Retracement entry: H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8, then close beyond the next Fib` : code === "CT" ? `Counter-trend entry (half band): D1 trend against the bias, H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8 of the newest bias-direction H1 swing, then close beyond the next Fib` : code === "FL" ? "Continuation entry: H1 flip to the trade side + Alligator open" : code === "TR" ? "Continuation entry: trend mode, H1 trend = bias" : code === "EG" ? "Retracement entry: engulfing in the entry zone" : "Entry type not in the closed-trade record";
@@ -1120,21 +1122,26 @@
     const S0 = tradeSetup(T), es = entryStruct(T), r = S0.r && es ? Object.assign({}, S0.r, es) : S0.r;
     const lg = tradeLogic(w, T, r);
     let bars = r && r.bars ? (r.bars.h1 || []).filter((b) => Array.isArray(b) && b.length >= 5) : [];
+    // 16-Dec (Aamir): the Fib the trade used. Counter-trend (CT) trades measure the newest bias-direction H1 swing (biasLeg view mode)
+    const Lg = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "h1", true) : null;
     if (bars.length) {   // zoom: from ~15 bars before the measured leg / the entry (whichever is earlier), at least the last 70 bars
-      const off0 = isNum(r.srvOff) ? r.srvOff : 0, ts = [T.t0 ? new Date(T.t0).getTime() / 1000 + off0 : null, Array.isArray(r.h1Leg) ? Math.min(r.h1Leg[2], r.h1Leg[3]) : null].filter(Boolean);
+      const off0 = isNum(r.srvOff) ? r.srvOff : 0, legT = Lg && Lg.counter ? Math.min(Lg.loT, Lg.hiT) : Array.isArray(r.h1Leg) ? Math.min(r.h1Leg[2], r.h1Leg[3]) : null;
+      const ts = [T.t0 ? new Date(T.t0).getTime() / 1000 + off0 : null, legT].filter(Boolean);
       let k = bars.length; ts.forEach((t) => { const i = bars.findIndex((b) => b[0] >= t); if (i >= 0) k = Math.min(k, i); });
       var full = bars, st0 = Math.max(0, Math.min(k - 15, bars.length - 70));
       bars = bars.slice(st0);
     }
     if (!bars.length) return { svg: `<p class="mut" style="font-size:12.5px">${S0.mode === "gone" ? `This trade closed before the oldest H1 bar in the monitor's update and no chart of it was saved on this device.` : `No H1 bars for ${esc(T.pair)} in the monitor's last update (the pair is not on this week's scan).`}</p>`, lg, mode: S0.mode };
     const off = isNum(r.srvOff) ? r.srvOff : 0, dp = T.pair.endsWith("JPY") ? 3 : 5, buy = T.side === "BUY";
-    const Lg = biasLeg(Object.assign({}, r, { bias: T.side }), "h1");
     const W = 1000, H = 380, padL = 8, padR = 96, padT = 12, padB = 24, FUT = 14;   // 3-Dec: wider, shorter, 14 empty bars on the right so the live candle and SL/TP sit clear of the labels
     const tU = (iso) => (iso ? new Date(iso).getTime() / 1000 + off : null);   // UTC -> bar (server) time
     const n = bars.length, idxOf = (t) => { if (!t) return -1; let k = -1; for (let i = 0; i < n; i++) if (bars[i][0] <= t) k = i; return k; };
     const i0 = idxOf(tU(T.t0)), i1 = T.open ? n - 1 : Math.max(i0, idxOf(tU(T.t1)));
     let lo = Math.min(...bars.map((b) => b[3])), hi = Math.max(...bars.map((b) => b[2]));
-    [T.entry, T.sl, T.tp, T.close, Lg && Lg.lo, Lg && Lg.hi, r.h1Fail].filter((v) => isNum(v) && v > 0).forEach((v) => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
+    [T.entry, T.sl, T.tp, T.close, Lg && Lg.lo, Lg && Lg.hi].filter((v) => isNum(v) && v > 0).forEach((v) => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
+    // 16-Dec: a far H1 trend-fails level no longer flattens the candles; it becomes an off-chart note
+    const sp0 = hi - lo, failIn = isNum(r.h1Fail) && r.h1Fail >= lo - sp0 * 0.6 && r.h1Fail <= hi + sp0 * 0.6;
+    if (failIn) { lo = Math.min(lo, r.h1Fail); hi = Math.max(hi, r.h1Fail); }
     const mg = (hi - lo) * 0.05 || 1e-4; lo -= mg; hi += mg;
     const cw = (W - padL - padR) / (n + FUT), X = (i) => padL + cw * (i + 0.5), Y = (v) => padT + ((hi - v) / (hi - lo)) * (H - padT - padB);
     let g = "";
@@ -1170,14 +1177,20 @@
       g += `<line x1="${x}" x2="${x}" y1="${Y(b[2])}" y2="${Y(b[3])}" stroke="${c}" stroke-width="1"/><rect x="${x - bw / 2}" y="${Math.min(Y(b[1]), Y(b[4]))}" width="${bw}" height="${Math.max(1, Math.abs(Y(b[1]) - Y(b[4])))}" fill="${c}"/>`; });
     // Dow Fib v14 structure: leg ends (HL/HH in an up leg, LH/LL in a down leg), trend-fails level, pending HL/LH
     const tag = (x, y, t, col, below) => `<rect x="${x - 15}" y="${below ? y + 4 : y - 18}" width="30" height="14" rx="3" fill="${col}"/><text x="${x}" y="${below ? y + 14.5 : y - 7.5}" font-size="10" font-weight="700" fill="#06101f" text-anchor="middle">${t}</text>`;
-    if (Array.isArray(r.h1Leg)) {
+    if (Lg && Lg.counter) {   // the newest bias-direction swing the counter-trend trade measured
+      const il = idxOf(Lg.loT), ih = idxOf(Lg.hiT);
+      if (il >= 0) g += tag(X(il), Y(Lg.lo), "low", "var(--up)", true);
+      if (ih >= 0) g += tag(X(ih), Y(Lg.hi), "high", "var(--dn)", false);
+      if (il >= 0 && ih >= 0) g += `<line x1="${X(il)}" y1="${Y(Lg.lo)}" x2="${X(ih)}" y2="${Y(Lg.hi)}" stroke="var(--gold)" stroke-width="1.3" stroke-dasharray="2 3"/>`;
+    } else if (Array.isArray(r.h1Leg)) {
       const [glo, ghi, gloT, ghiT] = r.h1Leg, il = idxOf(gloT), ih = idxOf(ghiT), upLeg = gloT < ghiT;
       if (il >= 0) g += tag(X(il), Y(glo), upLeg ? "HL" : "LL", "var(--up)", true);
       if (ih >= 0) g += tag(X(ih), Y(ghi), upLeg ? "HH" : "LH", "var(--dn)", false);
       if (il >= 0 && ih >= 0) g += `<line x1="${X(il)}" y1="${Y(glo)}" x2="${X(ih)}" y2="${Y(ghi)}" stroke="var(--gold)" stroke-width="1.3" stroke-dasharray="2 3"/>`;
     }
-    if (isNum(r.h1Fail)) { const y = Y(r.h1Fail); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="6 4"/><text x="${padL + 4}" y="${y - 4}" font-size="10" fill="var(--muted)">H1 trend fails (${r.h1Trend === "UP" ? "HL" : "LH"}) ${r.h1Fail.toFixed(dp)}</text>`; }
-    const ip = idxOf(r.h1PendT); if (isNum(r.h1Pend) && r.h1Pend && ip >= 0) g += `<circle cx="${X(ip)}" cy="${Y(r.h1Pend)}" r="4.5" fill="none" stroke="var(--gold)" stroke-width="2"/><text x="${X(ip) + 7}" y="${Y(r.h1Pend) + 4}" font-size="10" fill="var(--gold)">pending ${r.h1Trend === "UP" ? "HL" : "LH"}</text>`;
+    if (isNum(r.h1Fail) && !failIn) { const up = r.h1Fail > hi; g += `<text x="${padL + 4}" y="${up ? padT + 10 : H - padB - 6}" font-size="10" fill="var(--muted)">${up ? "↑" : "↓"} H1 trend fails (${r.h1Trend === "UP" ? "HL" : "LH"}) ${r.h1Fail.toFixed(dp)} (off chart)</text>`; }
+    if (isNum(r.h1Fail) && failIn) { const y = Y(r.h1Fail); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="6 4"/><text x="${padL + 4}" y="${y - 4}" font-size="10" fill="var(--muted)">H1 trend fails (${r.h1Trend === "UP" ? "HL" : "LH"}) ${r.h1Fail.toFixed(dp)}</text>`; }
+    const ip = idxOf(r.h1PendT); if (isNum(r.h1Pend) && r.h1Pend && ip >= 0 && r.h1Pend >= lo && r.h1Pend <= hi) g += `<circle cx="${X(ip)}" cy="${Y(r.h1Pend)}" r="4.5" fill="none" stroke="var(--gold)" stroke-width="2"/><text x="${X(ip) + 7}" y="${Y(r.h1Pend) + 4}" font-size="10" fill="var(--gold)">pending ${r.h1Trend === "UP" ? "HL" : "LH"}</text>`;
     // entry / SL / TP lines and markers
     const lvl = (v, col, txt) => { if (!isNum(v) || !v) return; const y = Y(v), xa = i0 >= 0 ? X(i0) - cw / 2 : padL;
       under += `<line x1="${xa}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${col}" stroke-width="1.4" opacity=".85"/>`; labs.push({ y, box: col, txt: `${txt} ${v.toFixed(dp)}` }); };
