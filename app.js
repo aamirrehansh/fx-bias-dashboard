@@ -81,6 +81,29 @@
       (last.pairs || []).forEach((p) => { if (pmap[p.pair]) { pmap[p.pair].score = p.score; pmap[p.pair].bias = p.bias || (p.score >= 0 ? "BUY" : "SELL"); } });
       if (last.news && last.news.length) news = mergeNews(news, last.news);
     }
+    // 17-Dec (Aamir): live.json sends no Macro, so with the EA snapshot newest the Macro column fell back to the Sunday value,
+    // and for up to an hour after a BabyPips pulse push (the EA reloads plan.csv hourly) its strength still holds the old Macro.
+    // Use the pulse Macro and move strength / pair scores by the gap between it and the Macro the EA's strength implies.
+    const MP = w.macroPulse && w.macroPulse.at && Array.isArray(w.macroPulse.rows) ? w.macroPulse.rows : null;
+    if (MP && w.weights && isNum(w.weights.macro)) {
+      const wt = w.weights, live = !!(last && last.live), dM = {};
+      MP.forEach((r) => {
+        const c = cmap[r.ccy]; if (!c || !isNum(r.macro)) return;
+        let was = isNum(c.macro) ? c.macro : 0;
+        if (live && isNum(c.strength) && wt.macro) {  // the Macro inside the EA's live strength (Fund/News live, COT/Seas plan, + carry)
+          const rest = (wt.fund || 0) * (c.fund || 0) + (wt.cot || 0) * (c.cot || 0) + (wt.seas || 0) * (c.seas || 0) + (wt.news || 0) * (c.news || 0);
+          was = (c.strength - (wt.carry ? c.carry || 0 : 0) - 100 * rest) / (100 * wt.macro);
+        }
+        c.macroPlan = isNum(c.macroPlan) ? c.macroPlan : r.macroPlan;
+        c.macro = r.macro;
+        if (isNum(c.strength) && Math.abs(r.macro - was) > 0.01) { dM[r.ccy] = 100 * wt.macro * (r.macro - was); c.strength += dM[r.ccy]; c.macroFix = dM[r.ccy]; }
+      });
+      if (Object.keys(dM).length) {
+        Object.values(cmap).filter((c) => isNum(c.strength)).sort((a, b) => b.strength - a.strength).forEach((c, i) => (c.rank = i + 1));
+        Object.values(pmap).forEach((p) => { const b = p.base || p.pair.slice(0, 3), q = p.quote || p.pair.slice(3), d = (dM[b] || 0) - (dM[q] || 0);
+          if (d && isNum(p.score)) { p.score += d; p.bias = p.score >= 0 ? "BUY" : "SELL"; } });
+      }
+    }
     // 4-Dec (Aamir): releases the EA missed. Fill actuals from the week's MT5 calendar values (name aliases), then
     // a release still without an actual 2h after its time is flagged "late" (it keeps its Sunday score).
     if (L && L.week === w.id && Array.isArray(L.mt5cal)) news = fillFromMt5Cal(news, L.mt5cal);
@@ -444,7 +467,7 @@
     const dm = ccyDayMove(w);
     const dayCell = (c) => { const x = dm && dm.v[c.ccy]; return isNum(x) ? `<span class="b ${cls(x, 0.02)}">${sg(x, 2)}%</span> <span class="mut" style="font-size:10px">#${dm.rank[c.ccy]}</span>` : `<span class="mut">–</span>`; };
     let h = card("Ranking by layer", `Factor scores −100…+100 · weights Fund ${pct(wt.fund)}, COT ${pct(wt.cot)}, Seas ${pct(wt.seas)}, News ${pct(wt.news)}, Macro ${pct(wt.macro)}${wt.carry ? " · Rate carry ±15 pts" : ""}`,
-      `<div class="tw"><table><thead><tr><th>#</th><th>CCY</th><th>Score</th><th class="r">Today</th><th class="r">This week</th><th class="c">Fund</th><th class="c">COT</th><th class="c">Seas</th><th class="c">News</th><th class="c">Macro</th>${wt.carry ? `<th class="c" title="Rate-day carry: points added for 4 weeks after a rate decision that moved the currency 0.5% or more">Carry</th>` : ""}<th>Flags</th></tr></thead><tbody>${cs.map((c, i) => `<tr><td class="mut">${i + 1}</td><td class="ccy ${cls(c.strength, 4)}">${c.ccy}</td><td class="b ${cls(c.strength)}">${sg(c.strength, 1)}</td><td class="r">${dayCell(c)}</td><td class="r">${mvCell(c)}</td><td class="c">${pill(c.fund)}</td><td class="c">${pill(c.cot)}</td><td class="c">${pill(c.seas)}</td><td class="c">${pill(c.news)}${isNum(c.planNews) && c.planNews !== c.news ? `<div class="mut" style="font-size:10px">plan ${Math.round(c.planNews * 100)}</div>` : ""}</td><td class="c">${pill(c.macro)}</td>${wt.carry ? `<td class="c">${pill(c.carry || 0, 15)}</td>` : ""}<td class="wrap">${flagsFor(c)}</td></tr>`).join("")}</tbody></table></div>`,
+      `<div class="tw"><table><thead><tr><th>#</th><th>CCY</th><th>Score</th><th class="r">Today</th><th class="r">This week</th><th class="c">Fund</th><th class="c">COT</th><th class="c">Seas</th><th class="c">News</th><th class="c">Macro</th>${wt.carry ? `<th class="c" title="Rate-day carry: points added for 4 weeks after a rate decision that moved the currency 0.5% or more">Carry</th>` : ""}<th>Flags</th></tr></thead><tbody>${cs.map((c, i) => `<tr><td class="mut">${i + 1}</td><td class="ccy ${cls(c.strength, 4)}">${c.ccy}</td><td class="b ${cls(c.strength)}">${sg(c.strength, 1)}</td><td class="r">${dayCell(c)}</td><td class="r">${mvCell(c)}</td><td class="c">${pill(c.fund)}</td><td class="c">${pill(c.cot)}</td><td class="c">${pill(c.seas)}</td><td class="c">${pill(c.news)}${isNum(c.planNews) && c.planNews !== c.news ? `<div class="mut" style="font-size:10px">plan ${Math.round(c.planNews * 100)}</div>` : ""}</td><td class="c">${pill(c.macro)}${isNum(c.macroPlan) && Math.abs(c.macroPlan - c.macro) > 1e-6 ? `<div class="mut" style="font-size:10px">Sun ${Math.round(c.macroPlan * 100)}</div>` : ""}</td>${wt.carry ? `<td class="c">${pill(c.carry || 0, 15)}</td>` : ""}<td class="wrap">${flagsFor(c)}</td></tr>`).join("")}</tbody></table></div>`,
       `Updated · ${s.at ? new Date(s.at).toLocaleString() : w.start + " (Sunday plan)"}` + (dm ? ` · Today = average move against the other 7 since yesterday's MT5 daily close` : "") + (mv ? ` · This week = average move of the currency against the other 7 since last Friday close (${esc(mv.src)}); #rank by move; ✓ = moving with the model score` : ""));
     const rows = cs.map((c) => {
       const lw = pw && (pw.currencies || []).find((x) => x.ccy === c.ccy);
@@ -974,6 +997,22 @@
     return card("Live trade record · 5ers account", "Every closed trade of the public account, wins and losses, newest first. Nothing is removed.", body,
       `Account: The5ers prop-firm account on the firm's MetaTrader 5 server (prop-firm accounts trade firm-provided capital under the firm's rules). Trades are placed automatically by the PairPulse EA; record since ${dt(first)}. Entry and exit are the platform's executed prices, so spread and slippage at the fill are included in the pips; commission and overnight swap are not. Balances, money amounts and position sizes are private. Other accounts the author runs are not shown. <b>Past performance does not guarantee future results.</b> <a href="performance-methodology.html">How results are measured</a>`);
   }
+  // 17-Dec (Aamir chose "Paper-track adds and swaps"): what a mid-week add/swap rule would have done. No real trades.
+  // ADD = pair off the Sunday shortlist that reaches live score 25+; FLIP = shortlisted pair at 25+ against its Sunday bias.
+  // Held from the moment it qualified to the weekly close (latest price while the week runs).
+  function vPaperAdds() {
+    const P = state.paper || LS.get("fx_paper"); if (!P || !P.weeks) return "";
+    const pip = (s) => (s.endsWith("JPY") ? 0.01 : 0.0001), res = (e) => { const d = e.side === "BUY" ? 1 : -1; return { pips: (d * (e.last - e.entry)) / pip(e.pair), pct: d * (e.last / e.entry - 1) * 100 }; };
+    const wk = Object.keys(P.weeks).sort().reverse(), all = [];
+    const rows = wk.map((k) => { const ev = P.weeks[k].map((e) => Object.assign({ wk: k }, e, res(e))); all.push(...ev);
+      const n = ev.length, won = ev.filter((e) => e.pips > 0).length, pips = ev.reduce((t, e) => t + e.pips, 0), avg = n ? ev.reduce((t, e) => t + e.pct, 0) / n : null;
+      return `<tr class="grp"><td colspan="9"><b>Week of ${esc(k)}</b> <span class="mut">· ${n} event${n === 1 ? "" : "s"} · ${won}/${n} in profit · ${sg(pips, 0)} pips · avg ${isNum(avg) ? sg(avg, 2) + "%" : "–"}</span></td></tr>` +
+        ev.map((e) => `<tr><td><span class="tag ${e.kind === "FLIP" ? "warn" : "info"}">${e.kind === "FLIP" ? "SWAP" : "ADD"}</span></td><td class="ccy">${esc(e.pair)}</td><td><span class="tag ${e.side === "BUY" ? "up" : "dn"}">${e.side}</span></td><td class="mut">${new Date(e.at).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" })}</td><td class="r">${sg(e.sunScore, 0)} <span class="mut">${esc(e.tier || "")}</span></td><td class="r b">${sg(e.score, 0)}</td><td class="r">${e.entry}</td><td class="r b ${cls(e.pips)}">${sg(e.pips, 0)}</td><td class="r ${cls(e.pct, 0.01)}">${sg(e.pct, 2)}%</td></tr>`).join(""); }).join("");
+    const n = all.length, won = all.filter((e) => e.pips > 0).length, avg = n ? all.reduce((t, e) => t + e.pct, 0) / n : null;
+    return `<div style="height:16px"></div>` + card("Mid-week adds & swaps (paper)", `${n} events over ${wk.length} week${wk.length === 1 ? "" : "s"} · ${n ? Math.round((won / n) * 100) : 0}% in profit · avg ${isNum(avg) ? sg(avg, 2) + "%" : "–"} per event (compare with Bias-only hold above)`,
+      n ? `<div class="tw"><table><thead><tr><th>Type</th><th>Pair</th><th>Side</th><th>When (PKT)</th><th class="r">Sunday score</th><th class="r">Live score</th><th class="r">Entry</th><th class="r">Pips</th><th class="r">%</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty">No mid-week add or swap yet.</div>`,
+      `Not traded. ADD = a pair off the Sunday shortlist whose live score reaches ${P.line || 25} or more; SWAP = a shortlisted pair whose live score reaches ${P.line || 25} or more against its Sunday bias (paper trade in the new direction). Entry = MT5 bid when it first qualified, held to the weekly close (latest price while the week runs); none in the last 3 hours before the close. Decide after 4-6 weeks whether the EA should add or swap.`);
+  }
   function vPerformance() {
     const ps = WEEKS.map(weekPerf).filter((p) => p && !p.none);
     const rec = tradeRecord() + `<div style="height:16px"></div>`;
@@ -999,6 +1038,7 @@
         <div class="kpi"><div class="l">…when D1 was against</div><div class="v ${da ? cls(da.v, 0.01) : ""}">${da ? sg(da.v, 2) + "%" : "–"}</div><div class="s">${da ? da.n : 0} pair-weeks</div></div>
         <div class="kpi"><div class="l">What it tests</div><div class="s" style="margin-top:6px">Every shortlisted pair held in the bias direction from the prior Friday fix, no technical gate. Compare with the EAs: OneRoyal/5ers (pullback + flip) and FTMO (trend mode).</div></div>
       </div>`; }
+    if (OWNER) h += vPaperAdds();
     // bar chart of weekly trade pips
     const mx = Math.max(10, ...ps.map((p) => Math.abs(p.planPips)), ...ps.map((p) => Math.abs(p.top5Pips)));
     const W = 1000, H = 230, bw = W / ps.length;
@@ -1933,6 +1973,8 @@
     if (!state.ledger) state.ledger = LS.get("fx_ledger5", null);
     // 10-Dec (Aamir): key-news banner price reaction (tools/news_impact.py via the public-live job)
     try { const r = await fetch(`https://raw.githubusercontent.com/${PUB_REPO}/live/data/news_impact.json?t=${Date.now()}`, { cache: "no-store" }); if (r.ok) { state.nImpact = await r.json(); LS.set("fx_nimpact", state.nImpact); } } catch (e) { }
+    // 17-Dec (Aamir): paper tracker of mid-week adds / swaps (tools/paper_adds.py via the public-live job)
+    if (OWNER) try { const r = await fetch(`https://raw.githubusercontent.com/${PUB_REPO}/live/data/paper_adds.json?t=${Date.now()}`, { cache: "no-store" }); if (r.ok) { state.paper = await r.json(); LS.set("fx_paper", state.paper); } } catch (e) { }
     if (!state.nImpact) state.nImpact = LS.get("fx_nimpact", null);
     if (OWNER) { const jF = await fetchLiveFile("live_ftmo.json"); if (jF) { state.liveF = jF; LS.set("fx_liveF", jF); } else state.liveF = state.liveF || LS.get("fx_liveF", null); } else state.liveF = null;
     const w = WEEKS.find((x) => x.id === currentWeekId());
