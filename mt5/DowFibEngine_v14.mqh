@@ -1,6 +1,12 @@
 //+------------------------------------------------------------------+
-//| DowFibEngine_v14.mqh  (engine = "Dow Fib MTF v3.3 - Mentor        |
-//| Marking 09-12-2026", Aamir 15-Dec-2026)                           |
+//| DowFibEngine_v14.mqh  (engine = "Dow Fib MTF v3.8 - Mentor        |
+//| Marking", Aamir 17-Dec-2026; was v3.3 on 15-Dec)                  |
+//| v3.8 vs v3.3: after a sweep, marking restarts from the swept      |
+//| point (smaller HL / LH after it are marked); a break candle only  |
+//| a little beyond the pullback extreme does not move it; Fib stays  |
+//| on the last HL / LH when the new pullback is in the same area;    |
+//| min leg 3 ATR only on a trend's / sweep's first leg; Daily        |
+//| pullback needs 1 candle (H1 still 3).                             |
 //|                                                                   |
 //| Same file name and same class / methods as before, so the EAs     |
 //| only need this file pasted over the old one and a Compile.        |
@@ -57,7 +63,9 @@ bool g_DF_RollFix = false;   // set by the EA (input IgnoreRollWicks)
 double g_DF_MinLegATR = 3.0;    // Ignore legs smaller than (x ATR)
 bool   g_DF_WickBreak = true;   // LL / HH break confirmed by Wick (false = Close)
 double g_DF_SameTol   = 0.3;    // Same area: do not mark a level closer to the last one than (x ATR)
-int    g_DF_MinBars   = 3;      // Pullback: min candles after the LL / HH
+int    g_DF_MinBars   = 3;      // 1H, first pullback of a new trend: min candles after the LL / HH
+int    g_DF_MinBarL   = 3;      // 1H, later pullbacks
+int    g_DF_MinBarD   = 1;      // Daily pullback: min candles
 int    g_DF_WarmN     = 40;     // Bars used to find the first top / bottom (Daily)
 bool   g_DF_SusHold   = true;   // sustain = "Hold, then new high / low" (false = consecutive closes)
 int    g_DF_SusBars   = 5;      // Closes beyond both levels
@@ -146,6 +154,9 @@ public:
    bool     su, suDef; int suN;
    double   suP;  bool hasSuR; double suR;
    bool     evTurn;               // a trend started / changed during the last call
+   int      redo;                 // v3.8: after a sweep, mark again from this bar
+   bool     fresh;                // v3.8: first leg after a sweep
+   int      minF, minB;           // v3.8: min candles, first / later pullbacks
 
    CDFEng() { Init(23.6, 0, false); }
 
@@ -162,6 +173,10 @@ public:
       top = 0; topIdx = 0;
       su = false; suDef = false; suN = 0; suP = 0; hasSuR = false; suR = 0;
       evTurn = false;
+      redo = -1; fresh = false;
+      bool daily = (mx > 0);
+      minF = daily ? g_DF_MinBarD : g_DF_MinBars;
+      minB = daily ? g_DF_MinBarD : g_DF_MinBarL;
    }
 
    double BH(int i) const { return trend == 1 ? hs[i] : -ls[i]; }
@@ -185,14 +200,23 @@ public:
       if(h > top) { top = h; topIdx = i; }
       if(def)
       {
-         if(hasPb && l < pb) { pb = l; pbIdx = i; }
-         if((g_DF_WickBreak ? h : c) > ext && hasPb)
+         // a candle that breaks the HH and is only slightly below the pullback low does not move that low
+         bool brk = (g_DF_WickBreak ? h : c) > ext;
+         if(hasPb && l < pb && !(brk && pb - l < g_DF_SameTol * ats[i])) { pb = l; pbIdx = i; }
+         if(brk && hasPb)
          {
             // HH broken -> the pullback low is the HL, unless it swept the last HL
-            if(pb > LastK() + g_DF_SameTol * ats[i])
+            double lk = LastK();
+            bool swept = (pb <= lk);
+            if(pb > lk + g_DF_SameTol * ats[i])
+            {
                PushK(pb, trend == 1 ? lts[pbIdx] : hts[pbIdx]);
-            // the next Fib starts from this low, marked or swept
-            anc = pb; ancIdx = pbIdx;
+               fresh = false;
+            }
+            // the next Fib starts from this low, marked or swept; same area as the last HL and not swept: Fib stays on the last HL
+            double lk2 = LastK();
+            bool same = (anc == lk2 && pb >= lk2 && pb <= lk2 + g_DF_SameTol * ats[i]);
+            if(!same) { anc = pb; ancIdx = pbIdx; }
             // new leg: highest point since that low, then the pullback after it
             int p0 = pbIdx;
             ext = BH(p0); extIdx = p0;
@@ -202,6 +226,14 @@ public:
                for(int k = extIdx + 1; k <= i; k++)
                   if(!hasPb || BL(k) < pb) { pb = BL(k); pbIdx = k; hasPb = true; }
             def = false;
+            if(swept && !same)
+            {
+               // mark again from the swept point, so the structure that formed after it is not lost
+               fresh = true;
+               ext = BH(p0); extIdx = p0;
+               hasPb = false; pbIdx = -1;
+               redo = p0;
+            }
          }
       }
       else if(h > ext)
@@ -213,10 +245,11 @@ public:
          pb = l; pbIdx = i; hasPb = true;
       }
       // HH / LL is defined once the pullback reaches the min retracement of last HL / LH -> HH / LL
-      if(!def && hasPb)
+      if(!def && hasPb && redo < 0)
       {
          double leg = ext - anc;
-         if(leg > 0 && leg >= g_DF_MinLegATR * ats[i] && pbIdx - extIdx >= g_DF_MinBars && (ext - pb) / leg * 100.0 >= fibMin)
+         bool   first = (ArraySize(ks) == 1);
+         if(leg > 0 && leg >= ((first || fresh) ? g_DF_MinLegATR : 0.0) * ats[i] && pbIdx - extIdx >= (first ? minF : minB) && (ext - pb) / leg * 100.0 >= fibMin)
             def = true;
       }
    }
@@ -233,6 +266,7 @@ public:
       hasPb = false; pbIdx = -1; def = false;
       top = ext; topIdx = i;
       su = false; suDef = false; suN = 0;
+      redo = -1; fresh = false;
       ArrayResize(ks, 0); ArrayResize(kT, 0);
       PushK(anc, up ? lts[i] : hts[i]);
    }
@@ -277,10 +311,22 @@ public:
       return r;
    }
 
+   // Pine: method walk - structure bars a to b; goes back to the swept point when Core asks for it
+   void Walk(int a, int b)
+   {
+      int k = a, guard = 0;
+      while(k <= b && guard < 1000000)
+      {
+         Core(k); guard++;
+         if(redo >= 0) { k = redo + 1; redo = -1; }
+         else k++;
+      }
+   }
+
    // Pine: method process
    void Process(int i)
    {
-      Core(i);
+      Walk(i, i);
       if(Ended(i))
       {
          // the new trend starts from the furthest point of the old one; mark it again from there
@@ -288,7 +334,7 @@ public:
          fromWindow = false;
          Begin(-old, i0);
          evTurn = true;
-         for(int k = i0 + 1; k <= i; k++) Core(k);
+         if(i0 < i) Walk(i0 + 1, i);
       }
    }
 
@@ -406,7 +452,7 @@ public:
    // engine, bar by bar, as the indicator does on a 1H chart (1H marking starts from the Daily top / bottom).
    bool Build(string symbol, ENUM_TIMEFRAMES tf, datetime asOf = 0)
    {
-      if(!g_DF_Logged) { g_DF_Logged = true; Print("DowFibEngine: Dow Fib MTF v3.3 mentor marking (15-Dec-2026)"); }
+      if(!g_DF_Logged) { g_DF_Logged = true; Print("DowFibEngine: Dow Fib MTF v3.8 mentor marking (17-Dec-2026)"); }
       // Pine: start = last_bar_time - days. Aamir reads the table on a 1H chart, so last_bar_time = current H1 bar.
       datetime lastT = iTime(symbol, PERIOD_H1, 0);
       if(asOf > 0) { int sh = iBarShift(symbol, PERIOD_H1, asOf, false); lastT = (sh >= 0 ? iTime(symbol, PERIOD_H1, sh) : asOf); }
