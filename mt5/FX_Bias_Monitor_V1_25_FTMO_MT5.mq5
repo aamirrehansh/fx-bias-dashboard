@@ -115,7 +115,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.29"
+#property version   "1.30"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -139,6 +139,7 @@ input int    FFPollSeconds  = 90;      // FF poll interval while a released even
 input bool   UsePulse       = true;    // V1.04: live Conditional (Investogenie Pulse) from Forex Factory
 input int    PulsePollSec   = 180;     // Pulse: FF poll interval (seconds)
 input bool   PulsePush      = true;    // push when a currency's Conditional state / fundamental score changes
+input bool   PulseToFund    = true;    // 1.31: live Pulse (Conditional net/total) moves 25% of Fund during the week
 input bool   ScanSetups     = true;    // V1.05: scan all 28 pairs for new setups at every H1 close
 input double ScanMinScore   = 25.0;    // scanner: min |live pair score|
 input bool   SetupPush      = true;    // scanner: push NEW SETUP alerts
@@ -943,7 +944,12 @@ void UpdatePulse()
       string st; double before=cFund[c];
       double y=FundScore(fInv[c],fLat[c],pPlus[c]-pMinus[c],st);
       if(pStatePrev[c]==""){ string s0; FundScore(fInv[c],fLat[c],fCP[c]-fCM[c],s0); pStatePrev[c]=s0; }
-      if(gFundRaw) y=before;                   // 1.08: raw-rank Fund is fixed for the week; Conditional is shown only
+      if(gFundRaw)                             // 1.31 (17-Dec, Aamir): live Pulse moves the Conditional 25% of Fund
+      {
+         double s0=(fCP[c]+fCM[c]>0 ? (fCP[c]-fCM[c])/(fCP[c]+fCM[c]) : 0);
+         double s1=(pPlus[c]+pMinus[c]>0 ? (double)(pPlus[c]-pMinus[c])/(pPlus[c]+pMinus[c]) : 0);
+         y=(PulseToFund ? cFundPlan[c]+0.25*(s1-s0) : cFundPlan[c]);
+      }
       cFund[c]=y;
       if(MathAbs(y-before)>1e-9) changed=true;
       if(pState[c]!="" && (st!=pState[c] || MathAbs(y-before)>1e-9))
@@ -1771,7 +1777,7 @@ void FollowMaster()
 void FollowerPanel()
 {
    int tot=0; OpenOurs("",tot);
-   string s=StringFormat("FX Bias Monitor 1.28 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
+   string s=StringFormat("FX Bias Monitor 1.30 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
    for(int i=0;i<ArraySize(gTradeStat);i++) s+="  "+gTradeStat[i]+"\n";
    Comment(s);
 }
@@ -2090,7 +2096,7 @@ void PublishGitHub(const string json)
 //+------------------------------------------------------------------+
 void Panel()
 {
-   string s="FX Bias Monitor 1.28 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
+   string s="FX Bias Monitor 1.30 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
    int rel=0, mat=0; for(int i=0;i<ArraySize(gNews);i++){ if(gNews[i].released) rel++; if(gNews[i].matched) mat++; }
    s+=IntegerToString(rel)+"/"+IntegerToString(ArraySize(gNews))+" (matched "+IntegerToString(mat)+")\n";
    s+="Strength: ";
