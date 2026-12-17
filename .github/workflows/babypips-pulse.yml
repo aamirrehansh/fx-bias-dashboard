@@ -9,6 +9,9 @@ on:
     - cron: "20,50 22,23 * * 1-5"   # recaps come out ~22:15-23:00 UTC (3:15-4 AM PKT)
     - cron: "20 0-6/2 * * 2-6"      # catch-ups if the EA uploaded late
   workflow_dispatch:
+  push:   # on the PR branch: dry run only (prints what it would write)
+    branches: [claude/project-thread-i1bi2u]
+    paths: [.github/workflows/babypips-pulse.yml, tools/babypips_auto.py]
 permissions:
   contents: write
 concurrency:
@@ -20,8 +23,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: main
       - name: Download recent recaps from the private repo
         env:
           TOKEN: ${{ secrets.PRIVATE_DATA_TOKEN }}
@@ -38,6 +39,14 @@ jobs:
           curl -s -A FXBiasMonitor -o /tmp/recaps/feed.rss https://www.babypips.com/feed.rss || true
       - name: Score and push
         run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            ls -la /tmp/recaps
+            # test: blank this week's files so the dry run shows what the rules make of the uploaded recaps
+            head -1 data/pulse/babypips_2026-12-14.csv > /tmp/h1; cp /tmp/h1 data/pulse/babypips_2026-12-14.csv
+            head -1 data/pulse/babypips_notes_2026-12-14.csv > /tmp/h2; cp /tmp/h2 data/pulse/babypips_notes_2026-12-14.csv
+            python3 tools/babypips_auto.py --recaps /tmp/recaps --rss /tmp/recaps/feed.rss --dry
+            exit 0
+          fi
           python3 tools/babypips_auto.py --recaps /tmp/recaps --rss /tmp/recaps/feed.rss
           git config user.name "fx-bias-pulse-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
