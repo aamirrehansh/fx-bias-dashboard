@@ -1,0 +1,48 @@
+# 17-Dec-2026 (Aamir): BabyPips macro pulse without Claude or the laptop.
+# The VPS EA "BabyPips Reader" uploads each daily recap to the private repo (data/babypips/recap_<date>.html,
+# branch live). This job downloads the recent ones, scores them with fixed rules (tools/babypips_auto.py:
+# Scoreboard numbers + central-bank remarks in the commentary) and pushes the pulse to main.
+# Needs the existing secret PRIVATE_DATA_TOKEN (read access to fx-bias-private).
+name: BabyPips macro pulse
+on:
+  schedule:
+    - cron: "20,50 22,23 * * 1-5"   # recaps come out ~22:15-23:00 UTC (3:15-4 AM PKT)
+    - cron: "20 0-6/2 * * 2-6"      # catch-ups if the EA uploaded late
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: babypips-pulse
+  cancel-in-progress: false
+jobs:
+  pulse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download recent recaps from the private repo
+        env:
+          TOKEN: ${{ secrets.PRIVATE_DATA_TOKEN }}
+        run: |
+          mkdir -p /tmp/recaps
+          if [ -z "$TOKEN" ]; then echo "PRIVATE_DATA_TOKEN not set"; exit 1; fi
+          for i in 0 1 2 3 4 5 6 7 8; do
+            d=$(date -u -d "-$i day" +%F)
+            code=$(curl -s -o /tmp/recaps/recap_$d.html -w "%{http_code}" \
+              -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.raw" \
+              "https://api.github.com/repos/aamirrehansh/fx-bias-private/contents/data/babypips/recap_$d.html?ref=live")
+            [ "$code" = "200" ] && echo "recap $d" || rm -f /tmp/recaps/recap_$d.html
+          done
+          curl -s -A FXBiasMonitor -o /tmp/recaps/feed.rss https://www.babypips.com/feed.rss || true
+      - name: Score and push
+        run: |
+          python3 tools/babypips_auto.py --recaps /tmp/recaps --rss /tmp/recaps/feed.rss
+          git config user.name "fx-bias-pulse-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/pulse data/weeks.js data/plan.csv
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          git commit -qm "Macro pulse: BabyPips recap (auto rules)"
+          for n in 1 2 3 4; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep $((n*10)); done
+          exit 1
