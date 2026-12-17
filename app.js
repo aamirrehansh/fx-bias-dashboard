@@ -14,6 +14,9 @@
      trades) no longer goes to this public repo: the EAs upload to the PRIVATE repo, and a GitHub job (.github/workflows/public-live.yml)
      publishes only the public part here (5ers trades with entry/SL/TP, no $). Owner view = a read-only GitHub key saved on this
      device (About tab) that reads the private repo; without it the app is the public view. */
+  /* 17-Dec (Aamir): FTMO hidden from the dashboard for now (Auto-trade card, result history, trade charts, Performance).
+     The EA keeps uploading live_ftmo.json; set SHOW_FTMO = true to bring it all back. */
+  const SHOW_FTMO = false;
   const PUB_REPO = "aamirrehansh/fx-bias-dashboard", PRIV_REPO = "aamirrehansh/fx-bias-private";
   const ownerKey = () => LS.get("fx_owner_key", "");
   let OWNER = !!ownerKey();
@@ -1036,7 +1039,7 @@
         <div class="kpi"><div class="l">Bias-only hold (shortlist)</div><div class="v">${isNum(hit) ? Math.round(hit * 100) + "%" : "–"}</div><div class="s">${n} pair-weeks in profit · avg ${all ? sg(all.v, 2) + "%" : "–"} per pair-week</div></div>
         <div class="kpi"><div class="l">…when D1 agreed</div><div class="v ${dw ? cls(dw.v, 0.01) : ""}">${dw ? sg(dw.v, 2) + "%" : "–"}</div><div class="s">${dw ? dw.n : 0} pair-weeks</div></div>
         <div class="kpi"><div class="l">…when D1 was against</div><div class="v ${da ? cls(da.v, 0.01) : ""}">${da ? sg(da.v, 2) + "%" : "–"}</div><div class="s">${da ? da.n : 0} pair-weeks</div></div>
-        <div class="kpi"><div class="l">What it tests</div><div class="s" style="margin-top:6px">Every shortlisted pair held in the bias direction from the prior Friday fix, no technical gate. Compare with the EAs: OneRoyal/5ers (pullback + flip) and FTMO (trend mode).</div></div>
+        <div class="kpi"><div class="l">What it tests</div><div class="s" style="margin-top:6px">Every shortlisted pair held in the bias direction from the prior Friday fix, no technical gate. Compare with the EAs: OneRoyal/5ers (pullback + flip)${SHOW_FTMO ? " and FTMO (trend mode)" : ""}.</div></div>
       </div>`; }
     if (OWNER) h += vPaperAdds();
     // bar chart of weekly trade pips
@@ -1976,7 +1979,7 @@
     // 17-Dec (Aamir): paper tracker of mid-week adds / swaps (tools/paper_adds.py via the public-live job)
     if (OWNER) try { const r = await fetch(`https://raw.githubusercontent.com/${PUB_REPO}/live/data/paper_adds.json?t=${Date.now()}`, { cache: "no-store" }); if (r.ok) { state.paper = await r.json(); LS.set("fx_paper", state.paper); } } catch (e) { }
     if (!state.nImpact) state.nImpact = LS.get("fx_nimpact", null);
-    if (OWNER) { const jF = await fetchLiveFile("live_ftmo.json"); if (jF) { state.liveF = jF; LS.set("fx_liveF", jF); } else state.liveF = state.liveF || LS.get("fx_liveF", null); } else state.liveF = null;
+    if (OWNER && SHOW_FTMO) { const jF = await fetchLiveFile("live_ftmo.json"); if (jF) { state.liveF = jF; LS.set("fx_liveF", jF); } else state.liveF = state.liveF || LS.get("fx_liveF", null); } else state.liveF = null;
     const w = WEEKS.find((x) => x.id === currentWeekId());
     if (w) {
       const fresh = alertsFor(w).filter((a) => a.lvl !== "ok").filter((a) => !prevAlerts.has(a.text));
