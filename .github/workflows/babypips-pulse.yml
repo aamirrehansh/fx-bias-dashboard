@@ -39,6 +39,7 @@ jobs:
           curl -s -A FXBiasMonitor -o /tmp/recaps/feed.rss https://www.babypips.com/feed.rss || true
       - name: Score and push
         run: |
+          pip install -q openpyxl
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
             ls -la /tmp/recaps
             # test: blank this week's files so the dry run shows what the rules make of the uploaded recaps
