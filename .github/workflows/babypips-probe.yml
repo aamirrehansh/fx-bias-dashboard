@@ -3,6 +3,7 @@ on:
   push:
     branches: [claude/project-thread-i1bi2u]
     paths: [.github/workflows/babypips-probe.yml]
+  workflow_dispatch:
 jobs:
   probe:
     runs-on: ubuntu-latest
@@ -16,6 +17,8 @@ jobs:
           done
           curl -sL -A FXBiasMonitor -o out/list.html -w "list %{http_code} %{size_download}\n" https://www.babypips.com/news || true
           curl -sL -A FXBiasMonitor -o out/rss.xml -w "rss %{http_code} %{size_download}\n" https://www.babypips.com/feed.rss || true
-          for f in out/*; do echo "== $f"; grep -o -i "Dollar Index[^<]\{0,120\}" $f | head -3; grep -c "cf-chl\|Just a moment" $f; done
+          for f in out/*; do echo "== $f"; grep -o -i "Dollar Index[^<]\{0,120\}" $f | head -3; grep -c "cf-chl\|Just a moment" $f || true; done
+          head -c 6000 out/rss.xml; echo; grep -o "<link>[^<]*</link>" out/rss.xml | head -40
+          for u in https://www.babypips.com/feed https://www.babypips.com/news/rss https://www.babypips.com/news.rss https://www.babypips.com/news/feed.rss; do curl -sL -A FXBiasMonitor -o /dev/null -w "$u %{http_code} %{size_download}\n" $u || true; done
       - uses: actions/upload-artifact@v4
         with: {name: probe, path: out}
