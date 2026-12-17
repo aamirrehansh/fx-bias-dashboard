@@ -113,7 +113,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.30"
+#property version   "1.31"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -137,6 +137,7 @@ input int    FFPollSeconds  = 90;      // FF poll interval while a released even
 input bool   UsePulse       = true;    // V1.04: live Conditional (Investogenie Pulse) from Forex Factory
 input int    PulsePollSec   = 180;     // Pulse: FF poll interval (seconds)
 input bool   PulsePush      = true;    // push when a currency's Conditional state / fundamental score changes
+input bool   PulseToFund    = true;    // 1.31: live Pulse (Conditional net/total) moves 25% of Fund during the week
 input bool   ScanSetups     = true;    // V1.05: scan all 28 pairs for new setups at every H1 close
 input double ScanMinScore   = 25.0;    // scanner: min |live pair score|
 input bool   SetupPush      = true;    // scanner: push NEW SETUP alerts
@@ -160,6 +161,8 @@ input bool   AutoTradeOn    = false;   // 1.14: open trades automatically (also 
 input double RiskFullPct    = 2.0;     // FULL band risk % of balance (D1 retracement in its 23.6-61.8 zone)
 input double RiskLowPct     = 1.0;     // LOW band risk % of balance (D1 retracement outside that zone)
 input bool   TradeWatchPairs= true;    // trade WATCH/RESERVE shortlist pairs too (false = TRADE tier only)
+input bool   UseLiveAdds    = true;    // 1.31 (Aamir 17-Dec): a pair off the Sunday shortlist whose live score reaches ScanMinScore is traded in the live direction, half band
+input bool   UseLiveSwaps   = true;    // 1.31 (Aamir 17-Dec): a shortlisted pair whose live score reaches ScanMinScore AGAINST its Sunday bias is traded in the new direction, half band
 input long   TradeMagic     = 20261114;// magic number of the monitor's trades
 input double H1ZoneMin      = 38.2;    // trigger zone on the H1 bias leg (%)
 input double H1ZoneMax      = 61.8;
@@ -916,7 +919,12 @@ void UpdatePulse()
       string st; double before=cFund[c];
       double y=FundScore(fInv[c],fLat[c],pPlus[c]-pMinus[c],st);
       if(pStatePrev[c]==""){ string s0; FundScore(fInv[c],fLat[c],fCP[c]-fCM[c],s0); pStatePrev[c]=s0; }
-      if(gFundRaw) y=before;                   // 1.08: raw-rank Fund is fixed for the week; Conditional is shown only
+      if(gFundRaw)                             // 1.31 (17-Dec, Aamir): live Pulse moves the Conditional 25% of Fund
+      {
+         double s0=(fCP[c]+fCM[c]>0 ? (fCP[c]-fCM[c])/(fCP[c]+fCM[c]) : 0);
+         double s1=(pPlus[c]+pMinus[c]>0 ? (double)(pPlus[c]-pMinus[c])/(pPlus[c]+pMinus[c]) : 0);
+         y=(PulseToFund ? cFundPlan[c]+0.25*(s1-s0) : cFundPlan[c]);
+      }
       cFund[c]=y;
       if(MathAbs(y-before)>1e-9) changed=true;
       if(pState[c]!="" && (st!=pState[c] || MathAbs(y-before)>1e-9))
@@ -1528,8 +1536,10 @@ double LossPerLot(const string sym,const double dist)
    return dist/ts*tv;
 }
 
-void TradeNote(const string pair,const string st)
+string gLiveTag="";                    // 1.31: "LIVE ADD BUY: " while AutoTrade looks at a live pick
+void TradeNote(const string pair,const string st0)
 {
+   string st=gLiveTag+st0;
    int n=ArraySize(gTradeStat);
    for(int i=0;i<n;i++) if(StringFind(gTradeStat[i],pair+" ")==0){ gTradeStat[i]=pair+" "+st; return; }
    ArrayResize(gTradeStat,n+1); gTradeStat[n]=pair+" "+st;
@@ -1553,12 +1563,24 @@ void AutoTrade()
    for(int i=0;i<ArraySize(gPairs);i++)
    {
       PairRow p=gPairs[i];
-      if(!IsShort(p.tier) || p.sym=="") continue;
-      if(!TradeWatchPairs && p.tier!="TRADE") continue;
-      bool buy=(p.bias=="BUY");
+      gLiveTag="";
+      if(p.sym=="") continue;
+      bool planned=(IsShort(p.tier) && (TradeWatchPairs || p.tier=="TRADE"));
       string nowDir=(p.score>=0 ? "BUY" : "SELL");
-      if(nowDir!=p.bias){ TradeNote(p.pair,"live bias flipped, no trade"); continue; }
+      string live="";                                                              // 1.31: "ADD" / "SWAP" = live Pulse + Macro + News pick
+      if(!planned)
+      {
+         if(!UseLiveAdds || MathAbs(p.score)<ScanMinScore) continue;
+         live="ADD"; p.bias=nowDir;
+      }
+      else if(nowDir!=p.bias)
+      {
+         if(!UseLiveSwaps || MathAbs(p.score)<ScanMinScore){ TradeNote(p.pair,"live bias flipped, no trade"); continue; }
+         live="SWAP"; p.bias=nowDir;
+      }
       if(MathAbs(p.score)<ScanMinScore){ TradeNote(p.pair,StringFormat("score %+.1f below %.0f",p.score,ScanMinScore)); continue; }
+      bool buy=(p.bias=="BUY");
+      gLiveTag=(live!="" ? StringFormat("LIVE %s %s (Sunday %+.1f): ",live,p.bias,p.planScore) : "");
       int tot=0; if(OpenOurs(p.sym,tot)>0){ TradeNote(p.pair,"in trade"); continue; }
       TrGvMigrate(p.pair,"n"); TrGvMigrate(p.pair,"t");
       int done=(GlobalVariableCheck(TrGv(p.pair,"n")) ? (int)GlobalVariableGet(TrGv(p.pair,"n")) : 0);
@@ -1629,6 +1651,7 @@ void AutoTrade()
       bool full=(!ct && dRet>=D1ZoneMin && dRet<=D1ZoneMax);                      // 1.29: counter-trend is always the LOW (half) band
       double riskPct=(full ? RiskFullPct : RiskLowPct);
       if(kind=="FLIP") riskPct=FlipRiskPct;                                       // 1.18: fixed risk for flips
+      if(live!=""){ full=false; riskPct=MathMin(riskPct,RiskLowPct); }           // 1.31: live adds / swaps = half band
       string bandTx=(kind=="FLIP" ? "FLIP" : (full?"FULL":"LOW"));
       int dg=(int)SymbolInfoInteger(p.sym,SYMBOL_DIGITS);
       double atr=h1.Atr(); if(atr<=0) atr=0;
@@ -1658,6 +1681,7 @@ void AutoTrade()
       double tpDist=(TP_R*lossLot+CommissionPerLot)/(tvp/ts)*1.0;
       double tp=NormalizeDouble(buy ? px+tpDist : px-tpDist,dg);
       string cmt=StringFormat("FXBM %s %s %s %s",p.pair,bandTx,(ct?"CT":(kind=="FIBBREAK"?"FB":(kind=="FLIP"?"FL":"EG"))),StringSubstr(gWeekId,5));
+      if(live!="") cmt+=(live=="ADD" ? " AD" : " SW");                            // 1.31 live pick tag (after the week, parsers unchanged)
       string hw="";
       if(HedgeBlocked(p.sym,buy,hw))                                              // 1.24b no-hedge guard (any magic / manual)
       {
@@ -1675,11 +1699,11 @@ void AutoTrade()
          GlobalVariableSet(trigKey,(double)trigT);
          GlobalVariableSet(TrGv(p.pair,"n"),done+1);
          double fill=gTrade.ResultPrice(); if(fill<=0) fill=px;
-         string msg=StringFormat("%sTRADE OPENED %s %s %.2f lots @ %s (%s band %.1f%%, D1 %.0f%%, %s trigger H1 %s at %.0f%% of leg). SL %s, TP %s (%.1fR net).",
-                    (IsSolo()?AccountLabel+" ":""),(buy?"BUY":"SELL"),p.pair,lots,DoubleToString(fill,dg),bandTx,riskPct,dRet,(ct?"COUNTER-TREND":kind),TimeToString(trigT,TIME_DATE|TIME_MINUTES),at,DoubleToString(sl,dg),DoubleToString(tp,dg),TP_R);
+         string msg=StringFormat("%s%sTRADE OPENED %s %s %.2f lots @ %s (%s band %.1f%%, D1 %.0f%%, %s trigger H1 %s at %.0f%% of leg). SL %s, TP %s (%.1fR net).",
+                    (IsSolo()?AccountLabel+" ":""),(live!="" ? "LIVE "+live+" " : ""),(buy?"BUY":"SELL"),p.pair,lots,DoubleToString(fill,dg),bandTx,riskPct,dRet,(ct?"COUNTER-TREND":kind),TimeToString(trigT,TIME_DATE|TIME_MINUTES),at,DoubleToString(sl,dg),DoubleToString(tp,dg),TP_R);
          TradeNote(p.pair,"OPENED "+bandTx+" "+(ct?"COUNTER":kind));
-         string j=StringFormat("{\"at\":\"%s\",\"pair\":\"%s\",\"side\":\"%s\",\"lots\":%s,\"price\":%s,\"sl\":%s,\"tp\":%s,\"band\":\"%s\",\"risk\":%s,\"d1Ret\":%s,\"trigAt\":%s,\"trig\":\"%s\"}",
-                    IsoUtc(TimeGMT()),p.pair,(buy?"BUY":"SELL"),DoubleToString(lots,2),DoubleToString(fill,dg),DoubleToString(sl,dg),DoubleToString(tp,dg),bandTx,D2S(riskPct,2),(LD.ok?D2S(dRet,1):"null"),D2S(at,1),(ct?"COUNTER":kind));
+         string j=StringFormat("{\"at\":\"%s\",\"pair\":\"%s\",\"side\":\"%s\",\"lots\":%s,\"price\":%s,\"sl\":%s,\"tp\":%s,\"band\":\"%s\",\"risk\":%s,\"d1Ret\":%s,\"trigAt\":%s,\"trig\":\"%s\",\"live\":\"%s\"}",
+                    IsoUtc(TimeGMT()),p.pair,(buy?"BUY":"SELL"),DoubleToString(lots,2),DoubleToString(fill,dg),DoubleToString(sl,dg),DoubleToString(tp,dg),bandTx,D2S(riskPct,2),(LD.ok?D2S(dRet,1):"null"),D2S(at,1),(ct?"COUNTER":kind),live);
          int n=ArraySize(gTradeLog); ArrayResize(gTradeLog,n+1); gTradeLog[n]=j;
          TradeAlert(p.pair,msg);
          tot++;
@@ -1690,6 +1714,7 @@ void AutoTrade()
          TradeNote(p.pair,StringFormat("order failed %u",rc)); retry=true;
       }
    }
+   gLiveTag="";
    gLastTradeBar=bar;
    gTradeRetryAt=(retry ? TimeGMT()+TradeRetryMin*60 : 0);   // a pair waiting on cooling / news / spread / history: look again in a few minutes
 }
@@ -1771,7 +1796,7 @@ void FollowMaster()
 void FollowerPanel()
 {
    int tot=0; OpenOurs("",tot);
-   string s=StringFormat("FX Bias Monitor 1.29 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
+   string s=StringFormat("FX Bias Monitor 1.31 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
    for(int i=0;i<ArraySize(gTradeStat);i++) s+="  "+gTradeStat[i]+"\n";
    Comment(s);
 }
@@ -2083,7 +2108,7 @@ void PublishGitHub(const string json)
 //+------------------------------------------------------------------+
 void Panel()
 {
-   string s="FX Bias Monitor 1.29 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
+   string s="FX Bias Monitor 1.31 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
    int rel=0, mat=0; for(int i=0;i<ArraySize(gNews);i++){ if(gNews[i].released) rel++; if(gNews[i].matched) mat++; }
    s+=IntegerToString(rel)+"/"+IntegerToString(ArraySize(gNews))+" (matched "+IntegerToString(mat)+")\n";
    s+="Strength: ";
