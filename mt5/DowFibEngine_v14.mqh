@@ -161,7 +161,7 @@ public:
    int      redo;                 // v3.8: after a sweep, mark again from this bar
    bool     fresh;                // v3.8: first leg after a sweep
    int      minF, minB;           // v3.8: min candles, first / later pullbacks
-   int      brk;                  // 1.32: HL / LH that must break for a trend change (2 = indicator, 1 = one level earlier)
+   int      nBrk;                 // 1.32: HL / LH that must break for a trend change (2 = indicator, 1 = one level earlier)
 
    CDFEng() { Init(23.6, 0, false); }
 
@@ -178,7 +178,7 @@ public:
       top = 0; topIdx = 0;
       su = false; suDef = false; suN = 0; suP = 0; hasSuR = false; suR = 0;
       evTurn = false;
-      redo = -1; fresh = false; brk = 2;
+      redo = -1; fresh = false; nBrk = 2;
       bool daily = (mx > 0);
       minF = daily ? g_DF_MinBarD : g_DF_MinBars;
       minB = daily ? g_DF_MinBarD : g_DF_MinBarL;
@@ -281,7 +281,7 @@ public:
    {
       bool   r = false;
       double h = BH(i), l = BL(i), c = BC(i);
-      int    sh  = (brk == 1 ? 1 : 0);            // 1.32: 1 broken = every level one step earlier
+      int    sh  = (nBrk == 1 ? 1 : 0);            // 1.32: 1 broken = every level one step earlier
       double two = LvlBack(1 - sh);
       if(!(c < two))
       {
@@ -472,7 +472,7 @@ public:
       if(tf >= PERIOD_D1 || !g_DF_LinkD1)
       {
          m_e.Init(m_fibMin, tf >= PERIOD_D1 ? g_DF_SusDay : 0, false);
-         m_e.brk = m_brk;
+         m_e.nBrk = m_brk;
          datetime startT = lastT - (datetime)((long)m_days * 86400);
          MqlRates r[];
          if(!LoadRates(symbol, tf, startT - per, endT, r)) return false;
@@ -500,7 +500,7 @@ public:
       CDFEng d;
       d.Init(g_DF_D1Fib, g_DF_SusDay, false);
       m_e.Init(m_fibMin, 0, true);
-      d.brk = m_brk; m_e.brk = m_brk;
+      d.nBrk = m_brk; m_e.nBrk = m_brk;
       int nh = ArraySize(hr), nd = ArraySize(dr), dp = 0;
       // Daily bars older than the first 1H bar
       datetime firstDay = (nh > 0 ? DayOf(hr[0].time) : lastT);
