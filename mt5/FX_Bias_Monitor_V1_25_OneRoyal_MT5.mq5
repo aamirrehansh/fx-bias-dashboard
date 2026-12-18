@@ -1,6 +1,16 @@
 //+------------------------------------------------------------------+
 //| FX_Bias_Monitor_V1_25_OneRoyal_MT5.mq5                          |
 //| File name V1_25 = EA version 1.30 (Aamir 8-Dec: new name to reattach).|
+//| V1.32 (18-Dec, Aamir): FLIP + COUNTER-TREND at "1 broken".     |
+//| Flip and counter-trend entries read a second D1/H1 engine whose |
+//| trend changes after ONE broken HL / LH (same sustain, or the 2nd |
+//| breaks); Fib-break / engulf keep the indicator's 2-broken trend. |
+//| Flip: 1-broken D1 = bias, 1-broken H1 turns to bias. Counter:    |
+//| 2-broken D1 against AND 1-broken D1 against; H1 check / leg from |
+//| the 1-broken H1. Backtest 8y: flip -0.14 -> -0.06R/trade, mix    |
+//| -0.126 -> -0.106R; shortlists 19 Oct-14 Dec 0R -> +5.5R (22 tr). |
+//| Input FlipCtBroken (1 = new, 2 = as 1.31). Needs the updated     |
+//| DowFibEngine_v14.mqh (SetBroken).                                |
 //| V1.30 (16-Dec, Aamir): RATE-DAY CARRY. plan.csv K,<ccy>,<pts> |
 //| rows (+-15 pts = 0.15 x +-1) are added to each currency strength.|
 //| Carry = sign of the currency's move over the 25h after its own |
@@ -113,7 +123,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.31"
+#property version   "1.32"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -176,6 +186,7 @@ input bool   FlipNeedAlligator = true;   // 1.18: flip only when the H1 Alligato
 input double FlipRiskPct       = 1.0;    // 1.18: fixed risk % for FLIP trades (OneRoyal trial 1%)
 input bool   UseCounterTrend   = true;   // 1.29 (Aamir 16-Dec): D1 trend against the bias -> Fib-break on the newest H1 bias-direction swing at RiskLowPct (half band)
 input bool   CounterNewestSwing= false;  // 1.29: also trade the newest bias-direction H1 swing while H1 is still AGAINST the bias (backtest 16-Dec: -0.17R/trade, off)
+input int    FlipCtBroken      = 1;      // 1.32 (Aamir 18-Dec): flip + counter-trend use a trend that changes after this many broken HL / LH (1 = new, 2 = as before)
 input double CounterMinATR     = 1.0;    // 1.29: that H1 swing must be at least this x H1 ATR(14) tall
 input int    FlipSwingBars     = 10;     // 1.19: FLIP SL beyond the extreme of the flip candle + this many previous H1 candles (0 = new H1 trend-fails level)
 input double SLBufferATR    = 0.10;    // SL beyond the H1 leg's 100% swing by this x H1 ATR(14)
@@ -1509,6 +1520,7 @@ bool AlligatorOpen(const string sym,const int shift,const bool buy)
 int TrendAfter(const string sym,const int k)
 {
    CDowFibEngine e(H1FibMin,H1Swing,H1Days,true,true,DFBreakBars,DFBreakBuf,true,true);
+   e.SetBroken(FlipCtBroken);                                                    // 1.32
    datetime asOf=iTime(sym,PERIOD_H1,k-1); if(asOf<=0) return 0;
    if(!e.Build(sym,PERIOD_H1,asOf)) return 0;
    return e.Trend();
@@ -1590,36 +1602,55 @@ void AutoTrade()
       CDowFibEngine d1(D1FibMin,D1Swing,D1Days,true,true,DFBreakBars,DFBreakBuf,true,true);
       CDowFibEngine h1(H1FibMin,H1Swing,H1Days,true,true,DFBreakBars,DFBreakBuf,true,true);
       if(!d1.Build(p.sym,PERIOD_D1) || !h1.Build(p.sym,PERIOD_H1)){ TradeNote(p.pair,"no history"); retry=true; continue; }
-      bool ct=false;                                                               // 1.29 counter-trend (D1 against the bias)
-      if(d1.Trend()!=(buy?1:-1))
+      // 1.32: second engine pair for flip + counter-trend (trend change after FlipCtBroken broken HL / LH)
+      CDowFibEngine d1b(D1FibMin,D1Swing,D1Days,true,true,DFBreakBars,DFBreakBuf,true,true);
+      CDowFibEngine h1b(H1FibMin,H1Swing,H1Days,true,true,DFBreakBars,DFBreakBuf,true,true);
+      d1b.SetBroken(FlipCtBroken); h1b.SetBroken(FlipCtBroken);
+      if(!d1b.Build(p.sym,PERIOD_D1) || !h1b.Build(p.sym,PERIOD_H1)){ TradeNote(p.pair,"no history"); retry=true; continue; }
+      int side=(buy?1:-1);
+      bool fbOK=(d1.Trend()==side);                                               // Fib-break / engulf: 2-broken D1 with the bias
+      bool d1bWith=(d1b.Trend()==side);
+      bool flipOK=(UseFlipTrigger && d1bWith);                                     // 1.32 flip: 1-broken D1 with the bias
+      bool ct=false;                                                               // 1.29 counter-trend (D1 against the bias; 1.32: on both engines)
+      if(!fbOK && d1bWith && !flipOK){ TradeNote(p.pair,"D1 trend "+TrendTxt(d1.Trend())+" against bias (1-broken D1 with, flip off)"); continue; }
+      if(!fbOK && !d1bWith)
       {
          if(!UseCounterTrend){ TradeNote(p.pair,"D1 trend "+TrendTxt(d1.Trend())+" against bias"); continue; }
          ct=true;
       }
-      double d1c=iClose(p.sym,PERIOD_D1,1), dF=d1.FailLevel();
-      if(!ct && dF>0 && ((buy && d1c<dF) || (!buy && d1c>dF))){ TradeNote(p.pair,"D1 closed beyond trend-fails"); continue; }
-      TrLeg LH=LegOf(h1,p.sym,PERIOD_H1,buy), LD=LegOf(d1,p.sym,PERIOD_D1,buy);
+      double d1c=iClose(p.sym,PERIOD_D1,1), dF=(fbOK ? d1.FailLevel() : d1b.FailLevel());
+      if(!ct && dF>0 && ((buy && d1c<dF) || (!buy && d1c>dF)))
+      {
+         if(!fbOK){ TradeNote(p.pair,"D1 closed beyond trend-fails"); continue; }
+         fbOK=false;                                                               // 2-broken D1 failed: only a flip on the 1-broken engines can still trade
+         double dFb=d1b.FailLevel();
+         if(!flipOK || (dFb>0 && ((buy && d1c<dFb) || (!buy && d1c>dFb)))){ TradeNote(p.pair,"D1 closed beyond trend-fails"); continue; }
+      }
+      TrLeg LH, LD;
+      if(ct) LH=LegOf(h1b,p.sym,PERIOD_H1,buy); else LH=LegOf(h1,p.sym,PERIOD_H1,buy);
+      if(fbOK) LD=LegOf(d1,p.sym,PERIOD_D1,buy); else LD=LegOf(d1b,p.sym,PERIOD_D1,buy);
       if(ct)
       {
-         if(h1.Trend()!=(buy?1:-1))                                                // H1 against too: newest bias-direction H1 swing
+         if(h1b.Trend()!=side)                                                     // H1 against too: newest bias-direction H1 swing
          {
             if(!CounterNewestSwing){ TradeNote(p.pair,"counter-trend (D1 "+TrendTxt(d1.Trend())+"): waiting for the H1 trend to turn to the bias"); continue; }
-            string cn=""; TrLeg CL=CounterLeg(p.sym,LH,buy,h1.Atr(),cn);
+            string cn=""; TrLeg CL=CounterLeg(p.sym,LH,buy,h1b.Atr(),cn);
             if(!CL.ok){ TradeNote(p.pair,"counter-trend (D1 "+TrendTxt(d1.Trend())+"): "+cn); continue; }
             LH=CL;
          }
          if(!LH.ok){ TradeNote(p.pair,"counter-trend: no H1 leg"); continue; }
       }
-      else if(!LH.ok || !LD.ok){ TradeNote(p.pair,"no H1/D1 leg"); continue; }
+      else if(fbOK && (!LH.ok || !LD.ok)){ TradeNote(p.pair,"no H1/D1 leg"); continue; }
       double x=0, at=0; string note="", kind="";
       int sh=0;
-      // 1.29: counter-trend = Fib-break only (no engulf / flip), half band
-      if(!ct && UseEngulfTrigger){ sh=StrongEngulf(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,x,at,note); if(sh>0) kind="ENGULF"; }
+      // 1.29: counter-trend = Fib-break only (no engulf / flip), half band; 1.32: Fib-break / engulf only when the 2-broken D1 agrees
+      if(fbOK && UseEngulfTrigger){ sh=StrongEngulf(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,x,at,note); if(sh>0) kind="ENGULF"; }
       double fbSl=0, fbAt=0; string fbNote="";
-      int fsh=((UseFibBreakTrigger || ct) ? FibBreak(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,fbSl,fbAt,fbNote) : 0);
+      if(!fbOK && !ct) fbNote="D1 "+TrendTxt(d1.Trend())+" (2 broken), flip only";
+      int fsh=(((fbOK && UseFibBreakTrigger) || ct) ? FibBreak(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,fbSl,fbAt,fbNote) : 0);
       if(fsh>0 && (sh<=0 || fsh<sh)){ sh=fsh; at=fbAt; kind="FIBBREAK"; }     // the more recent trigger wins
       string flNote="";
-      if(UseFlipTrigger && !ct)                                                   // 1.18 H1 flip + Alligator
+      if(flipOK && !ct)                                                           // 1.18 H1 flip + Alligator (1.32: 1-broken engines)
       {
          int flp=FlipBar(p.sym,buy,TriggerMaxAgeBars,flNote);
          if(flp>0 && FlipNeedAlligator && !AlligatorOpen(p.sym,flp,buy)){ flNote="H1 flip but Alligator not open"; flp=0; }
@@ -1629,7 +1660,7 @@ void AutoTrade()
       if(sh<=0)
       {
          string w="";
-         if(UseEngulfTrigger) w=note;
+         if(UseEngulfTrigger && fbOK) w=note;
          if(UseFibBreakTrigger) w+=(w!="" ? "; " : "")+fbNote;
          if(UseFlipTrigger) w+=(w!="" ? "; " : "")+"flip: "+flNote;
          TradeNote(p.pair,"waiting: "+w); continue;
@@ -1655,7 +1686,7 @@ void AutoTrade()
       string bandTx=(kind=="FLIP" ? "FLIP" : (full?"FULL":"LOW"));
       int dg=(int)SymbolInfoInteger(p.sym,SYMBOL_DIGITS);
       double atr=h1.Atr(); if(atr<=0) atr=0;
-      double slRef=(kind=="FIBBREAK" ? fbSl : (kind=="FLIP" ? h1.FailLevel() : (buy ? LH.lo : LH.hi)));
+      double slRef=(kind=="FIBBREAK" ? fbSl : (kind=="FLIP" ? h1b.FailLevel() : (buy ? LH.lo : LH.hi)));
       if(kind=="FLIP" && FlipSwingBars>0)                                          // 1.19: flip SL at the 10-candle swing
       {
          int ix=(buy ? DFLowest(p.sym,PERIOD_H1,FlipSwingBars+1,sh) : DFHighest(p.sym,PERIOD_H1,FlipSwingBars+1,sh));

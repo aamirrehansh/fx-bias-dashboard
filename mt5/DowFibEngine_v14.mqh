@@ -52,6 +52,10 @@
 //|   FibBase(newest) FibLevel(pct, newest)  0% = HH / LL, 100% =     |
 //|                 FailLevel() (newest = pending HL? / LH? instead)  |
 //|   OriginPrice() OriginTime() Atr() BreakLevel() Describe()        |
+//| SetBroken(n) (18-Dec-2026, EA 1.32): n = 2 (default, indicator)   |
+//|   trend changes after the last TWO HL / LH break; n = 1: after    |
+//|   the last ONE breaks (same sustain, or the 2nd breaks). Used by  |
+//|   the EA for flip + counter-trend entries only.                   |
 //| Rollover-wick filter (g_DF_RollFix, EA input IgnoreRollWicks)     |
 //| still applies to H1 bars.                                         |
 //+------------------------------------------------------------------+
@@ -157,6 +161,7 @@ public:
    int      redo;                 // v3.8: after a sweep, mark again from this bar
    bool     fresh;                // v3.8: first leg after a sweep
    int      minF, minB;           // v3.8: min candles, first / later pullbacks
+   int      brk;                  // 1.32: HL / LH that must break for a trend change (2 = indicator, 1 = one level earlier)
 
    CDFEng() { Init(23.6, 0, false); }
 
@@ -173,7 +178,7 @@ public:
       top = 0; topIdx = 0;
       su = false; suDef = false; suN = 0; suP = 0; hasSuR = false; suR = 0;
       evTurn = false;
-      redo = -1; fresh = false;
+      redo = -1; fresh = false; brk = 2;
       bool daily = (mx > 0);
       minF = daily ? g_DF_MinBarD : g_DF_MinBars;
       minB = daily ? g_DF_MinBarD : g_DF_MinBarL;
@@ -276,7 +281,8 @@ public:
    {
       bool   r = false;
       double h = BH(i), l = BL(i), c = BC(i);
-      double two = LvlBack(1);
+      int    sh  = (brk == 1 ? 1 : 0);            // 1.32: 1 broken = every level one step earlier
+      double two = LvlBack(1 - sh);
       if(!(c < two))
       {
          su = false; suDef = false; suN = 0;
@@ -305,8 +311,8 @@ public:
          if(!g_DF_SusHold && suN >= g_DF_SusBars) r = true;
          if(maxN > 0 && suN >= maxN) r = true;
          if(g_DF_BackD && dt != 0 && trend != dt && suN >= g_DF_SusBars) r = true;
-         double three = LvlBack(2);
-         if(g_DF_Use3rd && (ArraySize(ks) > 2 ? c < three : suN >= g_DF_SusBars)) r = true;
+         double three = LvlBack(2 - sh);
+         if(g_DF_Use3rd && (ArraySize(ks) > 2 - sh ? c < three : suN >= g_DF_SusBars)) r = true;
       }
       return r;
    }
@@ -424,6 +430,7 @@ class CDowFibEngine
 private:
    double   m_fibMin;
    int      m_days;
+   int      m_brk;
    CDFEng   m_e;
 
    static bool LoadRates(const string sym, const ENUM_TIMEFRAMES tf, const datetime from, const datetime to, MqlRates &r[])
@@ -440,11 +447,12 @@ public:
    CDowFibEngine(double fibMin, int swingBars, int lookbackDays, bool lastImpulse, bool breakByClose,
                  int breakBars = 2, double breakBufAtr = 0.5, bool seqMode = true, bool sweepRule = true)
    {
-      m_fibMin = fibMin; m_days = lookbackDays;
+      m_fibMin = fibMin; m_days = lookbackDays; m_brk = 2;
       m_e.Init(fibMin, 0, false);
    }
 
    void Reset() { m_e.Init(m_fibMin, 0, false); }
+   void SetBroken(int nLevels) { m_brk = (nLevels == 1 ? 1 : 2); }   // 1.32: call before Build
 
    // Rebuild from closed bars of symbol/tf inside the lookback window. false = not enough history.
    // asOf (server time, 0 = now): use only bars fully closed by then.
@@ -464,6 +472,7 @@ public:
       if(tf >= PERIOD_D1 || !g_DF_LinkD1)
       {
          m_e.Init(m_fibMin, tf >= PERIOD_D1 ? g_DF_SusDay : 0, false);
+         m_e.brk = m_brk;
          datetime startT = lastT - (datetime)((long)m_days * 86400);
          MqlRates r[];
          if(!LoadRates(symbol, tf, startT - per, endT, r)) return false;
@@ -491,6 +500,7 @@ public:
       CDFEng d;
       d.Init(g_DF_D1Fib, g_DF_SusDay, false);
       m_e.Init(m_fibMin, 0, true);
+      d.brk = m_brk; m_e.brk = m_brk;
       int nh = ArraySize(hr), nd = ArraySize(dr), dp = 0;
       // Daily bars older than the first 1H bar
       datetime firstDay = (nh > 0 ? DayOf(hr[0].time) : lastT);
