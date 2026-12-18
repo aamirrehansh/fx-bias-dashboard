@@ -40,6 +40,7 @@ jobs:
         env:
           TOKEN: ${{ secrets.PRIVATE_DATA_TOKEN }}
           DISCORD_WEBHOOK_5ERS: ${{ secrets.DISCORD_WEBHOOK_5ERS }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$TOKEN" ]; then echo "PRIVATE_DATA_TOKEN not set, skipping"; exit 0; fi
           git -C pub config user.name "fx-bias-public-bot"
@@ -64,6 +65,12 @@ jobs:
                 git -C pub commit -q -m "public live $(date -u +%Y-%m-%dT%H:%M:%SZ)"
                 git -C pub push -q origin HEAD:live || echo "push failed, retry next pass"
               fi
+            fi
+            # 18-Dec-2026: GitHub never fired babypips-pulse.yml's own cron, so this always-on job starts it every
+            # 30 min in the recap windows (Aamir: 3:20-5:30 AM and PM PKT = 22:20-00:30 and 10:20-12:30 UTC).
+            h=$((10#$(date -u +%H))); m=$((10#$(date -u +%M))); hm=$((h*60+m)); now=$(date +%s)
+            if { [ $hm -ge 1340 ] || [ $hm -le 30 ] || { [ $hm -ge 620 ] && [ $hm -le 750 ]; }; } && [ $(( now - ${lastbp:-0} )) -ge 1800 ]; then
+              gh workflow run babypips-pulse.yml -R "$GITHUB_REPOSITORY" --ref main && lastbp=$now || echo "pulse dispatch failed"
             fi
             [ $(( $(date +%s) + 120 )) -lt $end ] || break
             sleep 120
