@@ -778,11 +778,12 @@
     const r = L0.setups.find((x) => x.pair === pair); if (!r || !r.bars) return;
     tf = tf || state.chartTf || "h1"; state.chartTf = tf;
     let bars = (r.bars[tf] || []).filter((b) => Array.isArray(b) && b.length >= 5);
+    const full = bars; let st0 = 0;   // all bars, kept so the Alligator is warmed up before the zoomed window
     const dp = pair.startsWith("XAU") ? 2 : pair.endsWith("JPY") ? 3 : 5, L = biasLeg(r, tf, true), off = isNum(r.srvOff) ? r.srvOff : 0;
     // 16-Dec (Aamir): zoom onto the measured leg (from ~20 bars before it, at least the last 60 bars) so the candles are readable
     { const MIN = tf === "d1" ? 40 : 60;
       if (L && bars.length > MIN) { const t = Math.min(L.loT || Infinity, L.hiT || Infinity), k = bars.findIndex((b) => b[0] >= t);
-        if (k > 0) bars = bars.slice(Math.max(0, Math.min(k - 20, bars.length - MIN))); } }
+        if (k > 0) { st0 = Math.max(0, Math.min(k - 20, bars.length - MIN)); bars = bars.slice(st0); } } }
     const W = 860, H = 460, padL = 8, padR = 92, padT = 14, padB = 26;
     let svg = `<p class="mut">No ${tf.toUpperCase()} bars in the last update.</p>`;
     if (bars.length) {
@@ -809,6 +810,16 @@
           labs.push({ y, t: `${p} · ${L.lvl(p).toFixed(dp)}` }); });
         const iL = idxOf(L.loT), iH = idxOf(L.hiT);
         if (iL >= 0 && iH >= 0) g += `<line x1="${X(iL)}" y1="${Y(L.lo)}" x2="${X(iH)}" y2="${Y(L.hi)}" stroke="var(--gold)" stroke-width="1.4" stroke-dasharray="2 3"/>`;
+      }
+      // 18-Dec (Aamir): Williams Alligator on the pair chart too (same as the trade chart): SMMA of the median price, jaw 13/8 blue, teeth 8/5 red, lips 5/3 green, shifted forward like MT5
+      if (full.length > 20) {
+        const med = full.map((b) => (b[2] + b[3]) / 2);
+        const smma = (p) => { const o = []; let v = null; med.forEach((m, i) => { if (i < p - 1) { o.push(null); return; } v = v === null ? med.slice(0, p).reduce((a, x) => a + x, 0) / p : (v * (p - 1) + m) / p; o.push(v); }); return o; };
+        [[13, 8, "#3b82f6"], [8, 5, "#ef4444"], [5, 3, "#22c55e"]].forEach(([p, sh, col]) => {
+          const pts = [];
+          smma(p).forEach((y, i) => { const j = i + sh - st0; if (y === null || j < 0 || j > n - 1 + sh || y < lo || y > hi) return; pts.push(`${X(j).toFixed(1)},${Y(y).toFixed(1)}`); });
+          if (pts.length > 1) g += `<polyline fill="none" stroke="${col}" stroke-width="1.4" opacity=".9" points="${pts.join(" ")}"/>`;
+        });
       }
       // candles
       bars.forEach((b, i) => { const up = b[4] >= b[1], c = up ? "var(--up)" : "var(--dn)", x = X(i), w = Math.max(1, cw * 0.62);
@@ -850,7 +861,7 @@
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${seg}
         ${L ? `<span>${L.against || L.counter ? L.what : tf.toUpperCase()} retraced <b class="${L.ret >= 50 && L.ret <= 61.8 ? "up" : ""}">${f(L.ret, 1)}%</b> <span class="mut">(${zoneOf(L.ret)})</span></span>` : `<span class="mut">No ${tf.toUpperCase()} swing in the bias direction yet.</span>`}</div>
       ${svg}
-      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.counter ? ` (${tf.toUpperCase()} trend is against the bias, so the Fib is drawn in the bias direction to plan the entry)` : ""}.` : ""} Green band = entry zone (${ZONE[tf][0]}–${ZONE[tf][1]}). Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Trigger line below = the auto-trader's current status for this pair.</p>
+      <p class="mut" style="font-size:12px;margin:10px 0 0">${L ? `Fib of the ${L.what}: 0 = ${L.fromTop ? "the high" : "the low"}, 100 = ${L.fromTop ? "the low" : "the high"}${L.counter ? ` (${tf.toUpperCase()} trend is against the bias, so the Fib is drawn in the bias direction to plan the entry)` : ""}.` : ""} Green band = entry zone (${ZONE[tf][0]}–${ZONE[tf][1]}). Gold dotted line = the measured leg, gold circle = pending ${r[tf + "Trend"] === "UP" ? "HL" : "LH"} (Dow Fib v14), red dashed = ${tf.toUpperCase()} trend-fails level, blue = price at the update. Alligator (${tf.toUpperCase()}): blue jaw 13/8, red teeth 8/5, green lips 5/3. Trigger line below = the auto-trader's current status for this pair.</p>
       <p style="margin:8px 0 0">${revText(r, tf)}</p>`;
     $("#drawer").classList.add("on");
   }
