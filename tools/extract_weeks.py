@@ -42,6 +42,10 @@ WEEKS = [
      {"calc": "Final_14-18Dec_calc.xlsx", "tracked": "data/pulse/tracked_2026-12-13.csv",
       "macro": ("data/pulse/babypips_2026-12-14.csv", "data/pulse/babypips_notes_2026-12-14.csv"),
       "reweight": True}),  # 12-Dec build; macro = weekly BabyPips (11-Dec week) pasted by Aamir
+    ("2026-12-21", "21–25 Dec 2026", "Final_Weekly_Model_21-25_Dec_2026.xlsx", "final",
+     {"calc": "Final_21-25Dec_calc.xlsx", "tracked": "data/pulse/tracked_2026-12-20.csv",
+      "macro": ("data/pulse/babypips_2026-12-21.csv", "data/pulse/babypips_notes_2026-12-21.csv"),
+      "reweight": True, "carry": True}),  # 19-Dec build; Fund from Sarmaaya FX Analysis PDF, COT 8-Dec reused, macro = weekly BabyPips (18-Dec week)
 ]
 
 
