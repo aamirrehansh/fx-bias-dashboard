@@ -151,6 +151,7 @@ input int    PlanRefreshMin = 60;      // re-download plan every N minutes
 input string SymbolSuffix   = "";      // broker suffix, e.g. ".r" (blank = auto-detect)
 input bool   PushAlerts     = true;    // SendNotification to the MetaTrader mobile app
 input bool   PopupAlerts    = true;    // terminal Alert() popup
+input bool   TradeAlertsOnly = true;   // 1.34 (Aamir 21-Dec): phone push + popup ONLY for trade opened / closed (everything else -> log + dashboard)
 input bool   PushKeyOnly    = true;    // 1.06: phone push + popup only for NEW SETUP and BIAS FLIPPED (all else -> log + app)
 input double ScoreAlertDrop = 15.0;    // alert if |score| weakens by this much vs plan
 input double ConvictionLine = 25.0;    // alert if |score| falls below this (from above)
@@ -2117,12 +2118,33 @@ void CheckPrices()
 void Queue(const string msg,const bool key=false)
 {
    Print(msg);
-   if(IsSolo() && StringFind(msg,"TRADE OPENED")<0) return;   // 1.16 SOLO: no signals / alerts, only its own trades
+   bool trd=(StringFind(msg,"TRADE OPENED")>=0 || StringFind(msg,"TRADE CLOSED")>=0 || StringFind(msg,"closed at market")>=0);
+   if(TradeAlertsOnly && !trd) return;      // 1.34: only trade open / close notifications
+   if(IsSolo() && !trd) return;   // 1.16 SOLO: no signals / alerts, only its own trades
    if(PushKeyOnly && !key) return;          // log + app only
    if(PopupAlerts) Alert(msg);
    if(!PushAlerts) return;
    string m=msg; if(StringLen(m)>255) m=StringSubstr(m,0,252)+"...";
    int n=ArraySize(gPushQueue); ArrayResize(gPushQueue,n+1); gPushQueue[n]=m;
+}
+// 1.34 (Aamir 21-Dec): notify when one of this EA's trades closes (TP, SL or other)
+void OnTradeTransaction(const MqlTradeTransaction &tr,const MqlTradeRequest &rq,const MqlTradeResult &rs)
+{
+   if(tr.type!=TRADE_TRANSACTION_DEAL_ADD || tr.deal==0) return;
+   if(!HistoryDealSelect(tr.deal)) return;
+   if(HistoryDealGetInteger(tr.deal,DEAL_MAGIC)!=TradeMagic) return;
+   long en=HistoryDealGetInteger(tr.deal,DEAL_ENTRY);
+   if(en!=DEAL_ENTRY_OUT && en!=DEAL_ENTRY_OUT_BY) return;
+   string sym=HistoryDealGetString(tr.deal,DEAL_SYMBOL);
+   int dg=(int)SymbolInfoInteger(sym,SYMBOL_DIGITS);
+   long rsn=HistoryDealGetInteger(tr.deal,DEAL_REASON);
+   string why=(rsn==DEAL_REASON_TP ? "TP hit" : (rsn==DEAL_REASON_SL ? "SL hit" : (rsn==DEAL_REASON_SO ? "stop out" : "closed")));
+   string side=(HistoryDealGetInteger(tr.deal,DEAL_TYPE)==DEAL_TYPE_SELL ? "BUY" : "SELL");   // the closing deal is opposite to the trade
+   double pl=HistoryDealGetDouble(tr.deal,DEAL_PROFIT)+HistoryDealGetDouble(tr.deal,DEAL_SWAP)+HistoryDealGetDouble(tr.deal,DEAL_COMMISSION);
+   string msg=StringFormat("%s TRADE CLOSED %s %s %.2f lots: %s at %s, P/L %.2f %s",AccountLabel,side,sym,HistoryDealGetDouble(tr.deal,DEAL_VOLUME),why,
+                           DoubleToString(HistoryDealGetDouble(tr.deal,DEAL_PRICE),dg),pl,AccountInfoString(ACCOUNT_CURRENCY));
+   Queue(msg,true);
+   gDirty=true; gLastPublish=0;
 }
 void FlushPush()
 {
