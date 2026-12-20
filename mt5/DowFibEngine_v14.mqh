@@ -1,6 +1,15 @@
 //+------------------------------------------------------------------+
-//| DowFibEngine_v14.mqh  (engine = "Dow Fib MTF v3.8 - Mentor        |
-//| Marking", Aamir 17-Dec-2026; was v3.3 on 15-Dec)                  |
+//| DowFibEngine_v14.mqh  (engine = "Dow Fib MTF v3.9 - Mentor        |
+//| Marking", Aamir 21-Dec-2026; v3.8 on 17-Dec, v3.3 on 15-Dec)      |
+//| v3.9 vs v3.8 (mentor GBPUSD / AUDCAD sessions):                   |
+//|  a. Daily: an inside candle (high and low within the previous     |
+//|     candle) is never an HH / LL / HL / LH (g_DF_InsideD1).        |
+//|  b. 1H: the 38.2% pullback must be reached by a candle CLOSE, a   |
+//|     wick alone is not enough; the HL / LH price is still the wick |
+//|     (g_DF_CloseRetH1).                                            |
+//|  c. 1H: when its move against the Daily ends, the 1H marking is   |
+//|     rebuilt from the Daily start candle, not from the top of the  |
+//|     counter move (g_DF_RelinkD1).                                 |
 //| v3.8 vs v3.3: after a sweep, marking restarts from the swept      |
 //| point (smaller HL / LH after it are marked); a break candle only  |
 //| a little beyond the pullback extreme does not move it; Fib stays  |
@@ -81,6 +90,9 @@ double g_DF_D1Fib     = 23.6;   // Daily min retracement used for the 1H link
 int    g_DF_D1Days    = 730;    // Daily lookback (days) used for the 1H link
 int    g_DF_H1MinDays = 730;    // 1H lookback floor (indicator default 730)
 bool   g_DF_Logged    = false;
+bool   g_DF_InsideD1  = true;   // v3.9: Daily inside candles are not HH / LL / HL / LH
+bool   g_DF_CloseRetH1 = true;  // v3.9: 1H min retracement must be reached by a candle close
+bool   g_DF_RelinkD1  = true;   // v3.9: 1H back with the Daily trend -> mark again from the Daily start
 
 bool DFRollBar(const string sym, const ENUM_TIMEFRAMES tf, const int s)
 {
@@ -162,6 +174,14 @@ public:
    bool     fresh;                // v3.8: first leg after a sweep
    int      minF, minB;           // v3.8: min candles, first / later pullbacks
    int      nBrk;                 // 1.32: HL / LH that must break for a trend change (2 = indicator, 1 = one level earlier)
+   bool     ins[];                // v3.9: inside candle (skipped by Core)
+   bool     insOK;                // v3.9: this engine skips inside candles (Daily)
+   bool     closeRet;             // v3.9: min retracement reached by a close (1H)
+   bool     hasPbC; double pbC;   // v3.9: deepest close of the current pullback
+   int      linkAt;               // v3.9: 1H bar of the Daily start candle (-1 = none)
+   // EA 1.34: history of every HL / LH ever marked (kept across trend changes, for the golden trade)
+   double   gP[]; int gS[]; datetime gT[], gC[];
+   datetime curT;                 // bar being fed (confirmation time of a new level)
 
    CDFEng() { Init(23.6, 0, false); }
 
@@ -171,7 +191,8 @@ public:
       n = 0; atr = 0;
       ArrayResize(hs, 0); ArrayResize(ls, 0); ArrayResize(cs, 0); ArrayResize(ats, 0);
       ArrayResize(hts, 0); ArrayResize(lts, 0);
-      ArrayResize(ks, 0); ArrayResize(kT, 0);
+      ArrayResize(ks, 0); ArrayResize(kT, 0); ArrayResize(ins, 0);
+      ArrayResize(gP, 0); ArrayResize(gS, 0); ArrayResize(gT, 0); ArrayResize(gC, 0); curT = 0;
       trend = 0; fromWindow = false; oIdx = 0; oPx = 0;
       anc = 0; ancIdx = 0; ext = 0; extIdx = 0;
       hasPb = false; pb = 0; pbIdx = -1; def = false;
@@ -180,6 +201,9 @@ public:
       evTurn = false;
       redo = -1; fresh = false; nBrk = 2;
       bool daily = (mx > 0);
+      insOK = daily && g_DF_InsideD1;
+      closeRet = !daily && g_DF_CloseRetH1;
+      hasPbC = false; pbC = 0; linkAt = -1;
       minF = daily ? g_DF_MinBarD : g_DF_MinBars;
       minB = daily ? g_DF_MinBarD : g_DF_MinBarL;
    }
@@ -196,10 +220,23 @@ public:
       int m = ArraySize(ks);
       ArrayResize(ks, m + 1, 64); ArrayResize(kT, m + 1, 64);
       ks[m] = v; kT[m] = t;
+      // EA 1.34: history (real price, side = trend when marked), no duplicates
+      double px = trend * v;
+      int g = ArraySize(gP);
+      for(int k = 0; k < g; k++) if(gT[k] == t && gS[k] == trend && MathAbs(gP[k] - px) < 1e-9) return;
+      ArrayResize(gP, g + 1, 64); ArrayResize(gS, g + 1, 64); ArrayResize(gT, g + 1, 64); ArrayResize(gC, g + 1, 64);
+      gP[g] = px; gS[g] = trend; gT[g] = t; gC[g] = curT;
    }
 
-   // Pine: method core - one structure bar of the active trend (no trend-change check)
+   // v3.9: inside candles are skipped (mentor: use the mother candle)
    void Core(int i)
+   {
+      if(i < ArraySize(ins) && ins[i]) return;
+      CoreBar(i);
+   }
+
+   // Pine: method coreBar - one structure bar of the active trend (no trend-change check)
+   void CoreBar(int i)
    {
       double h = BH(i), l = BL(i), c = BC(i);
       if(h > top) { top = h; topIdx = i; }
@@ -230,31 +267,42 @@ public:
             if(extIdx < i)
                for(int k = extIdx + 1; k <= i; k++)
                   if(!hasPb || BL(k) < pb) { pb = BL(k); pbIdx = k; hasPb = true; }
+            hasPbC = false;
+            for(int k = extIdx + 1; k <= i - 1; k++)
+               if(!hasPbC || BC(k) < pbC) { pbC = BC(k); hasPbC = true; }
             def = false;
             if(swept && !same)
             {
                // mark again from the swept point, so the structure that formed after it is not lost
                fresh = true;
                ext = BH(p0); extIdx = p0;
-               hasPb = false; pbIdx = -1;
+               hasPb = false; pbIdx = -1; hasPbC = false;
                redo = p0;
             }
          }
       }
       else if(h > ext)
       {
-         ext = h; extIdx = i; hasPb = false; pbIdx = -1;
+         ext = h; extIdx = i; hasPb = false; pbIdx = -1; hasPbC = false;
       }
       else if(!hasPb || l < pb)
       {
          pb = l; pbIdx = i; hasPb = true;
       }
+      // v3.9: deepest close of the pullback
+      if(!def && redo < 0 && i > extIdx)
+      {
+         if(!hasPbC || c < pbC) pbC = c;
+         hasPbC = true;
+      }
       // HH / LL is defined once the pullback reaches the min retracement of last HL / LH -> HH / LL
-      if(!def && hasPb && redo < 0)
+      // (v3.9 1H: measured on the deepest CLOSE, so a wick alone is not enough)
+      if(!def && hasPb && redo < 0 && (!closeRet || hasPbC))
       {
          double leg = ext - anc;
          bool   first = (ArraySize(ks) == 1);
-         if(leg > 0 && leg >= ((first || fresh) ? g_DF_MinLegATR : 0.0) * ats[i] && pbIdx - extIdx >= (first ? minF : minB) && (ext - pb) / leg * 100.0 >= fibMin)
+         double dep = closeRet ? pbC : pb;
+         if(leg > 0 && leg >= ((first || fresh) ? g_DF_MinLegATR : 0.0) * ats[i] && pbIdx - extIdx >= (first ? minF : minB) && (ext - dep) / leg * 100.0 >= fibMin)
             def = true;
       }
    }
@@ -268,7 +316,7 @@ public:
       oPx  = up ? ls[i] : hs[i];
       anc = BL(i); ancIdx = i;
       ext = BH(i); extIdx = i;
-      hasPb = false; pbIdx = -1; def = false;
+      hasPb = false; pbIdx = -1; def = false; hasPbC = false;
       top = ext; topIdx = i;
       su = false; suDef = false; suN = 0;
       redo = -1; fresh = false;
@@ -337,6 +385,8 @@ public:
       {
          // the new trend starts from the furthest point of the old one; mark it again from there
          int old = trend, i0 = topIdx;
+         // v3.9: back with the Daily trend -> mark again from the Daily start candle
+         if(g_DF_RelinkD1 && dt != 0 && -old == dt && linkAt >= 0 && linkAt < i) i0 = linkAt;
          fromWindow = false;
          Begin(-old, i0);
          evTurn = true;
@@ -389,6 +439,7 @@ public:
       if(at >= 0)
       {
          dt = d.trend;
+         linkAt = at;
          StartFrom(d.trend, at, false);
       }
    }
@@ -397,12 +448,14 @@ public:
    void Feed(double h, double l, double c, datetime hT, datetime lT, datetime startT)
    {
       if(hT < startT) return;
+      curT = hT;
       int    m  = n;
       double pc = m > 0 ? cs[m - 1] : c;
       double tr = MathMax(h - l, MathMax(MathAbs(h - pc), MathAbs(l - pc)));
       atr = m > 0 ? (atr * 13.0 + tr) / 14.0 : tr;
       ArrayResize(hs, m + 1, 4096); ArrayResize(ls, m + 1, 4096); ArrayResize(cs, m + 1, 4096); ArrayResize(ats, m + 1, 4096);
-      ArrayResize(hts, m + 1, 4096); ArrayResize(lts, m + 1, 4096);
+      ArrayResize(hts, m + 1, 4096); ArrayResize(lts, m + 1, 4096); ArrayResize(ins, m + 1, 4096);
+      ins[m] = (insOK && m > 0 && h <= hs[m - 1] && l >= ls[m - 1]);   // v3.9: inside the previous candle
       hs[m] = h; ls[m] = l; cs[m] = c; hts[m] = hT; lts[m] = lT; ats[m] = atr;
       n = m + 1;
       if(trend != 0)
@@ -460,7 +513,7 @@ public:
    // engine, bar by bar, as the indicator does on a 1H chart (1H marking starts from the Daily top / bottom).
    bool Build(string symbol, ENUM_TIMEFRAMES tf, datetime asOf = 0)
    {
-      if(!g_DF_Logged) { g_DF_Logged = true; Print("DowFibEngine: Dow Fib MTF v3.8 mentor marking (17-Dec-2026)"); }
+      if(!g_DF_Logged) { g_DF_Logged = true; Print("DowFibEngine: Dow Fib MTF v3.9 mentor marking (21-Dec-2026)"); }
       // Pine: start = last_bar_time - days. Aamir reads the table on a 1H chart, so last_bar_time = current H1 bar.
       datetime lastT = iTime(symbol, PERIOD_H1, 0);
       if(asOf > 0) { int sh = iBarShift(symbol, PERIOD_H1, asOf, false); lastT = (sh >= 0 ? iTime(symbol, PERIOD_H1, sh) : asOf); }
@@ -554,6 +607,13 @@ public:
       return leg > 0 ? (m_e.ext - m_e.pb) / leg * 100.0 : 0.0;
    }
    double   OriginPrice() const { return m_e.oPx; }
+   // EA 1.34: every HL / LH (and trend start) marked during the build, oldest first.
+   // side +1 = HL / uptrend low, -1 = LH / downtrend high; conf = bar on which it was marked.
+   int      HistCount()          const { return ArraySize(m_e.gP); }
+   double   HistPrice(int i)     const { return m_e.gP[i]; }
+   int      HistSide(int i)      const { return m_e.gS[i]; }
+   datetime HistTime(int i)      const { return m_e.gT[i]; }
+   datetime HistConf(int i)      const { return m_e.gC[i]; }
    datetime OriginTime()  const { return m_e.OriginT(); }
    double   Atr()         const { return m_e.atr; }               // ATR(14) of the structure TF
    double   BreakLevel()  const { return SecondLevel(); }         // trend at risk beyond the 2nd HL / LH

@@ -1163,7 +1163,7 @@
     const dL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "d1", true) : null, hL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "h1", true) : null;
     const fund = [`Score ${isNum(p.score) ? sg(p.score) : "–"} now (Sunday ${isNum(p.planScore) ? sg(p.planScore) : "–"}) · ${p.tier || "–"}`, `Base ${stTx(b)}`, `Quote ${stTx(q)}`].concat(fundExtra(w, T, b, q));
     const wt = (t) => (t ? (t === want ? " (with the trade)" : " (against the trade)") : "");
-    const entryType = T.plan ? "Setup plan: entry at the open of the H1 candle after the alert, SL = alert's H1 level, TP 1R" : code === "FB" ? `Retracement entry: H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8, then close beyond the next Fib` : code === "CT" ? `Counter-trend entry (half band): D1 trend against the bias, H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8 of the newest bias-direction H1 swing, then close beyond the next Fib` : code === "FL" ? "Continuation entry: H1 flip to the trade side + Alligator open" : code === "TR" ? "Continuation entry: trend mode, H1 trend = bias" : code === "GT" ? "Golden trade (half band): HL / LH swept, then H1 close back with the trend" : code === "EG" ? "Retracement entry: engulfing in the entry zone" : "Entry type not in the closed-trade record";
+    const entryType = T.plan ? "Setup plan: entry at the open of the H1 candle after the alert, SL = alert's H1 level, TP 1R" : code === "FB" ? `Retracement entry: H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8, then close beyond the next Fib` : code === "CT" ? `Counter-trend entry (half band): D1 trend against the bias, H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8 of the newest bias-direction H1 swing, then close beyond the next Fib` : code === "FL" ? "Continuation entry: H1 flip to the trade side + Alligator open" : code === "TR" ? "Continuation entry: trend mode, H1 trend = bias" : code === "GT" ? `Golden trade (half band, 2R): first sweep of a Daily ${T.side === "BUY" ? "HL" : "LH"}${T.log && isNum(T.log.gtLvl) ? " " + T.log.gtLvl : ""} against the D1 trend, then a strong engulfing H1 close back` : code === "EG" ? "Retracement entry: engulfing in the entry zone" : "Entry type not in the closed-trade record";
     const nowFib = hL && isNum(hL.ret) ? ` · ${T.open ? "now" : "at the chart end"} ${hL.ret.toFixed(0)}% of the H1 leg, ${fibState(hL.ret)}` : "";
     const dp = T.pair.startsWith("XAU") ? 2 : T.pair.endsWith("JPY") ? 3 : 5, px = (v) => (isNum(v) && v ? (+v).toFixed(dp) : "–");
     const tech = [`Daily trend: ${d1 || "–"}${wt(d1)}${T.log && isNum(T.log.d1Ret) ? ` · D1 retraced ${T.log.d1Ret.toFixed(0)}% at entry` : dL && isNum(dL.ret) ? ` · D1 retraced ${dL.ret.toFixed(0)}%` : ""}`,
@@ -1177,10 +1177,11 @@
     const lg = tradeLogic(w, T, r);
     let bars = r && r.bars ? (r.bars.h1 || []).filter((b) => Array.isArray(b) && b.length >= 5) : [];
     // 16-Dec (Aamir): the Fib the trade used. Counter-trend (CT) trades measure the newest bias-direction H1 swing (biasLeg view mode)
-    const Lg = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "h1", true) : null;
+    const isGT = /\bGT\b/.test(T.comment || "") || (T.log && T.log.trig === "GOLDEN"), gL = isGT && T.log && isNum(+T.log.gtLvl) && +T.log.gtLvl ? +T.log.gtLvl : null;
+    const Lg = r && !isGT ? biasLeg(Object.assign({}, r, { bias: T.side }), "h1", true) : null;   // 21-Dec: golden trades show the swept Daily level instead of the H1 Fib
     if (bars.length) {   // zoom: from ~15 bars before the measured leg / the entry (whichever is earlier), at least the last 70 bars
       const off0 = isNum(r.srvOff) ? r.srvOff : 0, legT = Lg && Lg.counter ? Math.min(Lg.loT, Lg.hiT) : Array.isArray(r.h1Leg) ? Math.min(r.h1Leg[2], r.h1Leg[3]) : null;
-      const ts = [T.t0 ? new Date(T.t0).getTime() / 1000 + off0 : null, legT].filter(Boolean);
+      const ts = [T.t0 ? new Date(T.t0).getTime() / 1000 + off0 : null, isGT ? null : legT, isGT && T.log && T.log.gtSw ? new Date(T.log.gtSw).getTime() / 1000 + off0 - 3 * 3600 : null].filter(Boolean);
       let k = bars.length; ts.forEach((t) => { const i = bars.findIndex((b) => b[0] >= t); if (i >= 0) k = Math.min(k, i); });
       var full = bars, st0 = Math.max(0, Math.min(k - 15, bars.length - 70));
       bars = bars.slice(st0);
@@ -1192,7 +1193,7 @@
     const n = bars.length, idxOf = (t) => { if (!t) return -1; let k = -1; for (let i = 0; i < n; i++) if (bars[i][0] <= t) k = i; return k; };
     const i0 = idxOf(tU(T.t0)), i1 = T.open ? n - 1 : Math.max(i0, idxOf(tU(T.t1)));
     let lo = Math.min(...bars.map((b) => b[3])), hi = Math.max(...bars.map((b) => b[2]));
-    [T.entry, T.sl, T.tp, T.close, Lg && Lg.lo, Lg && Lg.hi].filter((v) => isNum(v) && v > 0).forEach((v) => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
+    [T.entry, T.sl, T.tp, T.close, Lg && Lg.lo, Lg && Lg.hi, gL].filter((v) => isNum(v) && v > 0).forEach((v) => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
     // 16-Dec: a far H1 trend-fails level no longer flattens the candles; it becomes an off-chart note
     const sp0 = hi - lo, failIn = isNum(r.h1Fail) && r.h1Fail >= lo - sp0 * 0.6 && r.h1Fail <= hi + sp0 * 0.6;
     if (failIn) { lo = Math.min(lo, r.h1Fail); hi = Math.max(hi, r.h1Fail); }
@@ -1236,6 +1237,11 @@
       if (il >= 0) g += tag(X(il), Y(Lg.lo), "low", "var(--up)", true);
       if (ih >= 0) g += tag(X(ih), Y(Lg.hi), "high", "var(--dn)", false);
       if (il >= 0 && ih >= 0) g += `<line x1="${X(il)}" y1="${Y(Lg.lo)}" x2="${X(ih)}" y2="${Y(Lg.hi)}" stroke="var(--gold)" stroke-width="1.3" stroke-dasharray="2 3"/>`;
+    } else if (isGT) {   // 21-Dec (Aamir): golden trade = swept Daily HL / LH + the sweep candle
+      if (gL) { const y = Y(gL), is = T.log && T.log.gtSw ? idxOf(tU(T.log.gtSw)) : -1, xa = is >= 0 ? X(is) - cw : padL;
+        g += `<line x1="${xa}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--gold)" stroke-width="1.6" stroke-dasharray="6 3"/><text x="${xa + 4}" y="${buy ? y + 13 : y - 5}" font-size="10" font-weight="700" fill="var(--gold)">Daily ${buy ? "HL" : "LH"} swept (1st time)</text>`;
+        labs.push({ y, box: null, txt: `D1 ${buy ? "HL" : "LH"} ${gL.toFixed(dp)}` });
+        if (is >= 0) g += tag(X(is), buy ? Y(bars[is][3]) : Y(bars[is][2]), "sweep", "var(--gold)", buy); }
     } else if (Array.isArray(r.h1Leg)) {
       const [glo, ghi, gloT, ghiT] = r.h1Leg, il = idxOf(gloT), ih = idxOf(ghiT), upLeg = gloT < ghiT;
       if (il >= 0) g += tag(X(il), Y(glo), upLeg ? "HL" : "LL", "var(--up)", true);

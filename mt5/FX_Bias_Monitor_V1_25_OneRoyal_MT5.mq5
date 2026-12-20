@@ -1,6 +1,16 @@
 //+------------------------------------------------------------------+
 //| FX_Bias_Monitor_V1_25_OneRoyal_MT5.mq5                          |
 //| File name V1_25 = EA version 1.30 (Aamir 8-Dec: new name to reattach).|
+//| V1.34 (21-Dec, Aamir): GOLDEN TRADE = mentor GBPUSD video rules|
+//| (replaces the 1.33 with-trend version). Any Daily HL / LH marked |
+//| in the D1 lookback, old trends too, swept for the FIRST time     |
+//| (a level wicked before is dead). Within 24 H1 bars an H1 candle  |
+//| closes back beyond it as a strong engulfing (closes beyond the   |
+//| previous candle's body, body >= 1 x H1 ATR14). Only AGAINST the  |
+//| 2-broken D1 trend, in the Sunday bias direction. SL sweep extreme|
+//| + 2 pips (min 8), TP 2R, LOW (half) band, comment GT. Backtest   |
+//| 8y: +0.10R/trade (348). Inputs GoldenTP_R, GoldenBodyATR,        |
+//| GoldenWindowBars. Needs DowFibEngine_v14.mqh with HistCount().   |
 //| V1.33 (20-Dec, Aamir): GOLDEN TRADE (mentor 9-Dec session) at   |
 //| the LOW (half) band. One of the latest two Dow HL / LH (D1, or  |
 //| H1 when the H1 trend = bias) is swept by a wick and an H1 candle|
@@ -130,7 +140,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.33"
+#property version   "1.34"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -141,6 +151,7 @@ input int    PlanRefreshMin = 60;      // re-download plan every N minutes
 input string SymbolSuffix   = "";      // broker suffix, e.g. ".r" (blank = auto-detect)
 input bool   PushAlerts     = true;    // SendNotification to the MetaTrader mobile app
 input bool   PopupAlerts    = true;    // terminal Alert() popup
+input bool   TradeAlertsOnly = true;   // 1.34 (Aamir 21-Dec): phone push + popup ONLY for trade opened / closed (everything else -> log + dashboard)
 input bool   PushKeyOnly    = true;    // 1.06: phone push + popup only for NEW SETUP and BIAS FLIPPED (all else -> log + app)
 input double ScoreAlertDrop = 15.0;    // alert if |score| weakens by this much vs plan
 input double ConvictionLine = 25.0;    // alert if |score| falls below this (from above)
@@ -194,7 +205,10 @@ input double FlipRiskPct       = 1.0;    // 1.18: fixed risk % for FLIP trades (
 input bool   UseCounterTrend   = true;   // 1.29 (Aamir 16-Dec): D1 trend against the bias -> Fib-break on the newest H1 bias-direction swing at RiskLowPct (half band)
 input bool   CounterNewestSwing= false;  // 1.29: also trade the newest bias-direction H1 swing while H1 is still AGAINST the bias (backtest 16-Dec: -0.17R/trade, off)
 input int    FlipCtBroken      = 1;      // 1.32 (Aamir 18-Dec): flip + counter-trend use a trend that changes after this many broken HL / LH (1 = new, 2 = as before)
-input bool   UseGoldenTrade    = true;   // 1.33 (Aamir 20-Dec): mentor golden trade - HL / LH sweep + H1 close back, with the D1 trend = bias, LOW (half) band
+input bool   UseGoldenTrade    = true;   // 1.34 (Aamir 21-Dec): mentor golden trade - FIRST sweep of a Daily HL / LH + strong engulfing H1 close back, AGAINST the D1 trend, with the bias, LOW (half) band
+input double GoldenTP_R        = 2.0;    // 1.34: golden trade TP in R (backtest: 2R counter-trend +0.10R/trade)
+input double GoldenBodyATR     = 1.0;    // 1.34: engulfing close-back candle body >= this x H1 ATR(14)
+input int    GoldenWindowBars  = 24;     // 1.34: the close back must come within this many H1 bars of the first sweep
 input double GoldenSLBufPips   = 2.0;    // 1.33: golden trade SL beyond the sweep extreme by this many pips
 input double GoldenMinSLPips   = 8.0;    // 1.33: golden trade minimum SL distance in pips
 input double CounterMinATR     = 1.0;    // 1.29: that H1 swing must be at least this x H1 ATR(14) tall
@@ -1507,62 +1521,60 @@ int FibBreak(const string sym,const ENUM_TIMEFRAMES tf,const TrLeg &L,const bool
    return got-tI;
 }
 
-// 1.33 GOLDEN TRADE (mentor 9-Dec, Aamir 20-Dec). BUY: Dow HL 'L' swept (an H1 wick below it) and H1 bar 's'
-// is the first close back above it. Returns the sweep extreme (lowest low since the last clean bar), 0 = no signal.
-// SELL mirrored on an LH. A clean bar = wick and close on the trend side of L.
-double GoldenSweepAt(const string sym,const double L,const bool buy,const int s)
-{
-   if(L<=0) return 0;
-   double q=(buy ? 1.0 : -1.0);
-   double cs=iClose(sym,PERIOD_H1,s); if(cs<=0 || q*cs<=q*L) return 0;
-   double ex=0; bool any=false;
-   for(int j=s;j<s+500;j++)
-   {
-      double c=iClose(sym,PERIOD_H1,j); if(c<=0) return 0;
-      double w=(buy ? DFLow(sym,PERIOD_H1,j) : DFHigh(sym,PERIOD_H1,j));
-      bool clean=(q*w>=q*L && q*c>=q*L);
-      if(clean)
-      {
-         if(j==s){ double pc=iClose(sym,PERIOD_H1,s+1); if(pc>0 && q*pc<q*L) continue; return 0; }
-         return (any ? ex : 0);
-      }
-      if(q*w<q*L){ if(!any || q*w<q*ex) ex=w; any=true; }
-   }
-   return 0;
-}
-// closed-bar shift (1..maxAge) of the most recent golden-trade close, 0 = none. Levels: latest two D1 HL / LH
-// (D1 trend = side), latest two H1 HL / LH (H1 trend = side); the trend start itself is not a level.
-int GoldenTrigger(const string sym,const bool buy,CDowFibEngine &d1,CDowFibEngine &h1,const int maxAge,double &ext,string &tx)
+// 1.34 GOLDEN TRADE (mentor GBPUSD video, Aamir 21-Dec). Levels = every Daily HL / LH the D1 engine marked
+// (HistCount, old trends too). BUY: an HL (side +1) whose FIRST H1 wick below it (after the day it was marked)
+// is followed within GoldenWindowBars by an H1 candle that closes back above it as a strong bullish engulfing
+// (close > open, close above the previous candle's body, body >= GoldenBodyATR x ATR14 of the previous bars).
+// Only the first qualifying candle counts. SELL mirrored on an LH. Returns the closed-bar shift (1..maxAge) of
+// the most recent trigger, 0 = none; ext = sweep extreme (lowest low / highest high from the sweep to the trigger).
+int GoldenTrigger(const string sym,const bool buy,CDowFibEngine &d1,const int maxAge,double &ext,string &tx,double &lvl,datetime &swT)
 {
    int side=(buy ? 1 : -1);
-   double lv[4]; string tg[4]; int m=0;
-   if(d1.Trend()==side)
+   if(d1.Trend()==side){ tx="D1 with the bias (golden = against the D1 trend only)"; return 0; }
+   int nl=d1.HistCount();
+   if(nl==0){ tx="no Daily HL / LH"; return 0; }
+   datetime from=d1.HistConf(0);
+   for(int k=1;k<nl;k++) if(d1.HistConf(k)<from) from=d1.HistConf(k);
+   MqlRates r[]; ArraySetAsSeries(r,false);
+   int got=CopyRates(sym,PERIOD_H1,from,TimeCurrent(),r);
+   if(got<50){ tx="no H1 history"; return 0; }
+   DFFixRates(r,PERIOD_H1);
+   int last=got-2;                                                       // newest CLOSED bar (got-1 = forming)
+   if(last<20){ tx="no H1 history"; return 0; }
+   int win=MathMax(GoldenWindowBars,1);
+   int bestJ=-1; double bestE=0, bestL=0; datetime bestS=0; int cand=0;
+   for(int k=0;k<nl;k++)
    {
-      double a=d1.LastLevel(), b=d1.SecondLevel(), o=d1.OriginPrice();
-      if(a>0 && a!=o){ lv[m]=a; tg[m]="D1"; m++; }
-      if(b>0 && b!=a && b!=o){ lv[m]=b; tg[m]="D1"; m++; }
-   }
-   if(h1.Trend()==side)
-   {
-      double a=h1.LastLevel(), b=h1.SecondLevel(), o=h1.OriginPrice();
-      if(a>0 && a!=o){ lv[m]=a; tg[m]="H1"; m++; }
-      if(b>0 && b!=a && b!=o){ lv[m]=b; tg[m]="H1"; m++; }
-   }
-   if(m==0){ tx="no HL / LH with the bias"; return 0; }
-   for(int s=1;s<=maxAge;s++)
-   {
-      double best=0; string t="";
-      for(int k=0;k<m;k++)
+      if(d1.HistSide(k)!=side) continue;
+      double L=d1.HistPrice(k); if(L<=0) continue;
+      datetime av=d1.HistConf(k)+86400;                                  // from the day after it was marked
+      int i0=0; while(i0<=last && r[i0].time<av) i0++;
+      if(i0==0 || i0>last) continue;                                     // H1 data must start before the level
+      int s=-1;
+      for(int i=i0;i<=last;i++){ if(buy ? r[i].low<L : r[i].high>L){ s=i; break; } }
+      if(s<0) continue;                                                  // never swept yet
+      if(last-s>win+maxAge) continue;                                    // first sweep too long ago
+      cand++;
+      double ex=(buy ? r[s].low : r[s].high);
+      for(int i=s;i<=MathMin(last,s+win-1);i++)
       {
-         double e=GoldenSweepAt(sym,lv[k],buy,s);
-         if(e<=0) continue;
-         if(best==0 || (buy ? e<best : e>best)) best=e;
-         if(StringFind(t,tg[k])<0) t+=(t=="" ? "" : "+")+tg[k];
+         ex=(buy ? MathMin(ex,r[i].low) : MathMax(ex,r[i].high));
+         double o=r[i].open, c=r[i].close, po=r[i-1].open, pc=r[i-1].close;
+         if(buy ? c<=L : c>=L) continue;
+         double sum=0; int na=0;
+         for(int q=i-14;q<i;q++){ if(q<1) continue; double tr=MathMax(r[q].high,r[q-1].close)-MathMin(r[q].low,r[q-1].close); sum+=tr; na++; }
+         double atr=(na>0 ? sum/na : 0);
+         bool eng=(buy ? (c>o && c>MathMax(po,pc)) : (c<o && c<MathMin(po,pc)));
+         if(!eng || MathAbs(c-o)<GoldenBodyATR*atr) continue;
+         if(i>bestJ){ bestJ=i; bestE=ex; bestL=L; bestS=r[s].time; }
+         break;                                                          // only the first qualifying close back
       }
-      if(best>0){ ext=best; tx=t; return s; }
    }
-   tx="no sweep + close back";
-   return 0;
+   if(bestJ<0){ tx=(cand>0 ? StringFormat("%d fresh Daily level(s) swept, no strong engulfing close back",cand) : "no fresh Daily HL / LH swept"); return 0; }
+   int sh=last-bestJ+1;
+   if(sh>maxAge){ tx="golden close back too old"; return 0; }
+   ext=bestE; lvl=bestL; swT=bestS; tx="D1 old level";
+   return sh;
 }
 
 // 1.18 H1 Alligator at closed bar 'shift': lips(5,sh3) > teeth(8,sh5) > jaw(13,sh8) for BUY (reverse for SELL)
@@ -1680,10 +1692,20 @@ void AutoTrade()
       bool d1bWith=(d1b.Trend()==side);
       bool flipOK=(UseFlipTrigger && d1bWith);                                     // 1.32 flip: 1-broken D1 with the bias
       bool ct=false;                                                               // 1.29 counter-trend (D1 against the bias; 1.32: on both engines)
-      if(!fbOK && d1bWith && !flipOK){ TradeNote(p.pair,"D1 trend "+TrendTxt(d1.Trend())+" against bias (1-broken D1 with, flip off)"); continue; }
+      double gtExt=0, gtLvl=0; datetime gtSw=0; string gtTx="";
+      int gsh=0;
+      if(UseGoldenTrade && !fbOK) gsh=GoldenTrigger(p.sym,buy,d1,TriggerMaxAgeBars,gtExt,gtTx,gtLvl,gtSw);   // 1.34 golden trade (against the 2-broken D1)
+      TrLeg LH, LD; LH.ok=false; LD.ok=false; LH.lo=0; LH.hi=0; LD.lo=0; LD.hi=0;
+      double x=0, at=0; string note="", kind="";
+      int sh=0;
+      double fbSl=0, fbAt=0; string fbNote="";
+      if(gsh>0){ sh=gsh; kind="GOLDEN"; }
+      else
+      {
+      if(!fbOK && d1bWith && !flipOK){ TradeNote(p.pair,"D1 trend "+TrendTxt(d1.Trend())+" against bias (1-broken D1 with, flip off)"+(UseGoldenTrade ? "; golden: "+gtTx : "")); continue; }
       if(!fbOK && !d1bWith)
       {
-         if(!UseCounterTrend){ TradeNote(p.pair,"D1 trend "+TrendTxt(d1.Trend())+" against bias"); continue; }
+         if(!UseCounterTrend){ TradeNote(p.pair,"D1 trend "+TrendTxt(d1.Trend())+" against bias"+(UseGoldenTrade ? "; golden: "+gtTx : "")); continue; }
          ct=true;
       }
       double d1c=iClose(p.sym,PERIOD_D1,1), dF=(fbOK ? d1.FailLevel() : d1b.FailLevel());
@@ -1694,7 +1716,6 @@ void AutoTrade()
          double dFb=d1b.FailLevel();
          if(!flipOK || (dFb>0 && ((buy && d1c<dFb) || (!buy && d1c>dFb)))){ TradeNote(p.pair,"D1 closed beyond trend-fails"); continue; }
       }
-      TrLeg LH, LD;
       if(ct) LH=LegOf(h1b,p.sym,PERIOD_H1,buy); else LH=LegOf(h1,p.sym,PERIOD_H1,buy);
       if(fbOK) LD=LegOf(d1,p.sym,PERIOD_D1,buy); else LD=LegOf(d1b,p.sym,PERIOD_D1,buy);
       if(ct)
@@ -1709,11 +1730,8 @@ void AutoTrade()
          if(!LH.ok){ TradeNote(p.pair,"counter-trend: no H1 leg"); continue; }
       }
       else if(fbOK && (!LH.ok || !LD.ok)){ TradeNote(p.pair,"no H1/D1 leg"); continue; }
-      double x=0, at=0; string note="", kind="";
-      int sh=0;
       // 1.29: counter-trend = Fib-break only (no engulf / flip), half band; 1.32: Fib-break / engulf only when the 2-broken D1 agrees
       if(fbOK && UseEngulfTrigger){ sh=StrongEngulf(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,x,at,note); if(sh>0) kind="ENGULF"; }
-      double fbSl=0, fbAt=0; string fbNote="";
       if(!fbOK && !ct) fbNote="D1 "+TrendTxt(d1.Trend())+" (2 broken), flip only";
       int fsh=(((fbOK && UseFibBreakTrigger) || ct) ? FibBreak(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,fbSl,fbAt,fbNote) : 0);
       if(fsh>0 && (sh<=0 || fsh<sh)){ sh=fsh; at=fbAt; kind="FIBBREAK"; }     // the more recent trigger wins
@@ -1724,22 +1742,17 @@ void AutoTrade()
          if(flp>0 && FlipNeedAlligator && !AlligatorOpen(p.sym,flp,buy)){ flNote="H1 flip but Alligator not open"; flp=0; }
          if(flp>0 && (sh<=0 || flp<sh)){ sh=flp; at=0; kind="FLIP"; }
       }
-      double gtExt=0; string gtTx="";
-      if(UseGoldenTrade && fbOK && !ct)                                           // 1.33 golden trade (2-broken D1 with the bias)
-      {
-         int gsh=GoldenTrigger(p.sym,buy,d1,h1,TriggerMaxAgeBars,gtExt,gtTx);
-         if(gsh>0 && (sh<=0 || gsh<sh)){ sh=gsh; at=0; kind="GOLDEN"; }
-      }
-      if(sh<=0 && ct){ TradeNote(p.pair,"counter-trend (D1 "+TrendTxt(d1.Trend())+"), waiting: "+fbNote); continue; }
+      if(sh<=0 && ct){ TradeNote(p.pair,"counter-trend (D1 "+TrendTxt(d1.Trend())+"), waiting: "+fbNote+(UseGoldenTrade ? "; golden: "+gtTx : "")); continue; }
       if(sh<=0)
       {
          string w="";
          if(UseEngulfTrigger && fbOK) w=note;
          if(UseFibBreakTrigger) w+=(w!="" ? "; " : "")+fbNote;
          if(UseFlipTrigger) w+=(w!="" ? "; " : "")+"flip: "+flNote;
-         if(UseGoldenTrade && fbOK) w+=(w!="" ? "; " : "")+"golden: "+gtTx;
+         if(UseGoldenTrade && !fbOK) w+=(w!="" ? "; " : "")+"golden: "+gtTx;
          TradeNote(p.pair,"waiting: "+w); continue;
       }
+      }                                                                            // 1.34: end of the non-golden triggers
       datetime trigT=iTime(p.sym,PERIOD_H1,sh);
       string trigKey=TrGv(p.pair,"t");
       if(GlobalVariableCheck(trigKey) && (datetime)GlobalVariableGet(trigKey)==trigT){ TradeNote(p.pair,"trigger already used"); continue; }
@@ -1757,7 +1770,7 @@ void AutoTrade()
       bool full=(!ct && dRet>=D1ZoneMin && dRet<=D1ZoneMax);                      // 1.29: counter-trend is always the LOW (half) band
       double riskPct=(full ? RiskFullPct : RiskLowPct);
       if(kind=="FLIP") riskPct=FlipRiskPct;                                       // 1.18: fixed risk for flips
-      if(kind=="GOLDEN"){ full=false; riskPct=RiskLowPct; }                      // 1.33: golden trade = LOW (half) band
+      if(kind=="GOLDEN"){ full=false; riskPct=RiskLowPct; }                      // 1.33/1.34: golden trade = LOW (half) band
       if(live!=""){ full=false; riskPct=MathMin(riskPct,RiskLowPct); }           // 1.31: live adds / swaps = half band
       string bandTx=(kind=="FLIP" ? "FLIP" : (full?"FULL":"LOW"));
       int dg=(int)SymbolInfoInteger(p.sym,SYMBOL_DIGITS);
@@ -1792,7 +1805,8 @@ void AutoTrade()
       // TP: TP_R x R net of commission
       double ts=SymbolInfoDouble(p.sym,SYMBOL_TRADE_TICK_SIZE), tvp=SymbolInfoDouble(p.sym,SYMBOL_TRADE_TICK_VALUE_PROFIT);
       if(tvp<=0) tvp=SymbolInfoDouble(p.sym,SYMBOL_TRADE_TICK_VALUE);
-      double tpDist=(TP_R*lossLot+CommissionPerLot)/(tvp/ts)*1.0;
+      double tpR=(kind=="GOLDEN" ? GoldenTP_R : TP_R);                            // 1.34: golden trade TP 2R
+      double tpDist=(tpR*lossLot+CommissionPerLot)/(tvp/ts)*1.0;
       double tp=NormalizeDouble(buy ? px+tpDist : px-tpDist,dg);
       string cmt=StringFormat("FXBM %s %s %s %s",p.pair,bandTx,(ct?"CT":(kind=="FIBBREAK"?"FB":(kind=="FLIP"?"FL":(kind=="GOLDEN"?"GT":"EG")))),StringSubstr(gWeekId,5));
       if(live!="") cmt+=(live=="ADD" ? " AD" : " SW");                            // 1.31 live pick tag (after the week, parsers unchanged)
@@ -1814,10 +1828,11 @@ void AutoTrade()
          GlobalVariableSet(TrGv(p.pair,"n"),done+1);
          double fill=gTrade.ResultPrice(); if(fill<=0) fill=px;
          string msg=StringFormat("%s%sTRADE OPENED %s %s %.2f lots @ %s (%s band %.1f%%, D1 %.0f%%, %s trigger H1 %s at %.0f%% of leg). SL %s, TP %s (%.1fR net).",
-                    (IsSolo()?AccountLabel+" ":""),(live!="" ? "LIVE "+live+" " : ""),(buy?"BUY":"SELL"),p.pair,lots,DoubleToString(fill,dg),bandTx,riskPct,dRet,(ct?"COUNTER-TREND":kind),TimeToString(trigT,TIME_DATE|TIME_MINUTES),at,DoubleToString(sl,dg),DoubleToString(tp,dg),TP_R);
+                    (IsSolo()?AccountLabel+" ":""),(live!="" ? "LIVE "+live+" " : ""),(buy?"BUY":"SELL"),p.pair,lots,DoubleToString(fill,dg),bandTx,riskPct,dRet,(ct?"COUNTER-TREND":kind),TimeToString(trigT,TIME_DATE|TIME_MINUTES),at,DoubleToString(sl,dg),DoubleToString(tp,dg),tpR);
          TradeNote(p.pair,"OPENED "+bandTx+" "+(ct?"COUNTER":kind));
-         string j=StringFormat("{\"at\":\"%s\",\"pair\":\"%s\",\"side\":\"%s\",\"lots\":%s,\"price\":%s,\"sl\":%s,\"tp\":%s,\"band\":\"%s\",\"risk\":%s,\"d1Ret\":%s,\"trigAt\":%s,\"trig\":\"%s\",\"live\":\"%s\"}",
-                    IsoUtc(TimeGMT()),p.pair,(buy?"BUY":"SELL"),DoubleToString(lots,2),DoubleToString(fill,dg),DoubleToString(sl,dg),DoubleToString(tp,dg),bandTx,D2S(riskPct,2),(LD.ok?D2S(dRet,1):"null"),D2S(at,1),(ct?"COUNTER":kind),live);
+         string j=StringFormat("{\"at\":\"%s\",\"pair\":\"%s\",\"side\":\"%s\",\"lots\":%s,\"price\":%s,\"sl\":%s,\"tp\":%s,\"band\":\"%s\",\"risk\":%s,\"d1Ret\":%s,\"trigAt\":%s,\"trig\":\"%s\",\"live\":\"%s\"%s}",
+                    IsoUtc(TimeGMT()),p.pair,(buy?"BUY":"SELL"),DoubleToString(lots,2),DoubleToString(fill,dg),DoubleToString(sl,dg),DoubleToString(tp,dg),bandTx,D2S(riskPct,2),(LD.ok?D2S(dRet,1):"null"),D2S(at,1),(ct?"COUNTER":kind),live,
+                    (kind=="GOLDEN" ? StringFormat(",\"gtLvl\":%s,\"gtSw\":\"%s\"",DoubleToString(gtLvl,dg),IsoUtc(gtSw-(datetime)(((long)(TimeCurrent()-TimeGMT())+1800)/3600*3600))) : ""));   // 1.34: swept Daily level + sweep bar (UTC) for the dashboard chart
          int n=ArraySize(gTradeLog); ArrayResize(gTradeLog,n+1); gTradeLog[n]=j;
          TradeAlert(p.pair,msg);
          tot++;
@@ -1910,7 +1925,7 @@ void FollowMaster()
 void FollowerPanel()
 {
    int tot=0; OpenOurs("",tot);
-   string s=StringFormat("FX Bias Monitor 1.33 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
+   string s=StringFormat("FX Bias Monitor 1.34 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
    for(int i=0;i<ArraySize(gTradeStat);i++) s+="  "+gTradeStat[i]+"\n";
    Comment(s);
 }
@@ -2103,12 +2118,33 @@ void CheckPrices()
 void Queue(const string msg,const bool key=false)
 {
    Print(msg);
-   if(IsSolo() && StringFind(msg,"TRADE OPENED")<0) return;   // 1.16 SOLO: no signals / alerts, only its own trades
+   bool trd=(StringFind(msg,"TRADE OPENED")>=0 || StringFind(msg,"TRADE CLOSED")>=0 || StringFind(msg,"closed at market")>=0);
+   if(TradeAlertsOnly && !trd) return;      // 1.34: only trade open / close notifications
+   if(IsSolo() && !trd) return;   // 1.16 SOLO: no signals / alerts, only its own trades
    if(PushKeyOnly && !key) return;          // log + app only
    if(PopupAlerts) Alert(msg);
    if(!PushAlerts) return;
    string m=msg; if(StringLen(m)>255) m=StringSubstr(m,0,252)+"...";
    int n=ArraySize(gPushQueue); ArrayResize(gPushQueue,n+1); gPushQueue[n]=m;
+}
+// 1.34 (Aamir 21-Dec): notify when one of this EA's trades closes (TP, SL or other)
+void OnTradeTransaction(const MqlTradeTransaction &tr,const MqlTradeRequest &rq,const MqlTradeResult &rs)
+{
+   if(tr.type!=TRADE_TRANSACTION_DEAL_ADD || tr.deal==0) return;
+   if(!HistoryDealSelect(tr.deal)) return;
+   if(HistoryDealGetInteger(tr.deal,DEAL_MAGIC)!=TradeMagic) return;
+   long en=HistoryDealGetInteger(tr.deal,DEAL_ENTRY);
+   if(en!=DEAL_ENTRY_OUT && en!=DEAL_ENTRY_OUT_BY) return;
+   string sym=HistoryDealGetString(tr.deal,DEAL_SYMBOL);
+   int dg=(int)SymbolInfoInteger(sym,SYMBOL_DIGITS);
+   long rsn=HistoryDealGetInteger(tr.deal,DEAL_REASON);
+   string why=(rsn==DEAL_REASON_TP ? "TP hit" : (rsn==DEAL_REASON_SL ? "SL hit" : (rsn==DEAL_REASON_SO ? "stop out" : "closed")));
+   string side=(HistoryDealGetInteger(tr.deal,DEAL_TYPE)==DEAL_TYPE_SELL ? "BUY" : "SELL");   // the closing deal is opposite to the trade
+   double pl=HistoryDealGetDouble(tr.deal,DEAL_PROFIT)+HistoryDealGetDouble(tr.deal,DEAL_SWAP)+HistoryDealGetDouble(tr.deal,DEAL_COMMISSION);
+   string msg=StringFormat("%s TRADE CLOSED %s %s %.2f lots: %s at %s, P/L %.2f %s",AccountLabel,side,sym,HistoryDealGetDouble(tr.deal,DEAL_VOLUME),why,
+                           DoubleToString(HistoryDealGetDouble(tr.deal,DEAL_PRICE),dg),pl,AccountInfoString(ACCOUNT_CURRENCY));
+   Queue(msg,true);
+   gDirty=true; gLastPublish=0;
 }
 void FlushPush()
 {
@@ -2222,7 +2258,7 @@ void PublishGitHub(const string json)
 //+------------------------------------------------------------------+
 void Panel()
 {
-   string s="FX Bias Monitor 1.33 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
+   string s="FX Bias Monitor 1.34 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
    int rel=0, mat=0; for(int i=0;i<ArraySize(gNews);i++){ if(gNews[i].released) rel++; if(gNews[i].matched) mat++; }
    s+=IntegerToString(rel)+"/"+IntegerToString(ArraySize(gNews))+" (matched "+IntegerToString(mat)+")\n";
    s+="Strength: ";

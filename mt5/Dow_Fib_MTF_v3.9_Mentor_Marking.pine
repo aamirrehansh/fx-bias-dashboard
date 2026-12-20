@@ -1,0 +1,980 @@
+//@version=6
+// Marking only. No entries, stops, targets or trade signals.
+// Mentor rules (bearish case; bullish is the mirror):
+//  1. 4H and 1H marking starts from the Daily top (downtrend) or bottom (uptrend).
+//  2. The low becomes an LL when price retraces the min % of last LH (or top) -> low. Shallow pullbacks never move the Fib start.
+//  3. An LH is marked only after that LL breaks (close or wick, see settings) = highest point of the pullback.
+//  4. A high that swept the last LH is not marked as a new LH, but the next Fib starts from it.
+//  4b. After a sweep the marking starts again from the swept high, so the smaller LHs made on the way down from it are marked too.
+//  5. A 4H / 1H move against the Daily trend ends as soon as two of its levels break and price stays beyond them.
+//  6. Otherwise the trend changes only after the last TWO LH are broken by a close and price sustains beyond them.
+//  7. v3.9: inside candles (high and low within the previous candle) never make an HH / LL / HL / LH; the mother candle counts.
+//  8. v3.9: optional Daily trend start date in the inputs; marking starts from that top / bottom.
+//  9. v3.9: 1H pullback must reach the min retracement (38.2%) with a candle CLOSE, not only a wick.
+// 10. v3.9: when the 4H / 1H trend turns back with the Daily, its marking starts again from the Daily start candle.
+indicator("Dow Fib Structure MTF - Mentor Marking", shorttitle = "Dow Fib MTF v3.9", overlay = true, max_lines_count = 500, max_labels_count = 500)
+
+// ═══════════════════════════ INPUTS ═══════════════════════════
+gQ = "QUICK FIB"
+fibDir = input.string("Auto (trend)", "Fib direction", options = ["Auto (trend)", "Bullish", "Bearish"], group = gQ, tooltip = "Bullish: 100% on the low, 0% on the high. Bearish: 100% on the high, 0% on the low. Auto follows the trend. Against the trend, Bullish uses the latest LL -> highest high since, Bearish the latest HH -> lowest low since (the current pullback).")
+fibOn  = input.string("Auto (chart timeframe)", "Draw Fib on", options = ["Auto (chart timeframe)", "Daily structure", "4H structure", "1H structure", "None"], group = gQ, tooltip = "Auto: Daily and above use the Daily structure, 4H charts the 4H structure, 1H and lower the 1H structure.")
+fibAnc = input.string("Last confirmed HL / LH", "Fib 100% anchor", options = ["Last confirmed HL / LH", "Newest HL / LH (incl. pending)"], group = gQ, tooltip = "Mentor style: 100% stays on the last confirmed HL until the HH breaks, and 0% sits on the HH. Downtrend mirrors this.")
+showQ  = input.bool(true, "Show the Fib selection at the top of the chart", group = gQ)
+
+gS = "Daily trend start"
+useStart = input.bool(false, "Start the Daily trend from my date", group = gS, tooltip = "Off: the start is found automatically (shown in the table row 'Since'). On: marking starts from the top (downtrend) or bottom (uptrend) at the date below. Tip: copy the 'Since' date from the table, then move it if you see the start differently. The 4H / 1H marking follows the Daily start.")
+startDT  = input.time(timestamp("20 Aug 2026 00:00 +0000"), "Trend start date", group = gS, tooltip = "Pick the day of the top / bottom. The highest high (downtrend) or lowest low (uptrend) within 3 candles of this date is used. Needs at least 3 Daily candles after the date.")
+holdU    = input.bool(true, "Hold this trend until a close beyond the start", group = gS, tooltip = "On: the trend from your date only ends when a Daily candle CLOSES above your top (downtrend) or below your bottom (uptrend). Rallies / dips inside are treated as a range, not a trend change. Off: the normal two-broken-levels rule, so the trend can change later and the chart may look the same as automatic.")
+startDir = input.string("Auto", "Trend from that date", options = ["Auto", "Downtrend (date = top)", "Uptrend (date = bottom)"], group = gS, tooltip = "Auto: downtrend if the date is nearer the highest high of the 3 candles around it, uptrend if nearer the lowest low.")
+
+gA = "Higher structure (Daily)"
+showA = input.bool(true, "Show", group = gA, inline = "a0")
+tfA   = input.timeframe("D", "Timeframe", group = gA, inline = "a0")
+fibA  = input.float(23.6, "Min retracement for HL / LH (%)", minval = 1, maxval = 99, step = 0.1, group = gA)
+daysA = input.int(730, "Lookback (days)", minval = 30, group = gA, tooltip = "Structure is built from this many calendar days back (limited by the history loaded on the chart).")
+cUpA  = input.color(#089981, "HL", group = gA, inline = "a1")
+cDnA  = input.color(#F23645, "LH", group = gA, inline = "a1")
+wA    = input.int(2, "Width", minval = 1, maxval = 4, group = gA, inline = "a1")
+curA  = input.int(0, "Current trend: show latest N HL / LH (0 = all)", minval = 0, maxval = 50, group = gA)
+prevA = input.int(0, "Previous trend: keep its latest N HL / LH", minval = 0, maxval = 20, group = gA, tooltip = "Lines of the trend that just ended that stay on the chart (the levels price broke to turn the trend). 0 = none. Older trends are always removed.")
+
+gM = "Middle structure (4H)"
+showM = input.bool(true, "Show", group = gM, inline = "m0")
+tfM   = input.timeframe("240", "Timeframe", group = gM, inline = "m0")
+fibM  = input.float(38.2, "Min retracement for HL / LH (%)", minval = 1, maxval = 99, step = 0.1, group = gM)
+daysM = input.int(730, "Lookback (days)", minval = 10, group = gM)
+cUpM  = input.color(#089981, "HL", group = gM, inline = "m1")
+cDnM  = input.color(#F23645, "LH", group = gM, inline = "m1")
+wM    = input.int(2, "Width", minval = 1, maxval = 4, group = gM, inline = "m1")
+curM  = input.int(0, "Current trend: show latest N HL / LH (0 = all)", minval = 0, maxval = 50, group = gM)
+prevM = input.int(0, "Previous trend: keep its latest N HL / LH", minval = 0, maxval = 20, group = gM)
+
+gB = "Lower structure (1H)"
+showB   = input.bool(true, "Show", group = gB, inline = "b0")
+tfB     = input.timeframe("60", "Timeframe", group = gB, inline = "b0")
+fibB    = input.float(38.2, "Min retracement for HL / LH (%)", minval = 1, maxval = 99, step = 0.1, group = gB)
+daysB   = input.int(730, "Lookback (days)", minval = 5, group = gB)
+showBHi = input.bool(false, "Also show on charts above 4H", group = gB)
+cUpB    = input.color(#089981, "HL", group = gB, inline = "b1")
+cDnB    = input.color(#F23645, "LH", group = gB, inline = "b1")
+wB      = input.int(1, "Width", minval = 1, maxval = 4, group = gB, inline = "b1")
+curB    = input.int(0, "Current trend: show latest N HL / LH (0 = all)", minval = 0, maxval = 50, group = gB)
+prevB   = input.int(0, "Previous trend: keep its latest N HL / LH", minval = 0, maxval = 20, group = gB)
+
+gR = "Rules"
+linkD   = input.bool(true, "Start 4H / 1H marking from the Daily top / bottom", group = gR, tooltip = "Mentor rule: read the Daily trend first, then mark the lower timeframes from where that trend began, never from the middle. Works even when the Daily Show box is off.")
+susMode = input.string("Hold, then new high / low", "After two HL / LH break, sustain means", options = ["Hold, then new high / low", "Consecutive closes"], group = gR, tooltip = "Hold, then new high / low: price pulls back at least the min retracement without closing back through the two broken levels, then closes beyond the earlier extreme.\nConsecutive closes: the number of closes set below.")
+susBars = input.int(5, "Closes beyond both levels", minval = 1, maxval = 100, group = gR)
+backD   = input.bool(true, "4H / 1H against the Daily trend: two broken levels are enough to turn back", group = gR, tooltip = "Daily decides. A 4H / 1H trend that runs against the Daily trend ends after two of its levels break and price closes beyond both for the number of closes above. With the Daily trend, the stricter rules apply.")
+susDay  = input.int(10, "Daily: closes beyond both broken levels that end the trend", minval = 2, maxval = 60, group = gR, tooltip = "When the last two Daily HL (or LH) are broken and price closes beyond both for this many days in a row, the Daily trend has changed. 10 = two trading weeks. Not a number given by the mentor.")
+use3rd  = input.bool(true, "Also change trend when the 3rd HL / LH breaks", group = gR, tooltip = "Safety net for straight moves that never pull back: price that closes through a 3rd level has sustained beyond the first two. If the trend has no 3rd level yet, the number of closes above is used instead.")
+minLeg  = input.float(3.0, "New trend: ignore a first leg smaller than (x ATR)", minval = 0, step = 0.5, group = gR, tooltip = "Applies only to the first leg after the top / bottom, so the first few candles of a new trend are not marked. 0 = off.")
+hhBreak = input.string("Wick", "LL / HH break confirmed by", options = ["Close", "Wick"], group = gR, tooltip = "Break of the LL (or HH) that confirms the LH (or HL). On his AUDJPY Daily chart the mentor counted wick breaks. A trend change always needs closes.")
+sameTol = input.float(0.3, "Same area: do not mark a level closer to the last one than (x ATR)", minval = 0, step = 0.1, group = gR)
+minBars = input.int(3, "4H / 1H, first pullback of a new trend: min candles after the LL / HH", minval = 1, maxval = 10, group = gR, tooltip = "The pullback high (or low) must come at least this many candles after the LL (or HH). 1 = off.")
+minBarL = input.int(3, "4H / 1H, later pullbacks: min candles after the LL / HH", minval = 1, maxval = 10, group = gR)
+minBarD = input.int(1, "Daily pullback: min candles after the LL / HH", minval = 1, maxval = 10, group = gR, tooltip = "On his AUDJPY Daily chart the mentor marked an LH after a one-candle pullback (106.126), because it reached 23.6%.")
+warmN   = input.int(40, "Bars used to find the first top / bottom", minval = 5, group = gR)
+closeMode = input.string("1H only", "Min retracement must be reached by a candle close", options = ["1H only", "1H and 4H", "All timeframes", "Off"], group = gR, tooltip = "Aamir 21 Dec: on 1H the 38.2% pullback counts only when a candle CLOSES at or beyond 38.2%. A wick alone is not enough. The HL / LH price is still the wick extreme.")
+relinkD = input.bool(true, "4H / 1H back with the Daily trend: mark again from the Daily start", group = gR, tooltip = "Aamir 21 Dec: 4H / 1H marking always starts from the same candle as the Daily marking. After a 4H / 1H move against the Daily ends, the marking is rebuilt from the Daily start candle (levels swept on the way are kept as the rules give them), not from the top / bottom of the counter move.")
+insMode = input.string("Daily only", "Inside candles: use the mother candle", options = ["Daily only", "All timeframes", "Off"], group = gR, tooltip = "Mentor rule: a candle whose high and low stay inside the previous (mother) candle is not counted as an HH, LL, HL or LH. Its close still counts for breaks and trend changes.")
+
+gD = "Display"
+onlyTF    = input.bool(true, "Draw only the chart timeframe structure", group = gD, tooltip = "Daily chart: Daily levels. 4H chart: 4H levels. 1H and lower: 1H levels. Off = draw all three together.")
+lineMode  = input.string("Extend right (always)", "Line length", options = ["Extend right (always)", "Until broken"], group = gD)
+lineStyle = input.string("Solid", "Line style", options = ["Solid", "Dashed", "Dotted"], group = gD)
+lblPos    = input.string("Right edge", "Label position", options = ["Right edge", "At swing"], group = gD)
+showLbl   = input.bool(true, "HL / LH labels", group = gD)
+showPct   = input.bool(true, "Show retracement % on label", group = gD)
+showPend  = input.bool(true, "Show pending HL / LH (not yet confirmed)", group = gD)
+showStart = input.bool(true, "Trend start label", group = gD)
+showExt   = input.bool(true, "Mark HH / LL (label only)", group = gD)
+showTbl   = input.bool(true, "Status table", group = gD, inline = "tb")
+tblPos    = input.string("Bottom left", "", options = ["Bottom left", "Bottom right", "Top left", "Top right"], group = gD, inline = "tb")
+lblOff    = input.int(40, "Structure label offset (bars right of last candle)", minval = 1, group = gD, tooltip = "HL / LH labels sit this far right of the last candle; Fib labels sit closer to the candles, so the two never overlap. Increase if they still touch when zoomed in.")
+stackGap  = input.float(0.4, "Merge labels closer than (x ATR)", minval = 0, step = 0.1, group = gD, tooltip = "Right-edge labels closer than this many ATR(14) of the chart are combined into one label. 0 = off.")
+lblSize   = input.string("Small", "Label size", options = ["Tiny", "Small", "Normal"], group = gD)
+colPd     = input.color(#F7A600, "Pending color", group = gD)
+
+gF = "Fib display"
+fibLv = input.string("0,23.6,38.2,50,61.8,78.6,100", "Levels (%)", group = gF)
+fibSz  = input.string("Normal", "Fib label size", options = ["Small", "Normal", "Large"], group = gF)
+fibTxt = input.string("% + price", "Fib label text", options = ["% + price", "% only", "Off"], group = gF)
+fibOff = input.int(2, "Fib label offset (bars right of last candle)", minval = 0, group = gF)
+
+sz       = lblSize == "Tiny" ? size.tiny : lblSize == "Normal" ? size.normal : size.small
+lnStyle  = lineStyle == "Dashed" ? line.style_dashed : lineStyle == "Dotted" ? line.style_dotted : line.style_solid
+extAll   = lineMode == "Extend right (always)"
+lblRight = lblPos == "Right edge"
+brkWick  = hhBreak == "Wick"
+susHold  = susMode == "Hold, then new high / low"
+
+chartSec = timeframe.in_seconds()
+visA     = not onlyTF or chartSec >= timeframe.in_seconds(tfA)
+visM     = not onlyTF or (chartSec >= timeframe.in_seconds(tfM) and not visA)
+visB     = not onlyTF or (not visA and not visM)
+
+f_tfName(string tf) =>
+    int s = timeframe.in_seconds(tf)
+    s >= 2592000 ? "Monthly" : s >= 604800 ? "Weekly" : s >= 86400 ? "Daily" : s % 3600 == 0 ? str.tostring(math.round(s / 3600)) + "H" : str.tostring(math.round(s / 60)) + "m"
+
+f_pct(float r) =>
+    showPct ? " " + str.tostring(r, "#.#") + "%" : ""
+
+// ═══════════════════════════ ENGINE ═══════════════════════════
+type Eng
+    string name
+    float  fibMin
+    color  cUp
+    color  cDn
+    int    w
+    bool   vis
+    // structure-bar history
+    array<float> hs
+    array<float> ls
+    array<float> cs
+    array<int>   hts
+    array<int>   lts
+    array<bool>  ins       // true = inside candle (not used for HH / LL / HL / LH)
+    // trend state
+    int   trend = 0
+    bool  fromWindow = false
+    bool  fromUser = false
+    bool  insOK = false    // ignore inside candles in this structure
+    int   uJ = -1          // first structure bar on / after the user start date
+    int   linkAt = -1      // 4H / 1H: bar of the Daily start candle
+    bool  closeRet = false // min retracement must be reached by a close
+    float pbC              // deepest close of the current pullback (x trend sign)
+    int   oIdx
+    float oPx
+    float legLow
+    int   legLowIdx
+    float legHigh
+    int   legHighIdx
+    float pend
+    int   pendIdx
+    float pendRet
+    bool  pendSweep = false
+    // working values: prices x trend sign, so an uptrend and a downtrend use the same rules
+    array<float> ats       // ATR(14) per bar
+    array<float> ks        // trend start, then every confirmed HL / LH of the current trend
+    float anc              // Fib start (last HL / LH, or the trend start)
+    int   ancIdx
+    float ext              // Fib end (current HH / LL)
+    int   extIdx
+    float pb               // deepest point of the pullback
+    int   pbIdx
+    bool  def   = false    // HH / LL defined (retracement reached)
+    float top              // furthest point of the whole trend
+    int   topIdx
+    bool  su    = false    // two levels broken: watching whether price sustains
+    bool  suDef = false
+    int   suN   = 0
+    int   redo  = -1       // after a sweep: mark again from this bar
+    bool  fresh = false    // first leg after a sweep
+    int   minF  = 3        // same, first pullback of a trend
+    int   minB  = 2        // pullback: min candles after the HH / LL
+    int   maxN  = 0        // Daily only: closes beyond both levels that end the trend
+    int   dt    = 0        // Daily trend (4H / 1H only)
+    float suP
+    float suR
+    // drawings
+    array<line>  dLn
+    array<label> dLb
+    array<int>   dT
+    array<float> dP
+    array<int>   dTyp      // -1 support (HL / up start), 1 resistance (LH / down start), 0 marker
+    array<bool>  dOn
+    array<bool>  dSt       // true = trend start line
+    array<string> dTx      // label text
+    line  pLn
+    label pLb
+    int   pdIdx
+    float pdPx
+    // aggregation of chart bars into structure bars
+    float aH
+    float aL
+    float aC
+    int   aHT
+    int   aLT
+    // volatility + trend history
+    float atr
+    int   curN
+    int   prevN
+    array<int> cuts
+    // events (per chart bar)
+    bool evPend = false
+    bool evHL   = false
+    bool evLH   = false
+    bool evUp   = false
+    bool evDn   = false
+
+f_new(string name, float fibMin, color cUp, color cDn, int w, int curN, int prevN, bool vis) =>
+    Eng.new(name = name, curN = curN, prevN = prevN, fibMin = fibMin, cUp = cUp, cDn = cDn, w = w, vis = vis, hs = array.new<float>(), ls = array.new<float>(), cs = array.new<float>(), hts = array.new<int>(), lts = array.new<int>(), ins = array.new<bool>(), dLn = array.new<line>(), dLb = array.new<label>(), dT = array.new<int>(), dP = array.new<float>(), dTyp = array.new<int>(), dOn = array.new<bool>(), dSt = array.new<bool>(), dTx = array.new<string>(), cuts = array.new<int>(), ats = array.new<float>(), ks = array.new<float>())
+
+method addLvl(Eng e, int typ, float p, int x, string txt, bool isStart) =>
+    color c  = typ == -1 ? e.cUp : e.cDn
+    line  ln = not e.vis ? line(na) : line.new(x, p, x + 1, p, xloc = xloc.bar_time, extend = extend.right, color = c, style = lnStyle, width = isStart ? e.w + 1 : e.w)
+    label lb = na
+    if e.vis and ((isStart and showStart) or (not isStart and showLbl))
+        string st = lblRight ? (isStart ? label.style_label_left : label.style_label_lower_left) : typ == -1 ? label.style_label_up : label.style_label_down
+        lb := label.new(x, p, txt, xloc = xloc.bar_time, color = isStart ? c : color.new(c, 100), textcolor = isStart ? color.white : c, style = st, size = sz)
+    e.dLn.push(ln)
+    e.dLb.push(lb)
+    e.dT.push(x)
+    e.dP.push(p)
+    e.dTyp.push(typ)
+    e.dOn.push(true)
+    e.dSt.push(isStart)
+    e.dTx.push(txt)
+    true
+
+method marker(Eng e, bool up, float p, int x) =>
+    if showExt and e.vis
+        color c = up ? e.cUp : e.cDn
+        e.dLn.push(line(na))
+        e.dLb.push(label.new(x, p, e.name + (up ? " HH" : " LL"), xloc = xloc.bar_time, color = color.new(c, 100), textcolor = c, style = up ? label.style_label_down : label.style_label_up, size = sz))
+        e.dT.push(x)
+        e.dP.push(p)
+        e.dTyp.push(0)
+        e.dOn.push(false)
+        e.dSt.push(false)
+        e.dTx.push("")
+    true
+
+method purge(Eng e, int cut) =>
+    int n = e.dT.size()
+    if n > 0
+        for k = n - 1 to 0
+            if e.dT.get(k) < cut
+                line  ln = e.dLn.get(k)
+                label lb = e.dLb.get(k)
+                if not na(ln)
+                    ln.delete()
+                if not na(lb)
+                    lb.delete()
+                e.dLn.remove(k)
+                e.dLb.remove(k)
+                e.dT.remove(k)
+                e.dP.remove(k)
+                e.dTyp.remove(k)
+                e.dOn.remove(k)
+                e.dSt.remove(k)
+                e.dTx.remove(k)
+    true
+
+// a trend just ended: drop older trends, keep only the latest N HL / LH of the ended trend
+method keepPrev(Eng e, int typ, int prevStart) =>
+    e.purge(prevStart)
+    int n   = e.dT.size()
+    int cnt = 0
+    if n > 0
+        for k = n - 1 to 0
+            bool isLvl = e.dTyp.get(k) == typ and not e.dSt.get(k)
+            if isLvl
+                cnt += 1
+            if not isLvl or cnt > e.prevN
+                line  ln = e.dLn.get(k)
+                label lb = e.dLb.get(k)
+                if not na(ln)
+                    ln.delete()
+                if not na(lb)
+                    lb.delete()
+                e.dLn.remove(k)
+                e.dLb.remove(k)
+                e.dT.remove(k)
+                e.dP.remove(k)
+                e.dTyp.remove(k)
+                e.dOn.remove(k)
+                e.dSt.remove(k)
+                e.dTx.remove(k)
+    true
+
+// show only the latest N HL / LH of the current trend
+method trimCur(Eng e) =>
+    if e.curN > 0 and e.trend != 0 and e.cuts.size() > 0
+        int typ = e.trend == 1 ? -1 : 1
+        int st  = e.cuts.last()
+        int cnt = 0
+        int n   = e.dT.size()
+        if n > 0
+            for k = n - 1 to 0
+                if e.dTyp.get(k) == typ and not e.dSt.get(k) and e.dT.get(k) >= st
+                    cnt += 1
+                    if cnt > e.curN
+                        line  ln = e.dLn.get(k)
+                        label lb = e.dLb.get(k)
+                        if not na(ln)
+                            ln.delete()
+                        if not na(lb)
+                            lb.delete()
+                        e.dLn.remove(k)
+                        e.dLb.remove(k)
+                        e.dT.remove(k)
+                        e.dP.remove(k)
+                        e.dTyp.remove(k)
+                        e.dOn.remove(k)
+                        e.dSt.remove(k)
+                        e.dTx.remove(k)
+    true
+
+// bar values x trend sign
+method bH(Eng e, int i) =>
+    e.trend == 1 ? e.hs.get(i) : -e.ls.get(i)
+method bL(Eng e, int i) =>
+    e.trend == 1 ? e.ls.get(i) : -e.hs.get(i)
+method bC(Eng e, int i) =>
+    e.trend * e.cs.get(i)
+
+// n-th latest HL / LH of the current trend (0 = last); the trend start is the oldest one
+method lvlBack(Eng e, int n) =>
+    int m = e.ks.size()
+    m == 0 ? float(na) : e.ks.get(math.max(m - 1 - n, 0))
+
+// copy the working values to the fields used by the Fib, table and pending label
+method sync(Eng e) =>
+    bool up = e.trend == 1
+    e.legLow     := up ? e.anc : -e.ext
+    e.legLowIdx  := up ? e.ancIdx : e.extIdx
+    e.legHigh    := up ? e.ext : -e.anc
+    e.legHighIdx := up ? e.extIdx : e.ancIdx
+    if e.def and not na(e.pb)
+        e.pend      := e.trend * e.pb
+        e.pendIdx   := e.pbIdx
+        e.pendRet   := (e.ext - e.pb) / (e.ext - e.anc) * 100
+        e.pendSweep := e.pb <= e.ks.last()
+    else
+        e.pend      := na
+        e.pendIdx   := na
+        e.pendRet   := na
+        e.pendSweep := false
+    true
+
+// one structure bar of the active trend (no trend-change check here)
+method coreBar(Eng e, int i) =>
+    float h = e.bH(i)
+    float l = e.bL(i)
+    float c = e.bC(i)
+    if h > e.top
+        e.top    := h
+        e.topIdx := i
+    if e.def
+        // a candle that breaks the HH and is only slightly below the pullback low does not move that low
+        bool brk = (brkWick ? h : c) > e.ext
+        if l < e.pb and not (brk and e.pb - l < sameTol * e.ats.get(i))
+            e.pb    := l
+            e.pbIdx := i
+        if (brkWick ? h : c) > e.ext
+            // HH broken -> the pullback low is the HL, unless it swept the last HL
+            bool swept = e.pb <= e.ks.last()
+            if e.pb > e.ks.last() + sameTol * e.ats.get(i)
+                bool up = e.trend == 1
+                int  x  = up ? e.lts.get(e.pbIdx) : e.hts.get(e.pbIdx)
+                e.addLvl(up ? -1 : 1, e.trend * e.pb, x, e.name + (up ? " HL" : " LH") + f_pct((e.ext - e.pb) / (e.ext - e.anc) * 100), false)
+                e.ks.push(e.pb)
+                e.fresh := false
+                if up
+                    e.evHL := true
+                else
+                    e.evLH := true
+            // the next Fib starts from this low, marked or swept. Same area as the last HL and not swept: the Fib stays on the last HL
+            bool same = e.anc == e.ks.last() and e.pb >= e.ks.last() and e.pb <= e.ks.last() + sameTol * e.ats.get(i)
+            if not same
+                e.anc    := e.pb
+                e.ancIdx := e.pbIdx
+            // new leg: highest point since that low, then the pullback after it
+            int p0 = e.pbIdx
+            e.ext    := e.bH(p0)
+            e.extIdx := p0
+            for k = p0 to i
+                if e.bH(k) > e.ext
+                    e.ext    := e.bH(k)
+                    e.extIdx := k
+            e.pb    := na
+            e.pbIdx := na
+            if e.extIdx < i
+                for k = e.extIdx + 1 to i
+                    if na(e.pb) or e.bL(k) < e.pb
+                        e.pb    := e.bL(k)
+                        e.pbIdx := k
+            e.pbC := na
+            if e.extIdx + 1 <= i - 1
+                for k = e.extIdx + 1 to i - 1
+                    e.pbC := na(e.pbC) ? e.bC(k) : math.min(e.pbC, e.bC(k))
+            e.def := false
+            if swept and not same
+                // mark again from the swept point, so the structure that formed after it is not lost
+                e.fresh  := true
+                e.ext    := e.bH(p0)
+                e.extIdx := p0
+                e.pb     := na
+                e.pbIdx  := na
+                e.pbC    := na
+                e.redo   := p0
+    else if h > e.ext
+        e.ext    := h
+        e.extIdx := i
+        e.pb     := na
+        e.pbIdx  := na
+        e.pbC    := na
+    else if na(e.pb) or l < e.pb
+        e.pb    := l
+        e.pbIdx := i
+    // deepest close of the pullback (used when the retracement must be reached by a close)
+    if not e.def and e.redo < 0 and i > e.extIdx
+        e.pbC := na(e.pbC) ? c : math.min(e.pbC, c)
+    // HH / LL is defined once the pullback reaches the min retracement of last HL / LH -> HH / LL
+    float dep = e.closeRet ? e.pbC : e.pb
+    if not e.def and not na(e.pb) and not na(dep) and e.redo < 0
+        float leg = e.ext - e.anc
+        if leg > 0 and leg >= (e.ks.size() == 1 or e.fresh ? minLeg : 0.0) * e.ats.get(i) and e.pbIdx - e.extIdx >= (e.ks.size() == 1 ? e.minF : e.minB) and (e.ext - dep) / leg * 100 >= e.fibMin
+            e.def    := true
+            e.evPend := true
+            e.marker(e.trend == 1, e.trend * e.ext, e.trend == 1 ? e.hts.get(e.extIdx) : e.lts.get(e.extIdx))
+    true
+
+// inside candles are skipped: they cannot make a new extreme or a pullback point (mentor: use the mother candle)
+method core(Eng e, int i) =>
+    if not e.ins.get(i)
+        e.coreBar(i)
+    true
+
+// start a trend at bar i (its bottom for an uptrend, its top for a downtrend)
+method begin(Eng e, int dir, int i) =>
+    e.trend  := dir
+    bool up  = dir == 1
+    e.oIdx   := i
+    e.oPx    := up ? e.ls.get(i) : e.hs.get(i)
+    e.anc    := e.bL(i)
+    e.ancIdx := i
+    e.ext    := e.bH(i)
+    e.extIdx := i
+    e.pb     := na
+    e.pbIdx  := na
+    e.pbC    := na
+    e.def    := false
+    e.redo   := -1
+    e.fresh  := false
+    e.top    := e.ext
+    e.topIdx := i
+    e.su     := false
+    e.suDef  := false
+    e.suN    := 0
+    e.ks.clear()
+    e.ks.push(e.anc)
+    int cut = up ? e.lts.get(i) : e.hts.get(i)
+    e.cuts.push(cut)
+    e.addLvl(up ? -1 : 1, e.oPx, cut, (up ? "▲ " : "▼ ") + e.name + (up ? " UPTREND START" : " DOWNTREND START"), true)
+
+// two HL / LH broken by a close and price sustains beyond them -> the trend has ended
+method ended(Eng e, int i) =>
+    bool  r   = false
+    float h   = e.bH(i)
+    float l   = e.bL(i)
+    float c   = e.bC(i)
+    float two = e.lvlBack(1)
+    if not (c < two)
+        e.su    := false
+        e.suDef := false
+        e.suN   := 0
+    else
+        e.suN += 1
+        if not e.su
+            e.su    := true
+            e.suDef := false
+            e.suP   := na(e.pb) ? l : math.min(e.pb, l)
+            e.suR   := na
+        else if e.suDef
+            r := susHold and c < e.suP
+        else if l < e.suP
+            e.suP := l
+            e.suR := na
+        else
+            e.suR := na(e.suR) ? h : math.max(e.suR, h)
+            if (e.suR - e.suP) / (e.top - e.suP) * 100 >= e.fibMin
+                e.suDef := true
+        if not susHold and e.suN >= susBars
+            r := true
+        if e.maxN > 0 and e.suN >= e.maxN
+            r := true
+        if backD and e.dt != 0 and e.trend != e.dt and e.suN >= susBars
+            r := true
+        float three = e.lvlBack(2)
+        if use3rd and (e.ks.size() > 2 ? c < three : e.suN >= susBars)
+            r := true
+    // your start date with "hold": the trend ends only when a candle closes beyond its start (top / bottom)
+    if holdU and e.fromUser
+        r := c < e.ks.get(0)
+    r
+
+// structure bars a to b; goes back to the swept point when core asks for it
+method walk(Eng e, int a, int b) =>
+    int k = a
+    while k <= b
+        e.core(k)
+        if e.redo >= 0
+            k := e.redo + 1
+            e.redo := -1
+        else
+            k += 1
+    true
+
+method process(Eng e, int i) =>
+    e.walk(i, i)
+    if e.ended(i)
+        // the new trend starts from the furthest point of the old one; mark it again from there
+        int old = e.trend
+        int i0  = e.topIdx
+        // back with the Daily trend: mark again from the Daily start candle
+        if relinkD and e.dt != 0 and -old == e.dt and e.linkAt >= 0 and e.linkAt < i
+            i0 := e.linkAt
+        e.fromWindow := false
+        e.fromUser   := false
+        e.keepPrev(old == 1 ? -1 : 1, e.cuts.last())
+        e.begin(-old, i0)
+        if old == 1
+            e.evDn := true
+        else
+            e.evUp := true
+        if i0 < i
+            e.walk(i0 + 1, i)
+    e.trimCur()
+
+// begin at bar i and mark everything after it
+method startFrom(Eng e, int dir, int i, bool win) =>
+    e.purge(last_bar_time + 86400000000)
+    e.cuts.clear()
+    e.fromWindow := win
+    e.fromUser   := false
+    e.begin(dir, i)
+    int last = e.hs.size() - 1
+    if i < last
+        for k = i + 1 to last
+            e.process(k)
+    e.sync()
+
+// mentor rule: lower timeframe marking starts from the Daily top / bottom
+method linkTo(Eng e, Eng d) =>
+    int n = e.hs.size()
+    if n > 0 and d.trend != 0
+        bool up  = d.trend == 1
+        int  t0  = up ? d.lts.get(d.oIdx) : d.hts.get(d.oIdx)
+        int  day = 86400000
+        int  at  = -1
+        if math.min(e.lts.get(0), e.hts.get(0)) <= t0 + day
+            // the Daily start is inside the loaded history: use the true bottom / top since then
+            at := n - 1
+            for k = n - 1 to 0
+                if (up ? e.lts.get(k) : e.hts.get(k)) < t0
+                    break
+                if up ? e.ls.get(k) <= e.ls.get(at) : e.hs.get(k) >= e.hs.get(at)
+                    at := k
+        else if d.dT.size() > 0
+            // the Daily start is older than the loaded history: start from the oldest Daily HL / LH inside it
+            int tl = na
+            for k = 0 to d.dT.size() - 1
+                if d.dTyp.get(k) == (up ? -1 : 1) and d.dT.get(k) >= e.lts.get(0) and (na(tl) or d.dT.get(k) < tl)
+                    tl := d.dT.get(k)
+            if not na(tl)
+                for k = 0 to n - 1
+                    int tk = up ? e.lts.get(k) : e.hts.get(k)
+                    if tk >= tl + day
+                        break
+                    if tk >= tl and (at == -1 or (up ? e.ls.get(k) < e.ls.get(at) : e.hs.get(k) > e.hs.get(at)))
+                        at := k
+        if at >= 0
+            e.dt := d.trend
+            e.linkAt := at
+            e.startFrom(d.trend, at, false)
+    true
+
+// feed one completed structure bar
+method feed(Eng e, float h, float l, float c, int hT, int lT, int startT, bool linked, bool user) =>
+    if hT >= startT
+        int   n  = e.hs.size()
+        // inside candle: high and low within the previous (mother) candle
+        bool  inb = e.insOK and n > 0 and h <= e.hs.get(n - 1) and l >= e.ls.get(n - 1)
+        e.ins.push(inb)
+        float pc = n > 0 ? e.cs.get(n - 1) : c
+        float tr = math.max(h - l, math.abs(h - pc), math.abs(l - pc))
+        e.atr := n > 0 ? (e.atr * 13 + tr) / 14 : tr
+        e.hs.push(h)
+        e.ls.push(l)
+        e.cs.push(c)
+        e.hts.push(hT)
+        e.lts.push(lT)
+        e.ats.push(e.atr)
+        if e.trend != 0
+            e.process(n)
+            e.sync()
+        else if not linked and user
+            // your start date: first bar on / after it, then the extreme within 3 bars of it
+            if e.uJ < 0 and math.max(hT, lT) >= startDT
+                e.uJ := n
+            if e.uJ >= 0 and n >= e.uJ + 3
+                int j0 = math.max(e.uJ - 3, 0)
+                int j1 = e.uJ + 3
+                int iH = j0
+                int iL = j0
+                for k = j0 to j1
+                    if e.hs.get(k) > e.hs.get(iH)
+                        iH := k
+                    if e.ls.get(k) < e.ls.get(iL)
+                        iL := k
+                int dir = startDir == "Downtrend (date = top)" ? -1 : startDir == "Uptrend (date = bottom)" ? 1 : (math.abs(iH - e.uJ) <= math.abs(iL - e.uJ) ? -1 : 1)
+                e.startFrom(dir, dir == -1 ? iH : iL, false)
+                e.fromUser := true
+                e.evUp := e.trend == 1
+                e.evDn := e.trend == -1
+        else if not linked and n + 1 >= warmN
+            // first trend: from the earlier of the highest high / lowest low of the first bars
+            int iH = 0
+            int iL = 0
+            for k = 1 to n
+                if e.hs.get(k) > e.hs.get(iH)
+                    iH := k
+                if e.ls.get(k) < e.ls.get(iL)
+                    iL := k
+            e.startFrom(iL < iH ? 1 : -1, math.min(iH, iL), true)
+            e.evUp := e.trend == 1
+            e.evDn := e.trend == -1
+        // stop lines that price broke (only in "Until broken" mode)
+        if not extAll and e.dT.size() > 0
+            for k = 0 to e.dT.size() - 1
+                if e.dOn.get(k) and e.dT.get(k) < hT
+                    int   t = e.dTyp.get(k)
+                    float p = e.dP.get(k)
+                    if e.vis and ((t == -1 and c < p) or (t == 1 and c > p))
+                        line ln = e.dLn.get(k)
+                        ln.set_extend(extend.none)
+                        ln.set_x2(hT)
+                        e.dOn.set(k, false)
+    true
+
+// structure timeframe >= chart timeframe: build structure bars from chart bars
+method runAgg(Eng e, bool newP, int startT, bool linked, bool user) =>
+    if newP
+        if not na(e.aHT)
+            e.feed(e.aH, e.aL, e.aC, e.aHT, e.aLT, startT, linked, user)
+        e.aH  := high
+        e.aL  := low
+        e.aC  := close
+        e.aHT := time
+        e.aLT := time
+    else
+        if high > e.aH
+            e.aH  := high
+            e.aHT := time
+        if low < e.aL
+            e.aL  := low
+            e.aLT := time
+        e.aC := close
+    true
+
+// structure timeframe < chart timeframe: use intrabars of each closed chart bar
+method runLower(Eng e, array<float> ih, array<float> il, array<float> ic, int startT, bool linked, bool user) =>
+    if barstate.isconfirmed and not na(ih)
+        int n = ih.size()
+        if n > 0
+            for k = 0 to n - 1
+                e.feed(ih.get(k), il.get(k), ic.get(k), time, time, startT, linked, user)
+    true
+
+method resetEv(Eng e) =>
+    e.evPend := false
+    e.evHL   := false
+    e.evLH   := false
+    e.evUp   := false
+    e.evDn   := false
+    true
+
+method drawPend(Eng e) =>
+    if na(e.pend) or e.pendSweep or not showPend or not e.vis or e.trend == 0
+        if not na(e.pLn)
+            e.pLn.delete()
+            if not na(e.pLb)
+                e.pLb.delete()
+            e.pLn  := na
+            e.pLb  := na
+            e.pdIdx := na
+            e.pdPx  := na
+    else if e.pendIdx != e.pdIdx or e.pend != e.pdPx
+        bool up = e.trend == 1
+        int  x  = up ? e.lts.get(e.pendIdx) : e.hts.get(e.pendIdx)
+        if not na(e.pLn)
+            e.pLn.delete()
+        if not na(e.pLb)
+            e.pLb.delete()
+        e.pLn   := line.new(x, e.pend, x + 1, e.pend, xloc = xloc.bar_time, extend = extend.right, color = colPd, style = line.style_dotted, width = e.w)
+        e.pLb   := label.new(x, e.pend, e.name + (up ? " HL?" : " LH?") + f_pct(e.pendRet), xloc = xloc.bar_time, color = color.new(colPd, 100), textcolor = colPd, style = up ? label.style_label_up : label.style_label_down, size = sz)
+        e.pdIdx := e.pendIdx
+        e.pdPx  := e.pend
+    true
+
+// collect the right-edge HL / LH labels (for stacking)
+method collect(Eng e, array<label> L, array<float> P, array<string> T) =>
+    if e.dT.size() > 0
+        for k = 0 to e.dT.size() - 1
+            label lb = e.dLb.get(k)
+            if e.dTyp.get(k) != 0 and e.dOn.get(k) and not na(lb)
+                L.push(lb)
+                P.push(e.dP.get(k))
+                T.push(e.dTx.get(k))
+    true
+
+method moveLabels(Eng e, int x) =>
+    if lblRight and e.dT.size() > 0
+        for k = 0 to e.dT.size() - 1
+            label lb = e.dLb.get(k)
+            if e.dTyp.get(k) != 0 and e.dOn.get(k) and not na(lb)
+                lb.set_x(x)
+    true
+
+// ═══════════════════════════ RUN ═══════════════════════════
+float chAtr = ta.atr(14)
+var Eng eA = f_new(f_tfName(tfA), fibA, cUpA, cDnA, wA, curA, prevA, visA and showA)
+var Eng eB = f_new(f_tfName(tfB), fibB, cUpB, cDnB, wB, curB, prevB, visB)
+var Eng eM = f_new(f_tfName(tfM), fibM, cUpM, cDnM, wM, curM, prevM, visM)
+
+// your start date: load Daily bars from 10 days before it (also when it is older than the lookback)
+int  startA  = useStart ? startDT - 10 * 86400000 : last_bar_time - daysA * 86400000
+int  startB  = last_bar_time - daysB * 86400000
+int  startM  = last_bar_time - daysM * 86400000
+bool lowerM  = timeframe.in_seconds(tfM) < chartSec
+bool activeM = showM
+bool newM    = timeframe.change(tfM)
+bool lowerA  = timeframe.in_seconds(tfA) < chartSec
+bool lowerB  = timeframe.in_seconds(tfB) < chartSec
+bool activeA = showA
+bool calcA   = showA or linkD   // the Daily still guides 4H / 1H when its "Show" box is off
+bool activeB = showB and (chartSec <= 14400 or showBHi)
+
+bool newA = timeframe.change(tfA)
+bool newB = timeframe.change(tfB)
+// only fetch lower-timeframe intrabars when that structure is shown AND is below the chart timeframe;
+// otherwise request the chart's own timeframe (1 intrabar per bar = almost no cost)
+[ahA, alA, acA] = request.security_lower_tf(syminfo.tickerid, lowerA and calcA ? tfA : timeframe.period, [high, low, close])
+[ahB, alB, acB] = request.security_lower_tf(syminfo.tickerid, lowerB and activeB ? tfB : timeframe.period, [high, low, close])
+[ahM, alM, acM] = request.security_lower_tf(syminfo.tickerid, lowerM and activeM ? tfM : timeframe.period, [high, low, close])
+
+eA.maxN := susDay
+eA.insOK := insMode != "Off"
+eM.insOK := insMode == "All timeframes"
+eB.insOK := insMode == "All timeframes"
+eA.closeRet := closeMode == "All timeframes"
+eM.closeRet := closeMode == "1H and 4H" or closeMode == "All timeframes"
+eB.closeRet := closeMode != "Off"
+eA.minB := minBarD
+eA.minF := minBarD
+eM.minB := minBarL
+eM.minF := minBars
+eB.minB := minBarL
+eB.minF := minBars
+eA.resetEv()
+eB.resetEv()
+eM.resetEv()
+
+bool linked = linkD
+
+if calcA
+    if lowerA
+        eA.runLower(ahA, alA, acA, startA, false, useStart)
+    else
+        eA.runAgg(newA, startA, false, useStart)
+    eA.drawPend()
+
+eM.dt := linked ? eA.trend : 0
+eB.dt := linked ? eA.trend : 0
+// true when the Daily trend has just started or changed
+bool dayTurn = linked and (eA.evUp or eA.evDn)
+
+if activeM
+    if lowerM
+        eM.runLower(ahM, alM, acM, startM, linked, false)
+    else
+        eM.runAgg(newM, startM, linked, false)
+    if linked and (dayTurn or eM.trend == 0)
+        eM.linkTo(eA)
+        eM.resetEv()
+    eM.drawPend()
+
+if activeB
+    if lowerB
+        eB.runLower(ahB, alB, acB, startB, linked, false)
+    else
+        eB.runAgg(newB, startB, linked, false)
+    if linked and (dayTurn or eB.trend == 0)
+        eB.linkTo(eA)
+        eB.resetEv()
+    eB.drawPend()
+
+// ═══════════════════════════ FIB + LABELS (last bar) ═══════════════════════════
+var array<line>  fibLn = array.new<line>()
+var array<label> fibLb = array.new<label>()
+
+if barstate.islast
+    int xr = time + lblOff * chartSec * 1000
+    int xf = time + fibOff * chartSec * 1000
+    if activeA
+        eA.moveLabels(xr)
+    if activeB
+        eB.moveLabels(xr)
+    if activeM
+        eM.moveLabels(xr)
+    // merge labels that sit at nearly the same price into one
+    if lblRight and stackGap > 0
+        array<label> L = array.new<label>()
+        array<float> P = array.new<float>()
+        array<string> T = array.new<string>()
+        if activeA
+            eA.collect(L, P, T)
+        if activeM
+            eM.collect(L, P, T)
+        if activeB
+            eB.collect(L, P, T)
+        if P.size() > 1
+            array<int> ord = P.sort_indices(order.ascending)
+            float gap   = stackGap * chAtr
+            int   first = ord.get(0)
+            string txt  = ""
+            for j = 0 to ord.size() - 1
+                int   ix = ord.get(j)
+                float pp = P.get(ix)
+                if j > 0 and pp - P.get(first) < gap
+                    // same area: one label with all names, hide the others
+                    txt += "  |  " + T.get(ix)
+                    L.get(ix).set_y(float(na))
+                else
+                    first := ix
+                    txt   := T.get(ix)
+                    L.get(ix).set_y(pp)
+                L.get(first).set_text(txt)
+
+    for ln in fibLn
+        ln.delete()
+    for lb in fibLb
+        lb.delete()
+    fibLn.clear()
+    fibLb.clear()
+
+    int  secA  = timeframe.in_seconds(tfA)
+    int  secM  = timeframe.in_seconds(tfM)
+    string pick = fibOn == "Auto (chart timeframe)" ? (chartSec >= secA ? "A" : chartSec >= secM ? "M" : "B") : fibOn == "Daily structure" ? "A" : fibOn == "4H structure" ? "M" : fibOn == "1H structure" ? "B" : ""
+    Eng  ef    = pick == "M" ? eM : pick == "B" ? eB : eA
+    bool fibOk = pick != "" and (pick == "A" ? activeA : pick == "M" ? activeM : activeB)
+    if fibOk and ef.trend != 0
+        bool  up    = ef.trend == 1
+        bool  bull  = fibDir == "Bullish" or (fibDir == "Auto (trend)" and up)
+        bool  usePd = fibAnc == "Newest HL / LH (incl. pending)" and not na(ef.pend) and not ef.pendSweep
+        int   last  = ef.hs.size() - 1
+        float hi    = na
+        float lo    = na
+        int   x0    = na
+        if bull and up
+            hi := ef.legHigh
+            lo := usePd ? ef.pend : ef.legLow
+            x0 := ef.hts.get(ef.legHighIdx)
+        else if not bull and not up
+            lo := ef.legLow
+            hi := usePd ? ef.pend : ef.legHigh
+            x0 := ef.lts.get(ef.legLowIdx)
+        else if bull
+            // downtrend, bullish Fib: latest LL -> highest high since
+            lo := ef.legLow
+            hi := ef.legLow
+            x0 := ef.lts.get(ef.legLowIdx)
+            for k = ef.legLowIdx to last
+                if ef.hs.get(k) > hi
+                    hi := ef.hs.get(k)
+                    x0 := ef.hts.get(k)
+        else
+            // uptrend, bearish Fib: latest HH -> lowest low since
+            hi := ef.legHigh
+            lo := ef.legHigh
+            x0 := ef.hts.get(ef.legHighIdx)
+            for k = ef.legHighIdx to last
+                if ef.ls.get(k) < lo
+                    lo := ef.ls.get(k)
+                    x0 := ef.lts.get(k)
+        array<string> parts = str.split(fibLv, ",")
+        array<color>  pal   = array.from(#9598A1, #F23645, #FF9800, #4CAF50, #089981, #2196F3, #9598A1, #9C27B0, #00BCD4)
+        int n = parts.size()
+        if n > 0
+            for k = 0 to n - 1
+                float lv = str.tonumber(str.trim(parts.get(k)))
+                if not na(lv)
+                    float p = bull ? hi - (hi - lo) * lv / 100 : lo + (hi - lo) * lv / 100
+                    color c = pal.get(k % pal.size())
+                    fibLn.push(line.new(x0, p, x0 + 1, p, xloc = xloc.bar_time, extend = extend.right, color = color.new(c, 30), style = line.style_dotted, width = 1))
+                    if fibTxt != "Off"
+                        string ft = str.tostring(lv) + "%" + (fibTxt == "% + price" ? "  " + str.tostring(p, format.mintick) : "")
+                        fibLb.push(label.new(xf, p, ft, xloc = xloc.bar_time, color = color.new(c, 100), textcolor = c, style = label.style_label_left, size = fibSz == "Large" ? size.large : fibSz == "Small" ? size.small : size.normal))
+
+// ═══════════════════════════ FIB SELECTION (top of chart) ═══════════════════════════
+var table qTbl = table.new(position.top_right, 1, 1, bgcolor = color.new(color.black, 30))
+if showQ and barstate.islast
+    string qp = fibOn == "Auto (chart timeframe)" ? (chartSec >= timeframe.in_seconds(tfA) ? "A" : chartSec >= timeframe.in_seconds(tfM) ? "M" : "B") : fibOn == "Daily structure" ? "A" : fibOn == "4H structure" ? "M" : fibOn == "1H structure" ? "B" : ""
+    Eng    qe = qp == "A" ? eA : qp == "M" ? eM : eB
+    bool   qo = qp != "" and (qp == "A" ? activeA : qp == "M" ? activeM : activeB)
+    bool   qb = fibDir == "Bullish" or (fibDir == "Auto (trend)" and qe.trend == 1)
+    // where the Fib 100% sits and what that point is
+    string qt = "FIB: off"
+    if qo and qe.trend != 0
+        bool   qu = qe.trend == 1
+        bool   qw = qb == qu
+        bool   qn = fibAnc == "Newest HL / LH (incl. pending)" and not na(qe.pend) and not qe.pendSweep
+        float  qa = qw ? (qn ? qe.pend : qu ? qe.legLow : qe.legHigh) : (qu ? qe.legHigh : qe.legLow)
+        string qs = not qw ? (qu ? "latest HH" : "latest LL") : qn ? (qu ? "pending HL" : "pending LH") : qe.anc != qe.ks.last() ? (qu ? "swept low" : "swept high") : qe.ks.size() == 1 ? "trend start" : (qu ? "last HL" : "last LH")
+        qt := "FIB: " + qe.name + "  |  " + (qb ? "Bullish" : "Bearish") + (fibDir == "Auto (trend)" ? " (auto)" : " (manual)") + "  |  100% = " + str.tostring(qa, format.mintick) + " (" + qs + ")"
+    qTbl.cell(0, 0, qt, text_color = qo ? (qb ? color.teal : color.red) : color.gray, text_size = size.small)
+
+// ═══════════════════════════ TABLE ═══════════════════════════
+var table tbl = table.new(tblPos == "Bottom right" ? position.bottom_right : tblPos == "Top left" ? position.top_left : tblPos == "Top right" ? position.top_right : position.bottom_left, 4, 8, bgcolor = color.new(color.black, 30), border_width = 1)
+
+f_cells(Eng e, int col, bool on) =>
+    if not on or e.trend == 0
+        tbl.cell(col, 0, e.name, text_color = color.white, text_size = size.small)
+        tbl.cell(col, 1, "off", text_color = color.gray, text_size = size.small)
+    else
+        bool  up = e.trend == 1
+        color tc = up ? e.cUp : e.cDn
+        int   ot = up ? e.lts.get(e.oIdx) : e.hts.get(e.oIdx)
+        tbl.cell(col, 0, e.name, text_color = color.white, text_size = size.small)
+        tbl.cell(col, 1, up ? "UPTREND" : "DOWNTREND", text_color = tc, text_size = size.small)
+        tbl.cell(col, 2, str.format_time(ot, "dd MMM yy", syminfo.timezone) + " @ " + str.tostring(e.oPx, format.mintick) + (e.fromUser ? " (your date)" : e.fromWindow ? " (lookback)" : ""), text_color = tc, text_size = size.small)
+        tbl.cell(col, 3, str.tostring(e.trend * e.lvlBack(0), format.mintick), text_color = up ? e.cDn : e.cUp, text_size = size.small)
+        tbl.cell(col, 4, str.tostring(up ? e.legHigh : e.legLow, format.mintick), text_color = tc, text_size = size.small)
+        tbl.cell(col, 5, na(e.pend) ? "none (<" + str.tostring(e.fibMin) + "%)" : str.tostring(e.pend, format.mintick) + f_pct(e.pendRet) + (e.pendSweep ? " (sweep, not an " + (up ? "HL)" : "LH)") : ""), text_color = colPd, text_size = size.small)
+        float cNow = e.bC(e.cs.size() - 1)
+        bool  b1   = cNow < e.lvlBack(0)
+        bool  b2   = cNow < e.lvlBack(1)
+        tbl.cell(col, 6, str.tostring(e.trend * e.lvlBack(1), format.mintick), text_color = up ? e.cDn : e.cUp, text_size = size.small)
+        tbl.cell(col, 7, b2 ? "2 broken, not sustained yet" : b1 ? "1 broken (trend still valid)" : "none", text_color = b1 ? colPd : color.gray, text_size = size.small)
+    true
+
+if showTbl and barstate.islast
+    tbl.cell(0, 0, "Structure", text_color = color.white, text_size = size.small)
+    tbl.cell(0, 1, "Trend", text_color = color.white, text_size = size.small)
+    tbl.cell(0, 2, "Since", text_color = color.white, text_size = size.small)
+    tbl.cell(0, 3, "Last HL / LH", text_color = color.white, text_size = size.small)
+    tbl.cell(0, 4, "Latest HH / LL", text_color = color.white, text_size = size.small)
+    tbl.cell(0, 5, "Pending HL / LH", text_color = color.white, text_size = size.small)
+    tbl.cell(0, 6, "2nd HL / LH (trend at risk beyond)", text_color = color.white, text_size = size.small)
+    tbl.cell(0, 7, "Broken levels now", text_color = color.white, text_size = size.small)
+    f_cells(eA, 1, activeA)
+    f_cells(eM, 2, activeM)
+    f_cells(eB, 3, activeB)
+
+// ═══════════════════════════ ALERTS ═══════════════════════════
+alertcondition(eA.evHL, "Higher TF: HL confirmed",     "Dow: Daily HL confirmed on {{ticker}}")
+alertcondition(eA.evLH, "Higher TF: LH confirmed",     "Dow: Daily LH confirmed on {{ticker}}")
+alertcondition(eA.evUp, "Higher TF: trend up (CHoCH)", "Dow: Daily trend changed to UP on {{ticker}}")
+alertcondition(eA.evDn, "Higher TF: trend down (CHoCH)", "Dow: Daily trend changed to DOWN on {{ticker}}")
+alertcondition(eB.evHL, "Lower TF: HL confirmed",      "Dow: 1H HL confirmed on {{ticker}}")
+alertcondition(eB.evLH, "Lower TF: LH confirmed",      "Dow: 1H LH confirmed on {{ticker}}")
+alertcondition(eB.evUp, "Lower TF: trend up (CHoCH)",  "Dow: 1H trend changed to UP on {{ticker}}")
+alertcondition(eB.evDn, "Lower TF: trend down (CHoCH)", "Dow: 1H trend changed to DOWN on {{ticker}}")
+alertcondition(eM.evHL, "Middle TF: HL confirmed",      "Dow: 4H HL confirmed on {{ticker}}")
+alertcondition(eM.evLH, "Middle TF: LH confirmed",      "Dow: 4H LH confirmed on {{ticker}}")
+alertcondition(eM.evUp, "Middle TF: trend up (CHoCH)",  "Dow: 4H trend changed to UP on {{ticker}}")
+alertcondition(eM.evDn, "Middle TF: trend down (CHoCH)", "Dow: 4H trend changed to DOWN on {{ticker}}")
