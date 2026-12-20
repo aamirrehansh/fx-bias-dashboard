@@ -179,6 +179,9 @@ public:
    bool     closeRet;             // v3.9: min retracement reached by a close (1H)
    bool     hasPbC; double pbC;   // v3.9: deepest close of the current pullback
    int      linkAt;               // v3.9: 1H bar of the Daily start candle (-1 = none)
+   // EA 1.34: history of every HL / LH ever marked (kept across trend changes, for the golden trade)
+   double   gP[]; int gS[]; datetime gT[], gC[];
+   datetime curT;                 // bar being fed (confirmation time of a new level)
 
    CDFEng() { Init(23.6, 0, false); }
 
@@ -189,6 +192,7 @@ public:
       ArrayResize(hs, 0); ArrayResize(ls, 0); ArrayResize(cs, 0); ArrayResize(ats, 0);
       ArrayResize(hts, 0); ArrayResize(lts, 0);
       ArrayResize(ks, 0); ArrayResize(kT, 0); ArrayResize(ins, 0);
+      ArrayResize(gP, 0); ArrayResize(gS, 0); ArrayResize(gT, 0); ArrayResize(gC, 0); curT = 0;
       trend = 0; fromWindow = false; oIdx = 0; oPx = 0;
       anc = 0; ancIdx = 0; ext = 0; extIdx = 0;
       hasPb = false; pb = 0; pbIdx = -1; def = false;
@@ -216,6 +220,12 @@ public:
       int m = ArraySize(ks);
       ArrayResize(ks, m + 1, 64); ArrayResize(kT, m + 1, 64);
       ks[m] = v; kT[m] = t;
+      // EA 1.34: history (real price, side = trend when marked), no duplicates
+      double px = trend * v;
+      int g = ArraySize(gP);
+      for(int k = 0; k < g; k++) if(gT[k] == t && gS[k] == trend && MathAbs(gP[k] - px) < 1e-9) return;
+      ArrayResize(gP, g + 1, 64); ArrayResize(gS, g + 1, 64); ArrayResize(gT, g + 1, 64); ArrayResize(gC, g + 1, 64);
+      gP[g] = px; gS[g] = trend; gT[g] = t; gC[g] = curT;
    }
 
    // v3.9: inside candles are skipped (mentor: use the mother candle)
@@ -438,6 +448,7 @@ public:
    void Feed(double h, double l, double c, datetime hT, datetime lT, datetime startT)
    {
       if(hT < startT) return;
+      curT = hT;
       int    m  = n;
       double pc = m > 0 ? cs[m - 1] : c;
       double tr = MathMax(h - l, MathMax(MathAbs(h - pc), MathAbs(l - pc)));
@@ -596,6 +607,13 @@ public:
       return leg > 0 ? (m_e.ext - m_e.pb) / leg * 100.0 : 0.0;
    }
    double   OriginPrice() const { return m_e.oPx; }
+   // EA 1.34: every HL / LH (and trend start) marked during the build, oldest first.
+   // side +1 = HL / uptrend low, -1 = LH / downtrend high; conf = bar on which it was marked.
+   int      HistCount()          const { return ArraySize(m_e.gP); }
+   double   HistPrice(int i)     const { return m_e.gP[i]; }
+   int      HistSide(int i)      const { return m_e.gS[i]; }
+   datetime HistTime(int i)      const { return m_e.gT[i]; }
+   datetime HistConf(int i)      const { return m_e.gC[i]; }
    datetime OriginTime()  const { return m_e.OriginT(); }
    double   Atr()         const { return m_e.atr; }               // ATR(14) of the structure TF
    double   BreakLevel()  const { return SecondLevel(); }         // trend at risk beyond the 2nd HL / LH
