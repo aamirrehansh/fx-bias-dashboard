@@ -1526,7 +1526,7 @@ int FibBreak(const string sym,const ENUM_TIMEFRAMES tf,const TrLeg &L,const bool
 // (close > open, close above the previous candle's body, body >= GoldenBodyATR x ATR14 of the previous bars).
 // Only the first qualifying candle counts. SELL mirrored on an LH. Returns the closed-bar shift (1..maxAge) of
 // the most recent trigger, 0 = none; ext = sweep extreme (lowest low / highest high from the sweep to the trigger).
-int GoldenTrigger(const string sym,const bool buy,CDowFibEngine &d1,const int maxAge,double &ext,string &tx)
+int GoldenTrigger(const string sym,const bool buy,CDowFibEngine &d1,const int maxAge,double &ext,string &tx,double &lvl,datetime &swT)
 {
    int side=(buy ? 1 : -1);
    if(d1.Trend()==side){ tx="D1 with the bias (golden = against the D1 trend only)"; return 0; }
@@ -1541,7 +1541,7 @@ int GoldenTrigger(const string sym,const bool buy,CDowFibEngine &d1,const int ma
    int last=got-2;                                                       // newest CLOSED bar (got-1 = forming)
    if(last<20){ tx="no H1 history"; return 0; }
    int win=MathMax(GoldenWindowBars,1);
-   int bestJ=-1; double bestE=0; int cand=0;
+   int bestJ=-1; double bestE=0, bestL=0; datetime bestS=0; int cand=0;
    for(int k=0;k<nl;k++)
    {
       if(d1.HistSide(k)!=side) continue;
@@ -1565,14 +1565,14 @@ int GoldenTrigger(const string sym,const bool buy,CDowFibEngine &d1,const int ma
          double atr=(na>0 ? sum/na : 0);
          bool eng=(buy ? (c>o && c>MathMax(po,pc)) : (c<o && c<MathMin(po,pc)));
          if(!eng || MathAbs(c-o)<GoldenBodyATR*atr) continue;
-         if(i>bestJ){ bestJ=i; bestE=ex; }
+         if(i>bestJ){ bestJ=i; bestE=ex; bestL=L; bestS=r[s].time; }
          break;                                                          // only the first qualifying close back
       }
    }
    if(bestJ<0){ tx=(cand>0 ? StringFormat("%d fresh Daily level(s) swept, no strong engulfing close back",cand) : "no fresh Daily HL / LH swept"); return 0; }
    int sh=last-bestJ+1;
    if(sh>maxAge){ tx="golden close back too old"; return 0; }
-   ext=bestE; tx="D1 old level";
+   ext=bestE; lvl=bestL; swT=bestS; tx="D1 old level";
    return sh;
 }
 
@@ -1691,9 +1691,9 @@ void AutoTrade()
       bool d1bWith=(d1b.Trend()==side);
       bool flipOK=(UseFlipTrigger && d1bWith);                                     // 1.32 flip: 1-broken D1 with the bias
       bool ct=false;                                                               // 1.29 counter-trend (D1 against the bias; 1.32: on both engines)
-      double gtExt=0; string gtTx="";
+      double gtExt=0, gtLvl=0; datetime gtSw=0; string gtTx="";
       int gsh=0;
-      if(UseGoldenTrade && !fbOK) gsh=GoldenTrigger(p.sym,buy,d1,TriggerMaxAgeBars,gtExt,gtTx);   // 1.34 golden trade (against the 2-broken D1)
+      if(UseGoldenTrade && !fbOK) gsh=GoldenTrigger(p.sym,buy,d1,TriggerMaxAgeBars,gtExt,gtTx,gtLvl,gtSw);   // 1.34 golden trade (against the 2-broken D1)
       TrLeg LH, LD; LH.ok=false; LD.ok=false; LH.lo=0; LH.hi=0; LD.lo=0; LD.hi=0;
       double x=0, at=0; string note="", kind="";
       int sh=0;
@@ -1827,10 +1827,11 @@ void AutoTrade()
          GlobalVariableSet(TrGv(p.pair,"n"),done+1);
          double fill=gTrade.ResultPrice(); if(fill<=0) fill=px;
          string msg=StringFormat("%s%sTRADE OPENED %s %s %.2f lots @ %s (%s band %.1f%%, D1 %.0f%%, %s trigger H1 %s at %.0f%% of leg). SL %s, TP %s (%.1fR net).",
-                    (IsSolo()?AccountLabel+" ":""),(live!="" ? "LIVE "+live+" " : ""),(buy?"BUY":"SELL"),p.pair,lots,DoubleToString(fill,dg),bandTx,riskPct,dRet,(ct?"COUNTER-TREND":kind),TimeToString(trigT,TIME_DATE|TIME_MINUTES),at,DoubleToString(sl,dg),DoubleToString(tp,dg),TP_R);
+                    (IsSolo()?AccountLabel+" ":""),(live!="" ? "LIVE "+live+" " : ""),(buy?"BUY":"SELL"),p.pair,lots,DoubleToString(fill,dg),bandTx,riskPct,dRet,(ct?"COUNTER-TREND":kind),TimeToString(trigT,TIME_DATE|TIME_MINUTES),at,DoubleToString(sl,dg),DoubleToString(tp,dg),tpR);
          TradeNote(p.pair,"OPENED "+bandTx+" "+(ct?"COUNTER":kind));
-         string j=StringFormat("{\"at\":\"%s\",\"pair\":\"%s\",\"side\":\"%s\",\"lots\":%s,\"price\":%s,\"sl\":%s,\"tp\":%s,\"band\":\"%s\",\"risk\":%s,\"d1Ret\":%s,\"trigAt\":%s,\"trig\":\"%s\",\"live\":\"%s\"}",
-                    IsoUtc(TimeGMT()),p.pair,(buy?"BUY":"SELL"),DoubleToString(lots,2),DoubleToString(fill,dg),DoubleToString(sl,dg),DoubleToString(tp,dg),bandTx,D2S(riskPct,2),(LD.ok?D2S(dRet,1):"null"),D2S(at,1),(ct?"COUNTER":kind),live);
+         string j=StringFormat("{\"at\":\"%s\",\"pair\":\"%s\",\"side\":\"%s\",\"lots\":%s,\"price\":%s,\"sl\":%s,\"tp\":%s,\"band\":\"%s\",\"risk\":%s,\"d1Ret\":%s,\"trigAt\":%s,\"trig\":\"%s\",\"live\":\"%s\"%s}",
+                    IsoUtc(TimeGMT()),p.pair,(buy?"BUY":"SELL"),DoubleToString(lots,2),DoubleToString(fill,dg),DoubleToString(sl,dg),DoubleToString(tp,dg),bandTx,D2S(riskPct,2),(LD.ok?D2S(dRet,1):"null"),D2S(at,1),(ct?"COUNTER":kind),live,
+                    (kind=="GOLDEN" ? StringFormat(",\"gtLvl\":%s,\"gtSw\":\"%s\"",DoubleToString(gtLvl,dg),IsoUtc(gtSw-(datetime)(((long)(TimeCurrent()-TimeGMT())+1800)/3600*3600))) : ""));   // 1.34: swept Daily level + sweep bar (UTC) for the dashboard chart
          int n=ArraySize(gTradeLog); ArrayResize(gTradeLog,n+1); gTradeLog[n]=j;
          TradeAlert(p.pair,msg);
          tot++;
