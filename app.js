@@ -1386,6 +1386,7 @@
     $("#drawer").classList.add("on");
   }
   const SHARE_URL = "https://aamirrehansh.github.io/fx-bias-dashboard/";   // 21-Dec Aamir: shareable link card on About
+  const TV_URL = "https://www.tradingview.com/script/8mpUbm6z-Dow-Fib-Structure-LH-HL-Marking-Aamir/";   // Aamir's invite-only indicator, owner view only
   function vAbout() {
     const L = state.live;
     const own = OWNER
@@ -1397,7 +1398,8 @@
       card("Install on phone and PC", "", `<p class="note"><b>Android (Chrome):</b> open the link → menu ⋮ → <i>Install app</i>.<br><b>iPhone (Safari):</b> Share → <i>Add to Home Screen</i>.<br><b>Windows (Chrome/Edge):</b> install icon in the address bar.<br>After the first open, it works offline. Each Sunday the new week is added automatically the next time you're online.</p>
       ${OWNER ? `<p class="note" style="margin-top:10px">Sarmaaya inputs still need your signed-in browser on Sunday, so the weekly plan is added after the usual routine. Weeks before the merged model (19–23 Oct) show Option 2. 26–30 Oct has no saved model file.</p>` : ""}`) +
       card("Share PairPulse", "Copy the link and send it to anyone", `<div class="toolbar"><input id="shareUrl" readonly value="${SHARE_URL}" style="flex:1;min-width:200px;padding:8px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);color:inherit;font-family:inherit"><button class="iconbtn" id="btnCopyLink">Copy link</button>${navigator.share ? `<button class="iconbtn" id="btnShareLink">Share…</button>` : ""}</div>
-      <p class="mut" id="shareMsg" style="font-size:11.5px;margin-top:6px">${OWNER ? "This is the public view link. People who open it see the public view only; your owner key and private data are never part of the link." : "Opens the public PairPulse dashboard."}</p>`) + `</div>`;
+      <p class="mut" id="shareMsg" style="font-size:11.5px;margin-top:6px">${OWNER ? "This is the public view link. People who open it see the public view only; your owner key and private data are never part of the link." : "Opens the public PairPulse dashboard."}</p>
+      ${OWNER ? `<h3 style="font-size:14px;margin:16px 0 6px">TradingView indicator <span class="tag up">OWNER VIEW</span></h3><p class="mut" style="font-size:12px;margin:0 0 6px">Dow Fib Structure LH/HL Marking (private script)</p><div class="toolbar"><input id="tvUrl" readonly value="${TV_URL}" style="flex:1;min-width:200px;padding:8px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);color:inherit;font-family:inherit"><button class="iconbtn" id="btnCopyTV">Copy link</button><a class="iconbtn" href="${TV_URL}" target="_blank" rel="noopener" style="text-decoration:none">Open</a></div><p class="mut" id="tvMsg" style="font-size:11.5px;margin-top:6px">Only shown on your unlocked devices.</p>` : ""}`) + `</div>`;
   }
 
   function missing(w) { return card(esc(w.label), "", `<div class="empty">${esc((OWNER && (w.notes || [])[0]) || "No data for this week.")}</div>`); }
@@ -1836,7 +1838,7 @@
 
   document.addEventListener("click", (e) => {
     const tc = e.target.closest("[data-tc]"); if (tc) { openTradeChart(tc.dataset.tc); return; }
-    const t = e.target.closest("[data-chart],[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#btnOwnerSave,#btnOwnerLock,#btnCopyLink,#btnShareLink,#drawer");
+    const t = e.target.closest("[data-chart],[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#btnOwnerSave,#btnOwnerLock,#btnCopyLink,#btnCopyTV,#btnShareLink,#drawer");
     if (!t) return;
     if (t.id === "btnOwnerSave") { const v = ($("#ownerKeyIn") || {}).value; if (v && v.trim()) { LS.set("fx_owner_key", v.trim()); LS.set("fx_nocount", 1); OWNER = true; state.ownerSrc = null; loadLive(); render(); } return; }
     if (t.id === "btnOwnerLock") { try { localStorage.removeItem("fx_owner_key"); ["fx_live", "fx_live5", "fx_liveF"].forEach((k) => localStorage.removeItem(k)); Object.keys(localStorage).filter((k) => /^fx_tc_/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) { } location.reload(); return; }
@@ -1844,10 +1846,11 @@
     if (t.dataset.close !== undefined) return $("#drawer").classList.remove("on");
     if (t.id === "btnNotif") { if ("Notification" in window) Notification.requestPermission().then(render); return; }
     if (t.id === "btnRefresh") { loadLive(); loadRates(true); return; }
-    if (t.id === "btnCopyLink") {
-      const msg = (x) => { const m = $("#shareMsg"); if (m) m.textContent = x; };
-      const fb = () => { const i = $("#shareUrl"); if (i) { i.select(); try { document.execCommand("copy"); msg("Link copied."); } catch (e) { msg("Select the link and copy it."); } } };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(SHARE_URL).then(() => msg("Link copied: " + SHARE_URL), fb); else fb();
+    if (t.id === "btnCopyLink" || t.id === "btnCopyTV") {
+      const tv = t.id === "btnCopyTV", url = tv ? TV_URL : SHARE_URL;
+      const msg = (x) => { const m = $(tv ? "#tvMsg" : "#shareMsg"); if (m) m.textContent = x; };
+      const fb = () => { const i = $(tv ? "#tvUrl" : "#shareUrl"); if (i) { i.select(); try { document.execCommand("copy"); msg("Link copied."); } catch (e) { msg("Select the link and copy it."); } } };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(() => msg("Link copied: " + url), fb); else fb();
       return;
     }
     if (t.id === "btnShareLink") { navigator.share({ title: "PairPulse", text: "PairPulse weekly FX bias dashboard", url: SHARE_URL }).catch(() => { }); return; }
