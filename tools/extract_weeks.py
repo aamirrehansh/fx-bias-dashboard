@@ -445,6 +445,12 @@ def compute_pulse(week, ff_csv, tracked, asof=None):
 
 
 NEW_WEIGHTS = {"fund": 0.40, "cot": 0.15, "seas": 0.05, "news": 0.10, "macro": 0.30}  # Aamir 26-Nov-2026 (factor weight review)
+# Aamir 21-Dec-2026 (8-week factor review, reports/Factor_Driver_Review_21Dec2026.md): COT 15 -> 10, Fund split
+# Investogenie 50 -> 35 / Latest 25 / Conditional 25 -> 40. The 5 COT points are for the live risk-mood overlay;
+# until that is decided they sit in Macro (30 -> 35). From the 28 Dec-1 Jan plan: WEEKS extra "reweight": WEIGHTS_DEC28.
+FUND_SPLIT_DEFAULT = {"invest": 0.50, "latest": 0.25, "cond": 0.25}
+WEIGHTS_DEC28 = {"fund": 0.40, "cot": 0.10, "seas": 0.05, "news": 0.10, "macro": 0.35,
+                 "fundSplit": {"invest": 0.35, "latest": 0.25, "cond": 0.40}}
 
 
 def conf_mult(L, O, P, S):
@@ -464,8 +470,10 @@ def conf_mult(L, O, P, S):
 
 def blend_fund(week):
     """Aamir 26-Nov: Fund = 50% Investogenie strength (sign x tier .25/.5/.75/1 by |chg|, 0 under deadband)
-    + 25% Latest strength (net / total) + 25% Conditional strength (net / total). Range -1..+1."""
+    + 25% Latest strength (net / total) + 25% Conditional strength (net / total). Range -1..+1.
+    Aamir 21-Dec: split comes from weights["fundSplit"] (35/25/40 from the 28 Dec plan)."""
     S = week["weights"].get("fundSet") or FUND_DEFAULT
+    sp = week["weights"].get("fundSplit") or FUND_SPLIT_DEFAULT
     out = {}
     for c in week["currencies"]:
         L = c.get("investChg") or 0
@@ -476,7 +484,7 @@ def blend_fund(week):
         ls = (lp - lm) / (lp + lm) if lp + lm else 0
         cs = (cp - cm) / (cp + cm) if cp + cm else 0
         c["fundParts"] = {"invest": round(sgn(L) * tier, 4), "latest": round(ls, 4), "cond": round(cs, 4)}
-        out[c["ccy"]] = round(0.5 * sgn(L) * tier + 0.25 * ls + 0.25 * cs, 6) + 0.0
+        out[c["ccy"]] = round(sp["invest"] * sgn(L) * tier + sp["latest"] * ls + sp["cond"] * cs, 6) + 0.0
     return out
 
 
