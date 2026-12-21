@@ -520,7 +520,7 @@
     let h = `<div class="toolbar"><div class="seg">${segs.map(([k, l]) => `<button data-factor="${k}" class="${state.factor === k ? "on" : ""}">${l}</button>`).join("")}</div></div>`;
     const cs = CCYS.map((c) => s.ccy[c]).filter(Boolean);
     if (state.factor === "fund") {
-      h += card("Fundamental", esc((w.sources && w.sources.fundamental) || ""), `<div class="tw"><table><thead><tr><th>CCY</th><th class="r">Prev Invest</th><th class="r">Curr Invest</th><th class="r">Change</th><th class="r">Strength</th><th class="r">Latest + / −</th><th>Latest</th><th class="r">Cond + / −</th><th>Cond</th><th class="c">Score</th><th>Bias</th></tr></thead><tbody>${cs.map((c) => `<tr><td class="ccy">${c.ccy}</td><td class="r mut">${f(c.investPrev, 2)}</td><td class="r">${f(c.investCurr, 2)}</td><td class="r b ${cls(c.investChg)}">${sg(c.investChg, 2)}</td><td class="r">${f(c.investStrength, 2)}</td><td class="r">${f(c.latestPlus, 0)} / ${f(c.latestMinus, 0)}</td><td>${stateTag(c.latestState)}</td><td class="r">${f(c.condPlus, 0)} / ${f(c.condMinus, 0)}</td><td>${stateTag(c.condState)}</td><td class="c">${pill(c.fund)}</td><td>${biasMove(c)}</td></tr>`).join("")}</tbody></table></div>`, (w.weights && w.weights.fundMode === "rank" ? "Score = 50% Investogenie strength (direction × tier 25/50/75/100 by size of change, 0 under ±2) + 25% Latest strength (net ÷ total) + 25% Conditional strength (net ÷ total), per Aamir 26-Nov. " : "Investogenie change vs last week = primary direction. Latest and Conditional use this week's net only (plus − minus). ") + "Sarmaaya figures are month-to-date and reset on the 1st.");
+      h += card("Fundamental", esc((w.sources && w.sources.fundamental) || ""), `<div class="tw"><table><thead><tr><th>CCY</th><th class="r">Prev Invest</th><th class="r">Curr Invest</th><th class="r">Change</th><th class="r">Strength</th><th class="r">Latest + / −</th><th>Latest</th><th class="r">Cond + / −</th><th>Cond</th><th class="c">Score</th><th>Bias</th></tr></thead><tbody>${cs.map((c) => `<tr><td class="ccy">${c.ccy}</td><td class="r mut">${f(c.investPrev, 2)}</td><td class="r">${f(c.investCurr, 2)}</td><td class="r b ${cls(c.investChg)}">${sg(c.investChg, 2)}</td><td class="r">${f(c.investStrength, 2)}</td><td class="r">${f(c.latestPlus, 0)} / ${f(c.latestMinus, 0)}</td><td>${stateTag(c.latestState)}</td><td class="r">${f(c.condPlus, 0)} / ${f(c.condMinus, 0)}</td><td>${stateTag(c.condState)}</td><td class="c">${pill(c.fund)}</td><td>${biasMove(c)}</td></tr>`).join("")}</tbody></table></div>`, (w.weights && w.weights.fundMode === "rank" ? (() => { const sp = w.weights.fundSplit || { invest: 0.5, latest: 0.25, cond: 0.25 }, pc = (x) => Math.round(x * 100) + "%"; return `Score = ${pc(sp.invest)} Investogenie strength (direction × tier 25/50/75/100 by size of change, 0 under ±2) + ${pc(sp.latest)} Latest strength (net ÷ total) + ${pc(sp.cond)} Conditional strength (net ÷ total), per Aamir ${w.weights.fundSplit ? "21-Dec" : "26-Nov"}. `; })() : "Investogenie change vs last week = primary direction. Latest and Conditional use this week's net only (plus − minus). ") + "Sarmaaya figures are month-to-date and reset on the 1st.");
     } else if (state.factor === "pulse") {
       h += vPulse(w);
     } else if (state.factor === "cot") {
@@ -1027,6 +1027,31 @@
       n ? `<div class="tw"><table><thead><tr><th>Type</th><th>Pair</th><th>Side</th><th>When (PKT)</th><th class="r">Sunday score</th><th class="r">Live score</th><th class="r">Entry</th><th class="r">Pips</th><th class="r">%</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty">No mid-week add or swap yet.</div>`,
       `From 17 Dec the EA also trades these at half band with its normal entry rules (EA 1.31); this card keeps the simple hold-to-close result for comparison. ADD = a pair off the Sunday shortlist whose live score reaches ${P.line || 25} or more; SWAP = a shortlisted pair whose live score reaches ${P.line || 25} or more against its Sunday bias (paper trade in the new direction). Entry = MT5 bid when it first qualified, held to the weekly close (latest price while the week runs); none in the last 3 hours before the close. Compare after 4-6 weeks.`);
   }
+  // 21-Dec (Aamir chose "Paper tracker at 5%"): live risk-mood overlay = Nasdaq move since Friday x currency sensitivity.
+  // SNAPSHOT rows are scored against the rest of the week; ADD/DROP = pairs the overlay would push over / under the 25 line.
+  function vPaperRisk() {
+    const P = state.paperRisk || LS.get("fx_paper_risk"); if (!P || !P.weeks) return "";
+    const CC = ["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"], PAIRS = [];
+    for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) PAIRS.push([CC[i], CC[j]]);
+    const pip = (s) => (s.endsWith("JPY") ? 0.01 : 0.0001), DAY = ["Mon", "Tue", "Wed", "Thu"];
+    const px = (m, a, b) => (m[a + b] ? m[a + b] : m[b + a] ? 1 / m[b + a] : null);
+    const res = (e) => { const d = e.side === "BUY" ? 1 : -1; return { pips: (d * (e.last - e.entry)) / pip(e.pair), pct: d * (e.last / e.entry - 1) * 100 }; };
+    let tH = 0, tN = 0, evAll = [];
+    const wk = Object.keys(P.weeks).sort().reverse();
+    const rows = wk.map((k) => { const W = P.weeks[k], last = W.last || {};
+      const sn = (W.snaps || []).map((s) => { let h = 0, n = 0;
+        PAIRS.forEach(([a, b]) => { const d = s.risk[a] - s.risk[b], p0 = px(s.prices, a, b), p1 = px(last, a, b); if (Math.abs(d) < 1e-6 || !p0 || !p1 || p0 === p1) return; n++; if ((d > 0) === (p1 > p0)) h++; });
+        tH += h; tN += n; return `${DAY[s.day] || s.day} ${sg(s.move, 1)}% → ${n ? Math.round((h / n) * 100) + "%" : "–"}`; }).join(" · ");
+      const ev = (W.events || []).map((e) => Object.assign({}, e, res(e))); evAll.push(...ev);
+      const tilt = W.now ? CC.map((c) => `${c} ${sg(W.now.risk[c] * (P.weight || 5), 1)}`).join(" · ") : "";
+      return `<tr class="grp"><td colspan="8"><b>Week of ${esc(k)}</b> <span class="mut">· Nasdaq ${W.now ? sg(W.now.move, 2) + "%" : "–"} since Friday${tilt ? " · tilt (pts): " + tilt : ""}${sn ? "<br>Rest-of-week pairs right after each NY close: " + sn : ""}</span></td></tr>` +
+        ev.map((e) => `<tr><td><span class="tag ${e.kind === "DROP" ? "warn" : "info"}">${e.kind}</span></td><td class="ccy">${esc(e.pair)}</td><td><span class="tag ${e.side === "BUY" ? "up" : "dn"}">${e.side}</span></td><td class="mut">${new Date(e.at).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" })}</td><td class="r">${sg(e.score, 0)}</td><td class="r b">${sg(e.paper, 0)}</td><td class="r b ${cls(e.pips)}">${sg(e.pips, 0)}</td><td class="r ${cls(e.pct, 0.01)}">${sg(e.pct, 2)}%</td></tr>`).join(""); }).join("");
+    const adds = evAll.filter((e) => e.kind === "ADD"), drops = evAll.filter((e) => e.kind === "DROP"), av = (a) => (a.length ? a.reduce((t, e) => t + e.pct, 0) / a.length : null);
+    const sub = `Rest-of-week: ${tN ? Math.round((tH / tN) * 100) + "%" : "–"} of ${tN} pair checks right · ADD ${adds.length} avg ${isNum(av(adds)) ? sg(av(adds), 2) + "%" : "–"} · DROP ${drops.length} avg ${isNum(av(drops)) ? sg(av(drops), 2) + "%" : "–"} (negative = overlay helped)`;
+    return `<div style="height:16px"></div>` + card("Risk-mood overlay (paper)", sub,
+      `<div class="tw"><table><thead><tr><th>Type</th><th>Pair</th><th>Side</th><th>When (PKT)</th><th class="r">Live score</th><th class="r">With overlay</th><th class="r">Pips</th><th class="r">%</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+      `Not used by the live score or the EA. Risk mood = Nasdaq-100 move since the prior Friday close × each currency's 10-year sensitivity (AUD +0.99, NZD +0.74, GBP +0.46, CAD +0.05, EUR −0.18, CHF −0.29, JPY −0.76, USD −1.0), full ±${P.weight || 5} points at a ${P.scale || 2}% move. Each NY close Mon–Thu the tilt is checked against the rest of the week (50% = no edge; the 2023–26 backtest gave 47–50%). ADD = a pair the overlay would lift to ${P.line || 25}+; DROP = a pair it would pull under ${P.line || 25} (shows what the live-direction trade made). Held to the weekly close. Compare after 4–6 weeks.`);
+  }
   function vPerformance() {
     const ps = WEEKS.map(weekPerf).filter((p) => p && !p.none);
     const rec = tradeRecord() + `<div style="height:16px"></div>`;
@@ -1052,7 +1077,7 @@
         <div class="kpi"><div class="l">…when D1 was against</div><div class="v ${da ? cls(da.v, 0.01) : ""}">${da ? sg(da.v, 2) + "%" : "–"}</div><div class="s">${da ? da.n : 0} pair-weeks</div></div>
         <div class="kpi"><div class="l">What it tests</div><div class="s" style="margin-top:6px">Every shortlisted pair held in the bias direction from the prior Friday fix, no technical gate. Compare with the EAs: OneRoyal/5ers (pullback + flip)${SHOW_FTMO ? " and FTMO (trend mode)" : ""}.</div></div>
       </div>`; }
-    if (OWNER) h += vPaperAdds();
+    if (OWNER) h += vPaperAdds() + vPaperRisk();
     // bar chart of weekly trade pips
     const mx = Math.max(10, ...ps.map((p) => Math.abs(p.planPips)), ...ps.map((p) => Math.abs(p.top5Pips)));
     const W = 1000, H = 230, bw = W / ps.length;
@@ -1995,6 +2020,8 @@
     try { const r = await fetch(`https://raw.githubusercontent.com/${PUB_REPO}/live/data/news_impact.json?t=${Date.now()}`, { cache: "no-store" }); if (r.ok) { state.nImpact = await r.json(); LS.set("fx_nimpact", state.nImpact); } } catch (e) { }
     // 17-Dec (Aamir): paper tracker of mid-week adds / swaps (tools/paper_adds.py via the public-live job)
     if (OWNER) try { const r = await fetch(`https://raw.githubusercontent.com/${PUB_REPO}/live/data/paper_adds.json?t=${Date.now()}`, { cache: "no-store" }); if (r.ok) { state.paper = await r.json(); LS.set("fx_paper", state.paper); } } catch (e) { }
+    // 21-Dec (Aamir): paper tracker of the live risk-mood overlay (tools/paper_risk.py via the public-live job)
+    if (OWNER) try { const r = await fetch(`https://raw.githubusercontent.com/${PUB_REPO}/live/data/paper_risk.json?t=${Date.now()}`, { cache: "no-store" }); if (r.ok) { state.paperRisk = await r.json(); LS.set("fx_paper_risk", state.paperRisk); } } catch (e) { }
     if (!state.nImpact) state.nImpact = LS.get("fx_nimpact", null);
     if (OWNER && SHOW_FTMO) { const jF = await fetchLiveFile("live_ftmo.json"); if (jF) { state.liveF = jF; LS.set("fx_liveF", jF); } else state.liveF = state.liveF || LS.get("fx_liveF", null); } else state.liveF = null;
     const w = WEEKS.find((x) => x.id === currentWeekId());
