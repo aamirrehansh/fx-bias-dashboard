@@ -37,7 +37,7 @@ jobs:
           ref: live
           path: pub
           fetch-depth: 1
-      - name: Publish every 2 min for ~50 min
+      - name: Publish every minute for ~50 min (21-Dec, Aamir: open trades should update every minute)
         env:
           TOKEN: ${{ secrets.PRIVATE_DATA_TOKEN }}
           DISCORD_WEBHOOK_5ERS: ${{ secrets.DISCORD_WEBHOOK_5ERS }}
@@ -75,8 +75,8 @@ jobs:
             if { [ $hm -ge 1340 ] || [ $hm -le 30 ] || { [ $hm -ge 620 ] && [ $hm -le 750 ]; }; } && [ $(( now - ${lastbp:-0} )) -ge 1800 ]; then
               gh workflow run babypips-pulse.yml -R "$GITHUB_REPOSITORY" --ref main && lastbp=$now || echo "pulse dispatch failed"
             fi
-            [ $(( $(date +%s) + 120 )) -lt $end ] || break
-            sleep 120
+            [ $(( $(date +%s) + 60 )) -lt $end ] || break
+            sleep 60
           done
       - name: Remove fetched private copies
         if: always()

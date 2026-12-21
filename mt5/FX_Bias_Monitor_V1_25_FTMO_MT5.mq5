@@ -115,7 +115,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.30"
+#property version   "1.31"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -134,6 +134,7 @@ input string GitHubToken    = "";      // fine-grained token: Contents read/writ
 input string GitHubRepo     = "aamirrehansh/fx-bias-private";   // 6-Dec: account data goes to the PRIVATE repo
 input string GitHubBranch   = "live";
 input int    PublishMinutes = 10;      // upload live.json at most every N minutes (and on any alert)
+input int    OpenTradePublishSec = 60; // 1.31 (Aamir 21-Dec): while one of this EA's trades is open, upload every N seconds (0 = off)
 input bool   UseForexFactory= true;    // read actuals from forexfactory.com when the MT5 calendar has none
 input int    FFPollSeconds  = 90;      // FF poll interval while a released event is still missing
 input bool   UsePulse       = true;    // V1.04: live Conditional (Investogenie Pulse) from Forex Factory
@@ -1777,7 +1778,7 @@ void FollowMaster()
 void FollowerPanel()
 {
    int tot=0; OpenOurs("",tot);
-   string s=StringFormat("FX Bias Monitor 1.30 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
+   string s=StringFormat("FX Bias Monitor 1.31 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
    for(int i=0;i<ArraySize(gTradeStat);i++) s+="  "+gTradeStat[i]+"\n";
    Comment(s);
 }
@@ -2041,9 +2042,22 @@ string BuildJson()
    return j;
 }
 
+int OurOpenCount()
+{
+   int n=0;
+   for(int i=PositionsTotal()-1;i>=0;i--)
+   {
+      ulong tk=PositionGetTicket(i); if(tk==0) continue;
+      if(PositionGetInteger(POSITION_MAGIC)==TradeMagic) n++;
+   }
+   return n;
+}
+
 void WriteLive()
 {
-   bool due=(TimeGMT()-gLastPublish >= PublishMinutes*60);
+   int every=PublishMinutes*60;
+   if(OpenTradePublishSec>0 && OurOpenCount()>0) every=MathMin(every,MathMax(30,OpenTradePublishSec));   // open trade: every minute
+   bool due=(TimeGMT()-gLastPublish >= every);
    if(!due) return;
    string j=((IsFollower() || IsSolo()) ? "{\"week\":\"\",\"role\":\""+(IsSolo()?"SOLO":"FOLLOWER")+"\",\"account\":\""+JsonEsc(AccountLabel)+"\",\"at\":\""+IsoUtc(TimeGMT())+"\",\"autoTrade\":"+TradesJson()+"}" : BuildJson());
    int h=FileOpen("FXBias\\"+LiveFileName,FILE_WRITE|FILE_TXT|FILE_COMMON|FILE_ANSI);
@@ -2085,6 +2099,18 @@ void PublishGitHub(const string json)
    ResetLastError();
    int code=WebRequest("PUT",api,hdr,10000,data,res,rh);
    string resp=CharArrayToString(res,0,WHOLE_ARRAY,CP_UTF8);
+   if(code==409 || code==422)   // 1.31 (21-Dec): another EA committed to the branch at the same moment: re-read sha, retry once
+   {
+      Sleep(1500+MathRand()%1500);
+      int g=WebRequest("GET",api+"?ref="+GitHubBranch,hdr,8000,none,res,rh);
+      gLiveSha=(g==200 ? ShaFrom(CharArrayToString(res,0,WHOLE_ARRAY,CP_UTF8)) : "");
+      body="{\"message\":\"live "+IsoUtc(TimeGMT())+"\",\"branch\":\""+GitHubBranch+"\",\"content\":\""+content+"\""+(gLiveSha!="" ? ",\"sha\":\""+gLiveSha+"\"" : "")+"}";
+      StringToCharArray(body,data,0,WHOLE_ARRAY,CP_UTF8);
+      dl=ArraySize(data); if(dl>0 && data[dl-1]==0) ArrayResize(data,dl-1);
+      ResetLastError();
+      code=WebRequest("PUT",api,hdr,10000,data,res,rh);
+      resp=CharArrayToString(res,0,WHOLE_ARRAY,CP_UTF8);
+   }
    if(code==200 || code==201) gLiveSha=ShaFrom(StringSubstr(resp,StringFind(resp,"\"content\"")));
    else
    {
@@ -2096,7 +2122,7 @@ void PublishGitHub(const string json)
 //+------------------------------------------------------------------+
 void Panel()
 {
-   string s="FX Bias Monitor 1.30 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
+   string s="FX Bias Monitor 1.31 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
    int rel=0, mat=0; for(int i=0;i<ArraySize(gNews);i++){ if(gNews[i].released) rel++; if(gNews[i].matched) mat++; }
    s+=IntegerToString(rel)+"/"+IntegerToString(ArraySize(gNews))+" (matched "+IntegerToString(mat)+")\n";
    s+="Strength: ";
