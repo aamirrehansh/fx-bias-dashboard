@@ -2077,6 +2077,9 @@
   render();
   loadLive();
   loadRates();
-  setInterval(loadLive, 5 * 60 * 1000);
+  // 21-Dec (Aamir): while any trade is open, check the live feed every minute (the EAs then upload every minute too); else every 5 min
+  const anyOpen = () => [state.live, state.live5, state.liveF].some((F) => F && F.autoTrade && (F.autoTrade.positions || []).length);
+  (function livePoll() { setTimeout(async () => { if (!document.hidden || !anyOpen()) { try { await loadLive(); } catch (e) { } } livePoll(); }, (anyOpen() ? 60 : 300) * 1000); })();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && anyOpen()) loadLive(); });
   setInterval(() => loadRates(), 60 * 60 * 1000);
 })();
