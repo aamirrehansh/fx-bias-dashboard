@@ -1385,6 +1385,7 @@
       <p class="mut" style="font-size:12px;margin:10px 0 0">H1 bars and Dow Fib v14 structure from the ${OWNER ? `OneRoyal monitor (${T.acct !== "OneRoyal" && !T.plan ? T.acct + " prices differ slightly" : "same broker"})` : "model monitor (broker prices differ slightly)"}. Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit${T.open ? "; gold dashed = price now" : ""}. Alligator (H1): blue jaw 13/8, red teeth 8/5, green lips 5/3.${T.approx ? " Closed trades carry no SL/TP in the record, so they are rebuilt from the exit at 1R." : ""}</p>`;
     $("#drawer").classList.add("on");
   }
+  const SHARE_URL = "https://aamirrehansh.github.io/fx-bias-dashboard/";   // 21-Dec Aamir: shareable link card on About
   function vAbout() {
     const L = state.live;
     const own = OWNER
@@ -1394,7 +1395,9 @@
       <div class="toolbar"><button class="iconbtn" id="btnNotif">Enable notifications</button><button class="iconbtn" id="btnRefresh">Refresh now</button></div>
       ${OWNER ? `<p class="note">The MT5 <b>FX Bias Monitor</b> EA runs on your PC terminal. It reads news actuals from the MT5 calendar, re-scores the model, and sends a push notification to the MetaTrader app on your phone when a shortlisted pair's bias flips or its score weakens, or when price closes beyond the D1 invalidation level. It also publishes <code>live.json</code> so this dashboard shows the same values on your phone. If the PC is off, the dashboard still works offline with the last saved data.</p>` : ""}`) +
       card("Install on phone and PC", "", `<p class="note"><b>Android (Chrome):</b> open the link → menu ⋮ → <i>Install app</i>.<br><b>iPhone (Safari):</b> Share → <i>Add to Home Screen</i>.<br><b>Windows (Chrome/Edge):</b> install icon in the address bar.<br>After the first open, it works offline. Each Sunday the new week is added automatically the next time you're online.</p>
-      ${OWNER ? `<p class="note" style="margin-top:10px">Sarmaaya inputs still need your signed-in browser on Sunday, so the weekly plan is added after the usual routine. Weeks before the merged model (19–23 Oct) show Option 2. 26–30 Oct has no saved model file.</p>` : ""}`) + `</div>`;
+      ${OWNER ? `<p class="note" style="margin-top:10px">Sarmaaya inputs still need your signed-in browser on Sunday, so the weekly plan is added after the usual routine. Weeks before the merged model (19–23 Oct) show Option 2. 26–30 Oct has no saved model file.</p>` : ""}`) +
+      card("Share PairPulse", "Copy the link and send it to anyone", `<div class="toolbar"><input id="shareUrl" readonly value="${SHARE_URL}" style="flex:1;min-width:200px;padding:8px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);color:inherit;font-family:inherit"><button class="iconbtn" id="btnCopyLink">Copy link</button>${navigator.share ? `<button class="iconbtn" id="btnShareLink">Share…</button>` : ""}</div>
+      <p class="mut" id="shareMsg" style="font-size:11.5px;margin-top:6px">${OWNER ? "This is the public view link. People who open it see the public view only; your owner key and private data are never part of the link." : "Opens the public PairPulse dashboard."}</p>`) + `</div>`;
   }
 
   function missing(w) { return card(esc(w.label), "", `<div class="empty">${esc((OWNER && (w.notes || [])[0]) || "No data for this week.")}</div>`); }
@@ -1833,7 +1836,7 @@
 
   document.addEventListener("click", (e) => {
     const tc = e.target.closest("[data-tc]"); if (tc) { openTradeChart(tc.dataset.tc); return; }
-    const t = e.target.closest("[data-chart],[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#btnOwnerSave,#btnOwnerLock,#drawer");
+    const t = e.target.closest("[data-chart],[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#btnOwnerSave,#btnOwnerLock,#btnCopyLink,#btnShareLink,#drawer");
     if (!t) return;
     if (t.id === "btnOwnerSave") { const v = ($("#ownerKeyIn") || {}).value; if (v && v.trim()) { LS.set("fx_owner_key", v.trim()); LS.set("fx_nocount", 1); OWNER = true; state.ownerSrc = null; loadLive(); render(); } return; }
     if (t.id === "btnOwnerLock") { try { localStorage.removeItem("fx_owner_key"); ["fx_live", "fx_live5", "fx_liveF"].forEach((k) => localStorage.removeItem(k)); Object.keys(localStorage).filter((k) => /^fx_tc_/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) { } location.reload(); return; }
@@ -1841,6 +1844,13 @@
     if (t.dataset.close !== undefined) return $("#drawer").classList.remove("on");
     if (t.id === "btnNotif") { if ("Notification" in window) Notification.requestPermission().then(render); return; }
     if (t.id === "btnRefresh") { loadLive(); loadRates(true); return; }
+    if (t.id === "btnCopyLink") {
+      const msg = (x) => { const m = $("#shareMsg"); if (m) m.textContent = x; };
+      const fb = () => { const i = $("#shareUrl"); if (i) { i.select(); try { document.execCommand("copy"); msg("Link copied."); } catch (e) { msg("Select the link and copy it."); } } };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(SHARE_URL).then(() => msg("Link copied: " + SHARE_URL), fb); else fb();
+      return;
+    }
+    if (t.id === "btnShareLink") { navigator.share({ title: "PairPulse", text: "PairPulse weekly FX bias dashboard", url: SHARE_URL }).catch(() => { }); return; }
     if (t.dataset.tab) { state.tab = t.dataset.tab; LS.set("fx_tab", state.tab); render(); window.scrollTo(0, 0); }
     else if (t.dataset.go) { state.tab = t.dataset.go; LS.set("fx_tab", state.tab); render(); }
     else if (t.dataset.chart) openChart(t.dataset.chart, t.dataset.ctf);
