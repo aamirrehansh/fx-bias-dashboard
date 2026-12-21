@@ -16,7 +16,7 @@
      device (About tab) that reads the private repo; without it the app is the public view. */
   /* 17-Dec (Aamir): FTMO hidden from the dashboard for now (Auto-trade card, result history, trade charts, Performance).
      The EA keeps uploading live_ftmo.json; set SHOW_FTMO = true to bring it all back. */
-  const SHOW_FTMO = false;
+  const SHOW_FTMO = true;
   const PUB_REPO = "aamirrehansh/fx-bias-dashboard", PRIV_REPO = "aamirrehansh/fx-bias-private";
   const ownerKey = () => LS.get("fx_owner_key", "");
   let OWNER = !!ownerKey();
