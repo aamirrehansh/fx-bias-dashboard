@@ -12,7 +12,7 @@
 //  8. v3.9: optional Daily trend start date in the inputs; marking starts from that top / bottom.
 //  9. v3.9: 1H pullback must reach the min retracement (38.2%) with a candle CLOSE, not only a wick.
 // 10. v3.9: when the 4H / 1H trend turns back with the Daily, its marking starts again from the Daily start candle.
-indicator("Dow Fib Structure MTF - Mentor Marking", shorttitle = "Dow Fib MTF v3.9", overlay = true, max_lines_count = 500, max_labels_count = 500)
+indicator("Dow Fib Structure MTF - Mentor Marking", shorttitle = "Dow Fib MTF v3.9b", overlay = true, max_lines_count = 500, max_labels_count = 500)
 
 // ═══════════════════════════ INPUTS ═══════════════════════════
 gQ = "QUICK FIB"
@@ -732,6 +732,17 @@ method moveLabels(Eng e, int x) =>
 
 // ═══════════════════════════ RUN ═══════════════════════════
 float chAtr = ta.atr(14)
+// v3.9b (22-Dec): Daily bars older than the chart's own history (e.g. a 1H chart with your start date years back).
+// One packed array [high, low, close, time, ...] of every CLOSED Daily bar from 'st', built in the Daily context.
+f_dHist(int st) =>
+    var array<float> a = array.new<float>()
+    if not na(time[1]) and time[1] >= st
+        a.push(high[1])
+        a.push(low[1])
+        a.push(close[1])
+        a.push(float(time[1]))
+    a
+
 var Eng eA = f_new(f_tfName(tfA), fibA, cUpA, cDnA, wA, curA, prevA, visA and showA)
 var Eng eB = f_new(f_tfName(tfB), fibB, cUpB, cDnB, wB, curB, prevB, visB)
 var Eng eM = f_new(f_tfName(tfM), fibM, cUpM, cDnM, wM, curM, prevM, visM)
@@ -750,6 +761,10 @@ bool calcA   = showA or linkD   // the Daily still guides 4H / 1H when its "Show
 bool activeB = showB and (chartSec <= 14400 or showBHi)
 
 bool newA = timeframe.change(tfA)
+// only needed with your start date on a chart below the Daily; otherwise nothing is collected
+int  stHist = useStart and calcA and not lowerA ? startA : 32503680000000
+array<float> dHist = request.security(syminfo.tickerid, tfA, f_dHist(stHist), lookahead = barmerge.lookahead_on)
+var bool dHistDone = false
 bool newB = timeframe.change(tfB)
 // only fetch lower-timeframe intrabars when that structure is shown AND is below the chart timeframe;
 // otherwise request the chart's own timeframe (1 intrabar per bar = almost no cost)
@@ -780,6 +795,16 @@ if calcA
     if lowerA
         eA.runLower(ahA, alA, acA, startA, false, useStart)
     else
+        // v3.9b: at the first new Daily bar of the chart, feed the Daily bars from before the chart's history
+        if useStart and newA and not dHistDone
+            dHistDone := true
+            if not na(dHist)
+                int m = dHist.size() / 4
+                if m > 0
+                    for k = 0 to m - 1
+                        int dt0 = int(dHist.get(k * 4 + 3))
+                        if dt0 < time
+                            eA.feed(dHist.get(k * 4), dHist.get(k * 4 + 1), dHist.get(k * 4 + 2), dt0, dt0, startA, false, true)
         eA.runAgg(newA, startA, false, useStart)
     eA.drawPend()
 
