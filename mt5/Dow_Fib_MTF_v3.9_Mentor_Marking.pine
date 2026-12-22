@@ -12,7 +12,7 @@
 //  8. v3.9: optional Daily trend start date in the inputs; marking starts from that top / bottom.
 //  9. v3.9: 1H pullback must reach the min retracement (38.2%) with a candle CLOSE, not only a wick.
 // 10. v3.9: when the 4H / 1H trend turns back with the Daily, its marking starts again from the Daily start candle.
-indicator("Dow Fib Structure MTF - Mentor Marking", shorttitle = "Dow Fib MTF v3.9", overlay = true, max_lines_count = 500, max_labels_count = 500)
+indicator("Dow Fib Structure MTF - Mentor Marking", shorttitle = "Dow Fib MTF v3.9b", overlay = true, max_lines_count = 500, max_labels_count = 500)
 
 // ═══════════════════════════ INPUTS ═══════════════════════════
 gQ = "QUICK FIB"
@@ -22,7 +22,10 @@ fibAnc = input.string("Last confirmed HL / LH", "Fib 100% anchor", options = ["L
 showQ  = input.bool(true, "Show the Fib selection at the top of the chart", group = gQ)
 
 gS = "Daily trend start"
-useStart = input.bool(false, "Start the Daily trend from my date", group = gS, tooltip = "Off: the start is found automatically (shown in the table row 'Since'). On: marking starts from the top (downtrend) or bottom (uptrend) at the date below. Tip: copy the 'Since' date from the table, then move it if you see the start differently. The 4H / 1H marking follows the Daily start.")
+useStartIn = input.bool(false, "Start the Daily trend from my date", group = gS, tooltip = "Off: the start is found automatically (shown in the table row 'Since'). On: marking starts from the top (downtrend) or bottom (uptrend) at the date below. Tip: copy the 'Since' date from the table, then move it if you see the start differently. The 4H / 1H marking follows the Daily start.")
+startSym = input.string("", "…only on this pair (e.g. EURCHF)", group = gS, tooltip = "Type the pair the date is for. The date is used ONLY on that pair (any timeframe). Every other chart goes back to the automatic start. Left empty: the date is not used.")
+// v3.9b (22-Dec, Aamir): the manual date belongs to one pair; other charts stay automatic
+useStart = useStartIn and str.length(str.trim(startSym)) > 0 and str.contains(str.upper(syminfo.ticker), str.upper(str.trim(startSym)))
 startDT  = input.time(timestamp("20 Aug 2026 00:00 +0000"), "Trend start date", group = gS, tooltip = "Pick the day of the top / bottom. The highest high (downtrend) or lowest low (uptrend) within 3 candles of this date is used. Needs at least 3 Daily candles after the date.")
 holdU    = input.bool(true, "Hold this trend until a close beyond the start", group = gS, tooltip = "On: the trend from your date only ends when a Daily candle CLOSES above your top (downtrend) or below your bottom (uptrend). Rallies / dips inside are treated as a range, not a trend change. Off: the normal two-broken-levels rule, so the trend can change later and the chart may look the same as automatic.")
 startDir = input.string("Auto", "Trend from that date", options = ["Auto", "Downtrend (date = top)", "Uptrend (date = bottom)"], group = gS, tooltip = "Auto: downtrend if the date is nearer the highest high of the 3 candles around it, uptrend if nearer the lowest low.")
@@ -519,25 +522,45 @@ method walk(Eng e, int a, int b) =>
             k += 1
     true
 
+// the trend 'old' ended: start the opposite trend at bar i0
+method turnTo(Eng e, int old, int i0) =>
+    e.fromWindow := false
+    e.fromUser   := false
+    e.keepPrev(old == 1 ? -1 : 1, e.cuts.last())
+    e.begin(-old, i0)
+    if old == 1
+        e.evDn := true
+    else
+        e.evUp := true
+    true
+
 method process(Eng e, int i) =>
     e.walk(i, i)
     if e.ended(i)
         // the new trend starts from the furthest point of the old one; mark it again from there
-        int old = e.trend
-        int i0  = e.topIdx
+        int  old = e.trend
+        int  i0  = e.topIdx
         // back with the Daily trend: mark again from the Daily start candle
-        if relinkD and e.dt != 0 and -old == e.dt and e.linkAt >= 0 and e.linkAt < i
+        bool rel = relinkD and e.dt != 0 and -old == e.dt and e.linkAt >= 0 and e.linkAt < i
+        if rel
             i0 := e.linkAt
-        e.fromWindow := false
-        e.fromUser   := false
-        e.keepPrev(old == 1 ? -1 : 1, e.cuts.last())
-        e.begin(-old, i0)
-        if old == 1
-            e.evDn := true
-        else
-            e.evUp := true
+        e.turnTo(old, i0)
         if i0 < i
-            e.walk(i0 + 1, i)
+            if rel
+                // v3.9b (22-Dec): re-mark from the Daily start candle bar by bar, so every trend change
+                // in between follows the normal rules (no second jump back to the Daily start)
+                int k = i0 + 1
+                while k <= i
+                    e.walk(k, k)
+                    if e.ended(k)
+                        int o2 = e.trend
+                        int j0 = e.topIdx
+                        e.turnTo(o2, j0)
+                        if j0 < k
+                            e.walk(j0 + 1, k)
+                    k += 1
+            else
+                e.walk(i0 + 1, i)
     e.trimCur()
 
 // begin at bar i and mark everything after it
@@ -732,6 +755,17 @@ method moveLabels(Eng e, int x) =>
 
 // ═══════════════════════════ RUN ═══════════════════════════
 float chAtr = ta.atr(14)
+// v3.9b (22-Dec): Daily bars older than the chart's own history (e.g. a 1H chart with your start date years back).
+// One packed array [high, low, close, time, ...] of every CLOSED Daily bar from 'st', built in the Daily context.
+f_dHist(int st) =>
+    var array<float> a = array.new<float>()
+    if not na(time[1]) and time[1] >= st
+        a.push(high[1])
+        a.push(low[1])
+        a.push(close[1])
+        a.push(float(time[1]))
+    a
+
 var Eng eA = f_new(f_tfName(tfA), fibA, cUpA, cDnA, wA, curA, prevA, visA and showA)
 var Eng eB = f_new(f_tfName(tfB), fibB, cUpB, cDnB, wB, curB, prevB, visB)
 var Eng eM = f_new(f_tfName(tfM), fibM, cUpM, cDnM, wM, curM, prevM, visM)
@@ -750,6 +784,10 @@ bool calcA   = showA or linkD   // the Daily still guides 4H / 1H when its "Show
 bool activeB = showB and (chartSec <= 14400 or showBHi)
 
 bool newA = timeframe.change(tfA)
+// only needed with your start date on a chart below the Daily; otherwise nothing is collected
+int  stHist = useStart and calcA and not lowerA ? startA : 32503680000000
+array<float> dHist = request.security(syminfo.tickerid, tfA, f_dHist(stHist), lookahead = barmerge.lookahead_on)
+var bool dHistDone = false
 bool newB = timeframe.change(tfB)
 // only fetch lower-timeframe intrabars when that structure is shown AND is below the chart timeframe;
 // otherwise request the chart's own timeframe (1 intrabar per bar = almost no cost)
@@ -780,6 +818,16 @@ if calcA
     if lowerA
         eA.runLower(ahA, alA, acA, startA, false, useStart)
     else
+        // v3.9b: at the first new Daily bar of the chart, feed the Daily bars from before the chart's history
+        if useStart and newA and not dHistDone
+            dHistDone := true
+            if not na(dHist)
+                int m = dHist.size() / 4
+                if m > 0
+                    for k = 0 to m - 1
+                        int dt0 = int(dHist.get(k * 4 + 3))
+                        if dt0 < time
+                            eA.feed(dHist.get(k * 4), dHist.get(k * 4 + 1), dHist.get(k * 4 + 2), dt0, dt0, startA, false, true)
         eA.runAgg(newA, startA, false, useStart)
     eA.drawPend()
 
