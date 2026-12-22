@@ -37,7 +37,7 @@ jobs:
           ref: live
           path: pub
           fetch-depth: 1
-      - name: Publish every minute for ~50 min (21-Dec, Aamir: open trades should update every minute)
+      - name: "Publish every minute for ~50 min (21-Dec, Aamir: open trades should update every minute)"
         env:
           TOKEN: ${{ secrets.PRIVATE_DATA_TOKEN }}
           DISCORD_WEBHOOK_5ERS: ${{ secrets.DISCORD_WEBHOOK_5ERS }}
