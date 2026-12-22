@@ -200,7 +200,8 @@ input double D1ZoneMax      = 61.8;
 input int    TriggerMaxAgeBars = 3;    // take a strong engulfing trigger up to N closed H1 bars old (covers cooling / news waits)
 input bool   UseEngulfTrigger  = false;  // 1.17: OFF (Aamir 2-Dec: Fib-break replaces engulfing); true = engulfing can also open trades
 input bool   UseFibBreakTrigger= true;   // 1.17 (Aamir 2-Dec): H1 body close back beyond the next Fib level opens trades
-input bool   FibBreakShallow   = true;   // 1.36 (Aamir 22-Dec): deepest 38.2-50 -> close beyond 23.6, SL 38.2; 50-61.8 -> close beyond 38.2, SL 50
+input bool   FibBreakShallow   = true;   // 1.36 (Aamir 22-Dec, mentor 9-Dec video): touched 38.2 -> close beyond 23.6, SL 38.2; touched 50 -> close beyond 38.2, SL 50; touched 61.8 -> close beyond 50, SL 61.8
+input double FibBreakLatePct   = 78.6;   // 1.36: with FibBreakShallow, a pullback that touches this level = late, no trade (mentor: 78.6 only with fundamentals)
 input bool   UseFlipTrigger    = true;   // 1.18 (Aamir 2-Dec): H1 trend flip to the bias direction (close beyond H1 trend-fails) opens trades
 input bool   FlipNeedAlligator = true;   // 1.18: flip only when the H1 Alligator (13/8/5 SMMA median, shift 8/5/3) is open in the bias direction
 input double FlipRiskPct       = 0.25;    // 1.18: fixed risk % for FLIP trades (5ers = LOW band)
@@ -1486,7 +1487,8 @@ int StrongEngulf(const string sym,const ENUM_TIMEFRAMES tf,const TrLeg &L,const 
 // trend (the level just above the deepest point) is the trigger; entry at the next H1 open.
 // SL ref = the Fib level just past the deepest point (61.8 for a 55% low, 50 for a 45% low).
 // 1.36 (Aamir 22-Dec): levels moved one step toward the trend. Deepest 38.2-50%: close back beyond 23.6, SL ref 38.2;
-// deepest 50-61.8%: close back beyond 38.2, SL ref 50 (input FibBreakShallow; false = the 1.17-1.35 levels above).
+// deepest 50-61.8%: close back beyond 38.2, SL ref 50; deepest 61.8-78.6% (mentor USDJPY example): close back beyond 50,
+// SL ref 61.8; touching FibBreakLatePct (78.6) = late (input FibBreakShallow; false = the 1.17-1.35 levels above).
 // A pullback deeper than zHi kills the setup (late). A later close beyond the SL ref cancels a trigger
 // (1.36: with the shallow levels a wick beyond the SL ref also cancels it, as that price would have hit the SL).
 // returns closed-bar shift of the trigger (1 = last closed bar), 0 = none; slPx = SL reference price
@@ -1508,7 +1510,7 @@ int FibBreak(const string sym,const ENUM_TIMEFRAMES tf,const TrLeg &L,const bool
    {
       double d=RetOf(L,buy,(buy ? r[i].low : r[i].high));
       if(d>deep) deep=d;
-      if(deep>zHi){ note=StringFormat("pullback %.0f%% deeper than %.1f%%, late",deep,zHi); return 0; }
+      if(FibBreakShallow ? deep>=zHi : deep>zHi){ note=StringFormat("pullback %.0f%% deeper than %.1f%%, late",deep,zHi); return 0; }
       if(tI>=0 && (buy ? r[i].close<tSl : r[i].close>tSl)){ tI=-1; }          // closed back beyond the SL level: cancel
       if(tI>=0 && FibBreakShallow && (buy ? r[i].low<tSl : r[i].high>tSl)){ tI=-1; }   // 1.36: wick through the SL level: cancel
       if(deep<zLo) continue;
@@ -1744,7 +1746,7 @@ void AutoTrade()
       // 1.29: counter-trend = Fib-break only (no engulf / flip), half band; 1.32: Fib-break / engulf only when the 2-broken D1 agrees
       if(fbOK && UseEngulfTrigger){ sh=StrongEngulf(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,x,at,note); if(sh>0) kind="ENGULF"; }
       if(!fbOK && !ct) fbNote="D1 "+TrendTxt(d1.Trend())+" (2 broken), flip only";
-      int fsh=(((fbOK && UseFibBreakTrigger) || ct) ? FibBreak(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,fbSl,fbAt,fbNote) : 0);
+      int fsh=(((fbOK && UseFibBreakTrigger) || ct) ? FibBreak(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,(FibBreakShallow ? MathMax(H1ZoneMax,FibBreakLatePct) : H1ZoneMax),fbSl,fbAt,fbNote) : 0);
       if(fsh>0 && (sh<=0 || fsh<sh)){ sh=fsh; at=fbAt; kind="FIBBREAK"; }     // the more recent trigger wins
       string flNote="";
       if(flipOK && !ct)                                                           // 1.18 H1 flip + Alligator (1.32: 1-broken engines)
