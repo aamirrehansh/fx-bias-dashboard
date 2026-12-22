@@ -386,11 +386,32 @@ public:
          // the new trend starts from the furthest point of the old one; mark it again from there
          int old = trend, i0 = topIdx;
          // v3.9: back with the Daily trend -> mark again from the Daily start candle
-         if(g_DF_RelinkD1 && dt != 0 && -old == dt && linkAt >= 0 && linkAt < i) i0 = linkAt;
+         bool rel = (g_DF_RelinkD1 && dt != 0 && -old == dt && linkAt >= 0 && linkAt < i);
+         if(rel) i0 = linkAt;
          fromWindow = false;
          Begin(-old, i0);
          evTurn = true;
-         if(i0 < i) Walk(i0 + 1, i);
+         if(i0 < i)
+         {
+            if(rel)
+            {
+               // v3.9b (22-Dec): re-mark from the Daily start candle bar by bar, so every trend change in between
+               // follows the normal rules (no second jump back to the Daily start)
+               for(int k = i0 + 1; k <= i; k++)
+               {
+                  Walk(k, k);
+                  if(Ended(k))
+                  {
+                     int o2 = trend, j0 = topIdx;
+                     fromWindow = false;
+                     Begin(-o2, j0);
+                     evTurn = true;
+                     if(j0 < k) Walk(j0 + 1, k);
+                  }
+               }
+            }
+            else Walk(i0 + 1, i);
+         }
       }
    }
 
@@ -513,7 +534,7 @@ public:
    // engine, bar by bar, as the indicator does on a 1H chart (1H marking starts from the Daily top / bottom).
    bool Build(string symbol, ENUM_TIMEFRAMES tf, datetime asOf = 0)
    {
-      if(!g_DF_Logged) { g_DF_Logged = true; Print("DowFibEngine: Dow Fib MTF v3.9 mentor marking (21-Dec-2026)"); }
+      if(!g_DF_Logged) { g_DF_Logged = true; Print("DowFibEngine: Dow Fib MTF v3.9b mentor marking (22-Dec-2026)"); }
       // Pine: start = last_bar_time - days. Aamir reads the table on a 1H chart, so last_bar_time = current H1 bar.
       datetime lastT = iTime(symbol, PERIOD_H1, 0);
       if(asOf > 0) { int sh = iBarShift(symbol, PERIOD_H1, asOf, false); lastT = (sh >= 0 ? iTime(symbol, PERIOD_H1, sh) : asOf); }

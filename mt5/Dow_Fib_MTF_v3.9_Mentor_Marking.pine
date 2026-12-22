@@ -522,25 +522,45 @@ method walk(Eng e, int a, int b) =>
             k += 1
     true
 
+// the trend 'old' ended: start the opposite trend at bar i0
+method turnTo(Eng e, int old, int i0) =>
+    e.fromWindow := false
+    e.fromUser   := false
+    e.keepPrev(old == 1 ? -1 : 1, e.cuts.last())
+    e.begin(-old, i0)
+    if old == 1
+        e.evDn := true
+    else
+        e.evUp := true
+    true
+
 method process(Eng e, int i) =>
     e.walk(i, i)
     if e.ended(i)
         // the new trend starts from the furthest point of the old one; mark it again from there
-        int old = e.trend
-        int i0  = e.topIdx
+        int  old = e.trend
+        int  i0  = e.topIdx
         // back with the Daily trend: mark again from the Daily start candle
-        if relinkD and e.dt != 0 and -old == e.dt and e.linkAt >= 0 and e.linkAt < i
+        bool rel = relinkD and e.dt != 0 and -old == e.dt and e.linkAt >= 0 and e.linkAt < i
+        if rel
             i0 := e.linkAt
-        e.fromWindow := false
-        e.fromUser   := false
-        e.keepPrev(old == 1 ? -1 : 1, e.cuts.last())
-        e.begin(-old, i0)
-        if old == 1
-            e.evDn := true
-        else
-            e.evUp := true
+        e.turnTo(old, i0)
         if i0 < i
-            e.walk(i0 + 1, i)
+            if rel
+                // v3.9b (22-Dec): re-mark from the Daily start candle bar by bar, so every trend change
+                // in between follows the normal rules (no second jump back to the Daily start)
+                int k = i0 + 1
+                while k <= i
+                    e.walk(k, k)
+                    if e.ended(k)
+                        int o2 = e.trend
+                        int j0 = e.topIdx
+                        e.turnTo(o2, j0)
+                        if j0 < k
+                            e.walk(j0 + 1, k)
+                    k += 1
+            else
+                e.walk(i0 + 1, i)
     e.trimCur()
 
 // begin at bar i and mark everything after it
