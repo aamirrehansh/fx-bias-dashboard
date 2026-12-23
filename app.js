@@ -402,7 +402,7 @@
           return { n: o.length + c.length, open: o.length, risk: o.reduce((t, p) => t + (+rk(p.comment) || 0), 0) }; };
         if (!OWNER) { const P = cnt(state.live5); if (P) return `<div class="kpi"><div class="l">EA trades this week</div><div class="v">${P.n} <span class="mut" style="font-size:15px">· ${P.open} open</span></div><div class="s">5ers account · plan: ${trades.length} trade, ${short.filter((p) => p.tier === "WATCH").length} watch</div></div>`; }
         const M = OWNER ? cnt(state.live) : null, F5 = cnt(state.live5), FT = cnt(state.liveF);
-        const oth = [F5 && `5ers ${F5.n}`, FT && `FTMO ${FT.n}`].filter(Boolean).join(" · ");
+        const oth = [F5 && `5ers ${F5.n}`, FT && `FTMO ${FT.n}`].concat((state.liveEW || []).map((E) => { const c = cnt(E); return c && c.n ? `${E.account || "EW"} ${c.n}` : ""; })).filter(Boolean).join(" · ");
         return M ? `<div class="kpi"><div class="l">EA trades this week</div><div class="v">${M.n} <span class="mut" style="font-size:15px">· ${M.open} open · ${M.risk.toFixed(1)}% at risk</span></div><div class="s">OneRoyal${oth ? " · " + oth : ""} · plan: ${trades.length} trade, ${short.filter((p) => p.tier === "WATCH").length} watch</div></div>`
           : `<div class="kpi"><div class="l">Trades / risk</div><div class="v">${trades.length} <span class="mut" style="font-size:15px">· ${(risk * 100).toFixed(1)}%</span></div><div class="s">${short.filter((p) => p.tier === "WATCH").length} watch · ${short.filter((p) => p.tier === "RESERVE").length} reserve</div></div>`; })()}
       <div class="kpi"><div class="l">Strongest / weakest</div><div class="v"><span class="up">${cs[0] ? cs[0].ccy : "–"}</span> <span class="mut" style="font-size:15px">vs</span> <span class="dn">${cs[cs.length - 1] ? cs[cs.length - 1].ccy : "–"}</span></div><div class="s">${cs[0] ? sg(cs[0].strength) : ""} / ${cs.length ? sg(cs[cs.length - 1].strength) : ""}</div></div>
@@ -415,7 +415,7 @@
           const all = o.concat(c); return { all, pips: all.reduce((t, x) => t + x.pips, 0), openP: o.reduce((t, x) => t + x.pips, 0), closedP: c.reduce((t, x) => t + x.pips, 0), pl: all.reduce((t, x) => t + x.pl, 0), ccy: A.ccy || "", won: c.filter((x) => (OWNER ? x.pl > 0 : x.pips > 0)).length, nc: c.length }; };
         if (!OWNER) { const P = res(state.live5); if (P && P.all.length) return `<div class="kpi"><div class="l">EA result this week (5ers)</div><div class="v ${cls(P.pips)}">${sg(P.pips, 1)} pips</div><div class="s">open ${sg(P.openP, 1)}p · closed ${sg(P.closedP, 1)}p (${P.won}/${P.nc} won)</div><div class="disc">5ers prop account · live forward test · <a href="performance-methodology.html">past results do not guarantee future results</a></div></div>`; }
         const M = OWNER ? res(state.live) : null, F5 = res(state.live5), FT = res(state.liveF);
-        const oth = [F5 && F5.all.length && `5ers ${sg(F5.pips, 0)}p`, FT && FT.all.length && `FTMO ${sg(FT.pips, 0)}p`].filter(Boolean).join(" · ");
+        const oth = [F5 && F5.all.length && `5ers ${sg(F5.pips, 0)}p`, FT && FT.all.length && `FTMO ${sg(FT.pips, 0)}p`].concat((state.liveEW || []).map((E) => { const c = res(E); return c && c.all.length ? `${E.account || "EW"} ${sg(c.pips, 0)}p` : ""; })).filter(Boolean).join(" · ");
         if (M && M.all.length) return `<div class="kpi"><div class="l">EA result this week (OneRoyal)</div><div class="v ${cls(M.pips)}">${sg(M.pips, 1)} pips <span class="mut" style="font-size:15px">· ${(M.pl >= 0 ? "+" : "−") + Math.abs(M.pl).toFixed(2)} ${esc(M.ccy)}</span></div><div class="s">open ${sg(M.openP, 1)}p · closed ${sg(M.closedP, 1)}p (${M.won}/${M.nc} won)${oth ? " · " + oth : ""}</div></div>`;
         // 15-Dec (Aamir): with no EA trade this week this card used to read "Plan result +75 pips, 100% of trades in profit", which looked like
         // real trades. It is a hypothetical bias check: each TRADE pick held in the bias direction from last Friday's close to now. Say so.
@@ -584,7 +584,8 @@
     const fresh = F && F.at && Date.now() - new Date(F.at).getTime() < 3 * 86400e3;
     const T = state.liveF && state.liveF.autoTrade ? state.liveF : null; // 3-Dec: FTMO $100K demo, trend-mode forward test (EA V1.20)
     const freshT = T && T.at && Date.now() - new Date(T.at).getTime() < 3 * 86400e3;
-    return autoTradeBlock(w, L.autoTrade, L.at, true) + (fresh ? autoTradeBlock(w, F.autoTrade, F.at, false) : "") + (freshT ? autoTradeBlock(w, T.autoTrade, T.at, false, true) : "");
+    const ewB = (state.liveEW || []).filter((E) => E.at && Date.now() - new Date(E.at).getTime() < 3 * 86400e3).map((E) => autoTradeBlock(w, E.autoTrade, E.at, false, false, E.ew || {})).join("");
+    return autoTradeBlock(w, L.autoTrade, L.at, true) + (fresh ? autoTradeBlock(w, F.autoTrade, F.at, false) : "") + (freshT ? autoTradeBlock(w, T.autoTrade, T.at, false, true) : "") + ewB;
   }
   // 6-Dec (Aamir): public view = 5ers trades only, with entry / SL / TP and the result in pips. No lots, $, balance or risk.
   const pipsOf = (sym, side, a, b) => (isNum(a) && isNum(b) ? (side === "BUY" ? b - a : a - b) / (String(sym).startsWith("XAU") ? 0.1 : String(sym).slice(0, 6).endsWith("JPY") ? 0.01 : 0.0001) : null);
@@ -601,17 +602,17 @@
     const clT = `<details class="at-st" data-k="${hKey}" ${hOpen ? "open" : ""} style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;padding:6px 2px"><b>Result history</b> <span class="mut">· this week: ${sum(thisW)}${cl.length > thisW.length ? ` · last 35 days: ${sum(cl)}` : ""}</span></summary>${cl.length ? `<div class="tw"><table><thead><tr><th>Closed (PKT)</th><th>Pair</th><th>Side</th><th class="r">Entry</th><th class="r">SL</th><th class="r">TP</th><th>Exit</th><th class="r">Pips</th></tr></thead><tbody>${cl.slice().sort((a, b) => String(b.t1).localeCompare(String(a.t1))).map((T) => `<tr><td class="mut">${tm(T.t1, true)}</td><td class="ccy">${esc(T.sym)}${cBtn(T)}</td><td><span class="tag ${T.side === "BUY" ? "up" : "dn"}">${T.side}</span></td><td class="r">${px(T.sym, T.entry)}</td><td class="r dn">${px(T.sym, T.sl)}</td><td class="r up">${px(T.sym, T.tp)}</td><td><span class="tag ${T.why === "TP" ? "up" : T.why === "SL" ? "dn" : ""}">${esc(T.why || "")}</span></td><td class="r b">${pp(pipsOf(T.sym, T.side, T.entry, T.close))}</td></tr>`).join("")}</tbody></table></div>` : `<div class="mut" style="font-size:12px;margin-top:6px">No closed trades yet.</div>`}<div class="disc">The5ers prop-firm account, automated live forward test. Pips use the platform's fill prices (spread and slippage included; commission and swap not). Full record of every trade on the <a href="#performance" data-tab="performance">Performance</a> tab. Past performance does not guarantee future results.</div></details>`;
     return `<section class="keybox ${pos.length ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🤖 Live trades · 5ers account</span><span class="mut" style="font-weight:500">${A.on === false ? "OFF" : "ON"} · ${pos.length} open</span></div>${posT}${clT}<div class="mut" style="font-size:11.5px;margin-top:8px">Trades the EA takes on the bias plan: after an H1 pullback into the 38.2–61.8% zone, an H1 close back beyond the Fib-break level (23.6% after a 38.2–50% pullback, 38.2% after 50–61.8%, 50% after a 61.8 touch), or an H1 Dow trend flip to the bias with the Alligator open. D1 trend = bias. SL beyond the H1 swing, TP 1R. Results in pips. Closed-trade SL/TP marked from the exit when not recorded.${at ? ` · update ${tm(at)} PKT` : ""}</div></section>`;
   }
-  function autoTradeBlock(w, A, at, master, trend) {
+  function autoTradeBlock(w, A, at, master, trend, ew) {
     const L = { at };
     const TT = tradesOf(A.account || (master ? "OneRoyal" : trend ? "FTMO" : "5ers"), A);
     const cBtn = (T) => (T && tradeAvail(T) ? `<div><button class="tag info relbtn" data-tc="${esc(tcKey(T))}" title="${T.open ? "Live H1 chart of this trade" : "H1 chart of this trade (frozen one candle after the exit)"}">chart ›</button></div>` : "");
-    const copy = !master && A.role === "FOLLOWER", acct = esc(A.account || (master ? "OneRoyal" : "5ers")) + (copy ? " · copies OneRoyal" : master ? "" : trend ? " · trend-mode forward test" : " · own signals");
+    const copy = !master && A.role === "FOLLOWER", acct = esc(A.account || (master ? "OneRoyal" : "5ers")) + (copy ? " · copies OneRoyal" : master ? "" : ew ? " · Elliott Wave 3" : trend ? " · trend-mode forward test" : " · own signals");
     const pos = Array.isArray(A.positions) ? A.positions : [], op = Array.isArray(A.opened) ? A.opened : [], st = Array.isArray(A.status) ? A.status : [];
     const cur = A.ccy || "", money = (v) => (isNum(v) ? (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2) + " " + cur : "–");
     const tot = pos.reduce((a, p) => a + (isNum(p.pl) ? p.pl : 0), 0);
     const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" }) : "");
     const posT = pos.length ? `<div class="tw"><table><thead><tr><th>Pair</th><th>Side</th><th class="r">Lots</th><th class="r">Open</th><th class="r">SL</th><th class="r">TP</th><th class="r">Now</th><th class="r">P/L</th><th>Since (PKT)</th></tr></thead><tbody>${pos.map((p) => `<tr><td class="ccy">${esc(p.sym)}${cBtn(TT.find((T) => T.open && T.sym === p.sym && T.t0 === p.since))}</td><td><span class="tag ${p.side === "BUY" ? "up" : "dn"}">${p.side}</span></td><td class="r">${p.lots}</td><td class="r">${p.open}</td><td class="r dn">${p.sl}</td><td class="r up">${p.tp}</td><td class="r b">${p.now}</td><td class="r b ${p.pl >= 0 ? "up" : "dn"}">${money(p.pl)}</td><td class="mut">${tm(p.since)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="mut" style="font-size:13px;margin-top:6px">No open auto-trades.</div>`;
-    const opT = op.length ? `<div style="margin-top:10px;font-size:13px"><b>${copy ? "Copied this session" : "Opened this session"}</b>${op.slice().reverse().map((o) => `<div class="kb-row ${o.side === "BUY" ? "up" : "dn"}"><span class="kb-ic">🤖</span><div style="flex:1"><b>${esc(o.pair)} ${o.side}</b> ${o.lots} lots @ ${o.price} · <span class="tag">${esc(o.band)} ${o.risk}%</span><br><span class="mut">SL ${o.sl} · TP ${o.tp} · D1 retraced ${isNum(o.d1Ret) ? o.d1Ret.toFixed(0) : "–"}% · ${o.trig === "TREND" ? `trend mode: H1 trend = bias` : o.trig === "FLIP" ? `H1 flip + Alligator trigger` : o.trig === "GOLDEN" ? `golden trade: HL / LH sweep + H1 close back (half band)` : o.trig === "COUNTER" ? `counter-trend Fib-break (D1 against the bias), pullback ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}%` : o.trig === "FIBBREAK" ? `Fib-break trigger, pullback ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}%` : `trigger at ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}% of the H1 leg`}</span></div><time>${tm(o.at)}</time></div>`).join("")}</div>` : "";
+    const opT = op.length ? `<div style="margin-top:10px;font-size:13px"><b>${copy ? "Copied this session" : "Opened this session"}</b>${op.slice().reverse().map((o) => `<div class="kb-row ${o.side === "BUY" ? "up" : "dn"}"><span class="kb-ic">🤖</span><div style="flex:1"><b>${esc(o.pair)} ${o.side}</b> ${o.lots} lots @ ${o.price} · <span class="tag">${esc(o.band)} ${o.risk}%</span><br><span class="mut">SL ${o.sl} · TP ${o.tp} · D1 retraced ${isNum(o.d1Ret) ? o.d1Ret.toFixed(0) : "–"}% · ${o.trig === "EW3" ? `Elliott Wave 3 entry (close beyond the 5 candles after wave 2)` : o.trig === "TREND" ? `trend mode: H1 trend = bias` : o.trig === "FLIP" ? `H1 flip + Alligator trigger` : o.trig === "GOLDEN" ? `golden trade: HL / LH sweep + H1 close back (half band)` : o.trig === "COUNTER" ? `counter-trend Fib-break (D1 against the bias), pullback ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}%` : o.trig === "FIBBREAK" ? `Fib-break trigger, pullback ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}%` : `trigger at ${isNum(o.trigAt) ? o.trigAt.toFixed(0) : "–"}% of the H1 leg`}</span></div><time>${tm(o.at)}</time></div>`).join("")}</div>` : "";
     // 1.21 (Aamir 3-Dec): result history of closed auto-trades (EA publishes the last 35 days)
     const cl = Array.isArray(A.closed) ? A.closed : null;
     let clT = "";
@@ -628,8 +629,8 @@
     const RC = { 10017: "trading is disabled on this account", 10044: "the account is close-only", 10018: "market closed", 10019: "not enough money", 10027: "AutoTrading is off in the terminal", 10026: "AutoTrading disabled by the server" };
     const fails = st.map((x) => /order failed (\d+)/.exec(x)).filter(Boolean), fCodes = [...new Set(fails.map((m) => m[1]))];
     const failT = fCodes.length ? `<div class="kb-row dn" style="margin-top:8px"><span class="kb-ic">⛔</span><div style="flex:1"><b>The broker is refusing new orders</b> · ${fCodes.map((c) => `${c}${RC[c] ? ` = ${RC[c]}` : ""}`).join(" · ")}. Triggers fire but no trade can open until this is fixed on the account (for FTMO: trial / demo expired or account ended → start a new one and log the EA into it).</div></div>` : "";
-    const head = A.on ? `ON · ${trend ? "TREND" : `FULL ${A.full}% / LOW ${A.low}%`} · ${pos.length} open${pos.length ? " · " + money(tot) : ""}` : "OFF (AutoTradeOn = false)";
-    return `<section class="keybox ${pos.length ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🤖 Auto-trade · ${acct}</span><span class="mut" style="font-weight:500">${head}</span></div>${failT}${posT}${clT}${opT}${stT}<div class="mut" style="font-size:11.5px;margin-top:8px">${trend ? `Forward test (3 Dec): enters every shortlisted pair (|score| ≥ 25) as soon as the H1 Dow trend agrees with the bias, no pullback wait and no D1 gate, at a fixed small risk. SL beyond the 10-candle H1 swing + 0.1 ATR, TP 1R. Compare with the pullback/flip EAs above and the bias-only hold on Performance.` : `${copy ? "Copies each OneRoyal auto-trade (same pair, side, band, SL and TP) at its own risk. " : master ? "" : "Runs the same rules on its own prices (no copying). "}Triggers: (1) after an H1 pullback into the 38.2–61.8% zone, an H1 body close back beyond the Fib-break level (1.36: deepest 38.2–50% → close beyond 23.6, SL beyond 38.2; deepest 50–61.8% → close beyond 38.2, SL beyond 50; touched 61.8 → close beyond 50, SL beyond 61.8; a 78.6 touch = late; entry next H1 open); (2) 1.18: H1 Dow trend flips to the bias (close beyond the H1 trend-fails level) with the H1 Alligator open the same way (SL beyond the 10-candle H1 swing low/high + 0.1 ATR from 1.19, fixed FLIP risk). D1 trend = bias; 1.29: when the D1 trend is against the bias, trigger (1) only, on the newest bias-direction H1 swing, at the LOW band (counter-trend). FULL band when D1 retraced 23.6–61.8%. SL beyond the H1 swing, TP ${"1R"} net.`} Magic ${A.magic}${isNum(A.balance) ? ` · balance ${A.balance.toFixed(2)} ${cur}` : ""}${L.at ? ` · update ${tm(L.at)} PKT` : ""}.</div></section>`;
+    const head = A.on ? `ON · ${ew ? `RISK ${A.full}% · TP ${isNum(ew.tpR) ? ew.tpR : 1.5}R${isNum(ew.maxDayPct) && ew.maxDayPct > 0 ? ` · day exposure ${isNum(ew.dayRisk) ? ew.dayRisk.toFixed(0) : "–"} / ${isNum(ew.dayLimit) ? ew.dayLimit.toFixed(0) : "–"} ${cur} (${ew.maxDayPct}% cap)` : ""}` : trend ? "TREND" : `FULL ${A.full}% / LOW ${A.low}%`} · ${pos.length} open${pos.length ? " · " + money(tot) : ""}` : "OFF (AutoTradeOn = false)";
+    return `<section class="keybox ${pos.length ? "on" : ""}" style="margin-top:16px"><div class="kb-h"><span>🤖 Auto-trade · ${acct}</span><span class="mut" style="font-weight:500">${head}</span></div>${failT}${posT}${clT}${opT}${stT}<div class="mut" style="font-size:11.5px;margin-top:8px">${ew ? `Elliott Wave Planner V4, wave 3 trade only (Aamir 23 Dec). Pairs with Sunday |score| above ${isNum(ew.scoreMin) ? ew.scoreMin : 25}, bias side only. Waves 0-1-2 found on H1 (swing 5, wave 2 at least 50% of wave 1, wave 3 must be the longest); entry when an H1 candle closes beyond the high (BUY) / low (SELL) of the 5 candles after wave 2, at the next H1 open. SL 5 pips beyond the start of wave 1, TP ${isNum(ew.tpR) ? ew.tpR : 1.5}R net. News ±30 min, no-hedge guard, open cooling, Friday cutoff.${isNum(ew.maxDayPct) && ew.maxDayPct > 0 ? ` Daily exposure cap: today's closed loss + risk to SL of every open trade on the account + the new trade ≤ ${ew.maxDayPct}% of the day's start balance.` : ""} Backtest 8 plan weeks: 51 trades, 45% win, +0.13R per trade.` : trend ? `Forward test (3 Dec): enters every shortlisted pair (|score| ≥ 25) as soon as the H1 Dow trend agrees with the bias, no pullback wait and no D1 gate, at a fixed small risk. SL beyond the 10-candle H1 swing + 0.1 ATR, TP 1R. Compare with the pullback/flip EAs above and the bias-only hold on Performance.` : `${copy ? "Copies each OneRoyal auto-trade (same pair, side, band, SL and TP) at its own risk. " : master ? "" : "Runs the same rules on its own prices (no copying). "}Triggers: (1) after an H1 pullback into the 38.2–61.8% zone, an H1 body close back beyond the Fib-break level (1.36: deepest 38.2–50% → close beyond 23.6, SL beyond 38.2; deepest 50–61.8% → close beyond 38.2, SL beyond 50; touched 61.8 → close beyond 50, SL beyond 61.8; a 78.6 touch = late; entry next H1 open); (2) 1.18: H1 Dow trend flips to the bias (close beyond the H1 trend-fails level) with the H1 Alligator open the same way (SL beyond the 10-candle H1 swing low/high + 0.1 ATR from 1.19, fixed FLIP risk). D1 trend = bias; 1.29: when the D1 trend is against the bias, trigger (1) only, on the newest bias-direction H1 swing, at the LOW band (counter-trend). FULL band when D1 retraced 23.6–61.8%. SL beyond the H1 swing, TP ${"1R"} net.`} Magic ${A.magic}${isNum(A.balance) ? ` · balance ${A.balance.toFixed(2)} ${cur}` : ""}${L.at ? ` · update ${tm(L.at)} PKT` : ""}.</div></section>`;
   }
   function vKeyBox(w, keyAl) {
     const L = state.live;
@@ -1114,13 +1115,23 @@
     const feeds = OWNER ? [["OneRoyal", state.live], ["5ers", state.live5], ["FTMO", state.liveF]] : [["5ers", state.live5]];
     let out = [];
     feeds.forEach(([acct, F]) => { const A = F && F.autoTrade; if (A) out = out.concat(tradesOf(A.account || acct, A)); });
+    if (OWNER) (state.liveEW || []).forEach((F) => { const A = F.autoTrade; if (A) out = out.concat(tradesOf(A.account || "EW", A).map((T) => Object.assign(T, { ewF: F }))); });
     return out;
   }
   /* 4-Dec (Aamir): per-trade chart. Open trade = live (redrawn with every MT5 update). Closed trade = bars up to one H1 candle
      after the exit candle; once that candle has closed the chart (bars + Dow Fib structure) is saved on this device and never changes. */
   const tcKey = (T) => [T.acct, T.sym, T.t0, T.open ? "o" : "c"].join("|");
+  // 23-Dec: Elliott Wave trades carry their own H1 bars and wave points (EW feed), not the monitor's setups
+  function ewRow(T) {
+    const E = T.ewF && T.ewF.ew; if (!E) return null;
+    const c = (E.charts || []).find((x) => x.pair === T.pair); if (!c || !Array.isArray(c.bars)) return null;
+    const near = (a, b) => a && b && Math.abs(new Date(a) - new Date(b)) < 3 * 3600e3;
+    const tr = (E.trades || []).slice().reverse().find((x) => x.pair === T.pair && near(x.at, T.t0));
+    const ws = tr ? tr.w : T.open && c.count && c.count.status === 1 ? c.count.w : null;
+    return { bars: { h1: c.bars }, srvOff: c.srvOff, ewW: ws || null, ewTrig: tr ? +tr.trig : null, ewCount: c.count };
+  }
   function tradeSetup(T) {
-    const L0 = state.live, r = L0 && L0.week && Array.isArray(L0.setups) ? L0.setups.find((x) => x.pair === T.pair) : null;
+    const L0 = state.live, r = T.ewF ? ewRow(T) : L0 && L0.week && Array.isArray(L0.setups) ? L0.setups.find((x) => x.pair === T.pair) : null;
     if (T.open) return { r: r && r.bars ? r : null, mode: "live" };
     const fk = "fx_tc_" + tcKey(T), saved = LS.get(fk, null);
     if (saved && saved.bars) return { r: saved, mode: "frozen" };
@@ -1199,14 +1210,18 @@
   }
   function tradeChart(w, T) {
     const S0 = tradeSetup(T), es = entryStruct(T), r = S0.r && es ? Object.assign({}, S0.r, es) : S0.r;
-    const lg = tradeLogic(w, T, r);
+    const lg = tradeLogic(w, T, T.ewF ? null : r);
+    if (T.ewF) { const W0 = r && r.ewW, dp0 = T.pair.endsWith("JPY") ? 3 : 5, px0 = (v) => (isNum(+v) && +v ? (+v).toFixed(dp0) : "–"), pip0 = T.pair.endsWith("JPY") ? 0.01 : 0.0001;
+      lg.tech = [`Elliott Wave 3 entry: waves 0-1-2 on H1, entry on an H1 close beyond the 5 candles after wave 2`,
+        W0 ? `Wave 0 ${px0(W0[0] && W0[0][1])} · wave 1 ${px0(W0[1] && W0[1][1])} · wave 2 ${px0(W0[2] && W0[2][1])}${W0[0] && W0[1] && W0[2] ? ` · wave 2 pulled back ${(Math.abs(W0[1][1] - W0[2][1]) / Math.abs(W0[1][1] - W0[0][1]) * 100).toFixed(0)}% of wave 1` : ""}` : "Wave points not in the EA record for this trade",
+        `Entry ${px0(T.entry)} · SL ${px0(T.sl)}${isNum(T.sl) && T.sl ? ` (${(Math.abs(T.entry - T.sl) / pip0).toFixed(1)}p, 5 pips beyond wave 0)` : ""} · TP ${px0(T.tp)}${isNum(T.tp) && T.tp && isNum(T.sl) && T.sl ? ` (${(Math.abs(T.tp - T.entry) / Math.abs(T.entry - T.sl)).toFixed(2)}R)` : ""}${!T.open ? ` · closed ${T.why || ""} at ${T.close}` : ""}`]; }
     let bars = r && r.bars ? (r.bars.h1 || []).filter((b) => Array.isArray(b) && b.length >= 5) : [];
     // 16-Dec (Aamir): the Fib the trade used. Counter-trend (CT) trades measure the newest bias-direction H1 swing (biasLeg view mode)
     const isGT = /\bGT\b/.test(T.comment || "") || (T.log && T.log.trig === "GOLDEN"), gL = isGT && T.log && isNum(+T.log.gtLvl) && +T.log.gtLvl ? +T.log.gtLvl : null;
     const Lg = r && !isGT ? biasLeg(Object.assign({}, r, { bias: T.side }), "h1", true) : null;   // 21-Dec: golden trades show the swept Daily level instead of the H1 Fib
     if (bars.length) {   // zoom: from ~15 bars before the measured leg / the entry (whichever is earlier), at least the last 70 bars
       const off0 = isNum(r.srvOff) ? r.srvOff : 0, legT = Lg && Lg.counter ? Math.min(Lg.loT, Lg.hiT) : Array.isArray(r.h1Leg) ? Math.min(r.h1Leg[2], r.h1Leg[3]) : null;
-      const ts = [T.t0 ? new Date(T.t0).getTime() / 1000 + off0 : null, isGT ? null : legT, isGT && T.log && T.log.gtSw ? new Date(T.log.gtSw).getTime() / 1000 + off0 - 3 * 3600 : null].filter(Boolean);
+      const ts = [T.t0 ? new Date(T.t0).getTime() / 1000 + off0 : null, isGT ? null : legT, r.ewW && r.ewW[0] ? new Date(r.ewW[0][0]).getTime() / 1000 + off0 : null, isGT && T.log && T.log.gtSw ? new Date(T.log.gtSw).getTime() / 1000 + off0 - 3 * 3600 : null].filter(Boolean);
       let k = bars.length; ts.forEach((t) => { const i = bars.findIndex((b) => b[0] >= t); if (i >= 0) k = Math.min(k, i); });
       var full = bars, st0 = Math.max(0, Math.min(k - 15, bars.length - 70));
       bars = bars.slice(st0);
@@ -1276,6 +1291,13 @@
     if (isNum(r.h1Fail) && !failIn) { const up = r.h1Fail > hi; g += `<text x="${padL + 4}" y="${up ? padT + 10 : H - padB - 6}" font-size="10" fill="var(--muted)">${up ? "↑" : "↓"} H1 trend fails (${r.h1Trend === "UP" ? "HL" : "LH"}) ${r.h1Fail.toFixed(dp)} (off chart)</text>`; }
     if (isNum(r.h1Fail) && failIn) { const y = Y(r.h1Fail); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="6 4"/><text x="${padL + 4}" y="${y - 4}" font-size="10" fill="var(--muted)">H1 trend fails (${r.h1Trend === "UP" ? "HL" : "LH"}) ${r.h1Fail.toFixed(dp)}</text>`; }
     const ip = idxOf(r.h1PendT); if (isNum(r.h1Pend) && r.h1Pend && ip >= 0 && r.h1Pend >= lo && r.h1Pend <= hi) g += `<circle cx="${X(ip)}" cy="${Y(r.h1Pend)}" r="4.5" fill="none" stroke="var(--gold)" stroke-width="2"/><text x="${X(ip) + 7}" y="${Y(r.h1Pend) + 4}" font-size="10" fill="var(--gold)">pending ${r.h1Trend === "UP" ? "HL" : "LH"}</text>`;
+    // 23-Dec: Elliott Wave points 0-1-2 (wave 3 trade) as recorded by the EA at entry
+    if (r.ewW && r.ewW.length) {
+      const pts = r.ewW.map(([t, v], q) => ({ i: idxOf(tU(t)), v, q })).filter((p) => p.i >= 0 && isNum(p.v));
+      if (pts.length > 1) g += `<polyline fill="none" stroke="#3b82f6" stroke-width="2" points="${pts.map((p) => `${X(p.i).toFixed(1)},${Y(p.v).toFixed(1)}`).join(" ")}"/>`;
+      pts.forEach((p) => { g += `<circle cx="${X(p.i)}" cy="${Y(p.v)}" r="9" fill="${p.q % 2 ? "#3b82f6" : "#e0452b"}"/><text x="${X(p.i)}" y="${Y(p.v) + 3.5}" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle">${p.q}</text>`; });
+      if (isNum(r.ewTrig) && r.ewTrig) { const y = Y(r.ewTrig), xa = pts.length > 2 ? X(pts[2].i) : padL; g += `<line x1="${xa}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="#d09a00" stroke-width="1.2" stroke-dasharray="5 3"/>`; labs.push({ y, box: null, txt: `trigger ${r.ewTrig.toFixed(dp)}` }); }
+    }
     // entry / SL / TP lines and markers
     const lvl = (v, col, txt) => { if (!isNum(v) || !v) return; const y = Y(v), xa = i0 >= 0 ? X(i0) - cw / 2 : padL;
       under += `<line x1="${xa}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${col}" stroke-width="1.4" opacity=".85"/>`; labs.push({ y, box: col, txt: `${txt} ${v.toFixed(dp)}` }); };
@@ -1371,8 +1393,8 @@
     const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
     const upd = state.live && state.live.at ? tm(state.live.at) : "";
     const es = entryStruct(T), ek = esKey(T);
-    if (!es && !esBusy[ek]) loadEntryStruct(T).then((ok) => { const tv = $("#drawer.on [data-tcview]"); if (ok && tv && tv.dataset.tcview === k) openTradeChart(key); });
-    const fibNote = es ? `Fib and HL/LH frozen as at ${T.plan ? "the alert" : "entry"} (MT5 update ${tm(es.at)} PKT)` : esBusy[ek] === "failed" ? "Fib and HL/LH from the latest update (the update from the entry time could not be read)" : `Loading the Fib as at ${T.plan ? "the alert" : "entry"}…`;
+    if (!T.ewF && !es && !esBusy[ek]) loadEntryStruct(T).then((ok) => { const tv = $("#drawer.on [data-tcview]"); if (ok && tv && tv.dataset.tcview === k) openTradeChart(key); });
+    const fibNote = T.ewF ? "Waves 0-1-2 as recorded by the Elliott Wave EA at entry; candles from that EA's own broker feed" : es ? `Fib and HL/LH frozen as at ${T.plan ? "the alert" : "entry"} (MT5 update ${tm(es.at)} PKT)` : esBusy[ek] === "failed" ? "Fib and HL/LH from the latest update (the update from the entry time could not be read)" : `Loading the Fib as at ${T.plan ? "the alert" : "entry"}…`;
     const st0 = C.mode === "live" ? `<span class="tag info">LIVE</span> redraws with every MT5 update${upd ? ` · last ${upd} PKT` : ""}`
       : C.mode === "closing" ? `<span class="tag info">LIVE</span> until the H1 candle after the exit closes, then frozen${upd ? ` · last ${upd} PKT` : ""}`
       : C.mode === "frozen" ? `<span class="tag">FROZEN</span> one H1 candle after the exit, saved on this device` : "";
@@ -1384,7 +1406,7 @@
       <p class="mut" style="margin:0 0 12px;font-size:12.5px">${st}</p>
       ${C.svg}
       <div class="grid g2" style="margin-top:12px;gap:12px">${[["Fundamental", C.lg.fund], ["Technical", C.lg.tech]].map(([hd, xs]) => `<div style="background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:10px 14px"><b>${hd}</b><ul style="margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.5">${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}</div>
-      <p class="mut" style="font-size:12px;margin:10px 0 0">H1 bars and Dow Fib v14 structure from the ${OWNER ? `OneRoyal monitor (${T.acct !== "OneRoyal" && !T.plan ? T.acct + " prices differ slightly" : "same broker"})` : "model monitor (broker prices differ slightly)"}. Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit${T.open ? "; gold dashed = price now" : ""}. Alligator (H1): blue jaw 13/8, red teeth 8/5, green lips 5/3.${T.approx ? " Closed trades carry no SL/TP in the record, so they are rebuilt from the exit at 1R." : ""}</p>`;
+      ${T.ewF ? `<p class="mut" style="font-size:12px;margin:10px 0 0">Elliott Wave 3 trade. Numbered circles = waves 0, 1, 2 (blue line); gold dashed = entry trigger (high / low of the 5 candles after wave 2); shaded boxes = risk (red) and reward (green) from entry to exit${T.open ? "; gold dotted = price now" : ""}. Alligator (H1) for reference.</p>` : ""}<p class="mut" style="font-size:12px;margin:10px 0 0;${T.ewF ? "display:none" : ""}">H1 bars and Dow Fib v14 structure from the ${OWNER ? `OneRoyal monitor (${T.acct !== "OneRoyal" && !T.plan ? T.acct + " prices differ slightly" : "same broker"})` : "model monitor (broker prices differ slightly)"}. Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit${T.open ? "; gold dashed = price now" : ""}. Alligator (H1): blue jaw 13/8, red teeth 8/5, green lips 5/3.${T.approx ? " Closed trades carry no SL/TP in the record, so they are rebuilt from the exit at 1R." : ""}</p>`;
     $("#drawer").classList.add("on");
   }
   const SHARE_URL = "https://aamirrehansh.github.io/fx-bias-dashboard/";   // 21-Dec Aamir: shareable link card on About
@@ -1843,7 +1865,7 @@
     const t = e.target.closest("[data-chart],[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#btnOwnerSave,#btnOwnerLock,#btnCopyLink,#btnCopyTV,#btnShareLink,#drawer");
     if (!t) return;
     if (t.id === "btnOwnerSave") { const v = ($("#ownerKeyIn") || {}).value; if (v && v.trim()) { LS.set("fx_owner_key", v.trim()); LS.set("fx_nocount", 1); OWNER = true; state.ownerSrc = null; loadLive(); render(); } return; }
-    if (t.id === "btnOwnerLock") { try { localStorage.removeItem("fx_owner_key"); ["fx_live", "fx_live5", "fx_liveF"].forEach((k) => localStorage.removeItem(k)); Object.keys(localStorage).filter((k) => /^fx_tc_/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) { } location.reload(); return; }
+    if (t.id === "btnOwnerLock") { try { localStorage.removeItem("fx_owner_key"); ["fx_live", "fx_live5", "fx_liveF", "fx_liveEW1", "fx_liveEW5"].forEach((k) => localStorage.removeItem(k)); Object.keys(localStorage).filter((k) => /^fx_tc_/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) { } location.reload(); return; }
     if (t.id === "drawer" && e.target === t) return t.classList.remove("on");
     if (t.dataset.close !== undefined) return $("#drawer").classList.remove("on");
     if (t.id === "btnNotif") { if ("Notification" in window) Notification.requestPermission().then(render); return; }
@@ -2038,6 +2060,8 @@
     // 21-Dec (Aamir): paper tracker of the live risk-mood overlay (tools/paper_risk.py via the public-live job)
     if (OWNER) try { const r = await fetch(`https://raw.githubusercontent.com/${PUB_REPO}/live/data/paper_risk.json?t=${Date.now()}`, { cache: "no-store" }); if (r.ok) { state.paperRisk = await r.json(); LS.set("fx_paper_risk", state.paperRisk); } } catch (e) { }
     if (!state.nImpact) state.nImpact = LS.get("fx_nimpact", null);
+    // 23-Dec (Aamir): Elliott Wave 3 EA (OneRoyal + 5ers) publishes live_ew_oneroyal.json / live_ew_5ers.json (owner view)
+    if (OWNER) { const ew = []; for (const [f, k] of [["live_ew_oneroyal.json", "fx_liveEW1"], ["live_ew_5ers.json", "fx_liveEW5"]]) { const j = await fetchLiveFile(f); if (j && j.autoTrade) { LS.set(k, j); ew.push(j); } else { const o = LS.get(k, null); if (o) ew.push(o); } } state.liveEW = ew; } else state.liveEW = [];
     if (OWNER && SHOW_FTMO) { const jF = await fetchLiveFile("live_ftmo.json"); if (jF) { state.liveF = jF; LS.set("fx_liveF", jF); } else state.liveF = state.liveF || LS.get("fx_liveF", null); } else state.liveF = null;
     const w = WEEKS.find((x) => x.id === currentWeekId());
     if (w) {
@@ -2080,7 +2104,7 @@
   loadLive();
   loadRates();
   // 21-Dec (Aamir): while any trade is open, check the live feed every minute (the EAs then upload every minute too); else every 5 min
-  const anyOpen = () => [state.live, state.live5, state.liveF].some((F) => F && F.autoTrade && (F.autoTrade.positions || []).length);
+  const anyOpen = () => [state.live, state.live5, state.liveF].concat(state.liveEW || []).some((F) => F && F.autoTrade && (F.autoTrade.positions || []).length);
   (function livePoll() { setTimeout(async () => { if (!document.hidden || !anyOpen()) { try { await loadLive(); } catch (e) { } } livePoll(); }, (anyOpen() ? 60 : 300) * 1000); })();
   document.addEventListener("visibilitychange", () => { if (!document.hidden && anyOpen()) loadLive(); });
   setInterval(() => loadRates(), 60 * 60 * 1000);
