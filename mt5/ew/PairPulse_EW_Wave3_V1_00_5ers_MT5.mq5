@@ -1,9 +1,13 @@
 //+------------------------------------------------------------------+
-//| PairPulse Elliott Wave 3 EA  5ers                    1.00 (23-Dec-2026) |
+//| PairPulse Elliott Wave 3 EA  5ers                    1.01 (23-Dec-2026) |
 //|                                                                  |
 //| Aamir 23-Dec-2026: trade only the wave 3 entry of his TradingView  |
 //| "Elliott Wave Planner V4" indicator, only on the Sunday weekly    |
 //| bias side when |pair score| > 25, TP 1.5R.                         |
+//| 1.01 (Aamir 23-Dec card): live brake - the monitor's LIVE pair     |
+//| score (public live.json) must also be > 25 on the Sunday bias side |
+//| for a NEW entry; open trades are never touched. Stale feed (> 3h   |
+//| or other week) = Sunday score used.                                |
 //| Backtest (backtests/elliott-wave/results.md, MT5 H1, 8 plan weeks |
 //| 19 Oct-14 Dec): 51 trades, 45% win, +0.13R/trade. Unfiltered 8y:   |
 //| -0.06R/trade, so the edge (if any) comes from the weekly bias.     |
@@ -33,7 +37,7 @@
 //| https://api.github.com (Tools > Options > Expert Advisors).        |
 //+------------------------------------------------------------------+
 #property copyright "PairPulse"
-#property version   "1.00"
+#property version   "1.01"
 #include <Trade\Trade.mqh>
 #property strict
 
@@ -42,6 +46,9 @@ input string PlanURL        = "https://raw.githubusercontent.com/aamirrehansh/fx
 input int    PlanRefreshMin = 60;      // re-download the plan every N minutes
 input double ScoreMin       = 25.0;    // trade only pairs whose Sunday |score| is above this, on the bias side
 input bool   SkipTierNO     = false;   // true = also skip pairs the plan marks tier NO (paused). Backtest used the score only
+input bool   UseLiveBrake   = true;    // 1.01: new entry only while the LIVE pair score is also > ScoreMin on the Sunday bias side
+input string LiveURL        = "https://raw.githubusercontent.com/aamirrehansh/fx-bias-dashboard/live/data/live.json";   // public monitor feed (live pair scores)
+input int    LiveMaxAgeMin  = 180;     // older live feed = brake off (Sunday score used)
 input string SymbolSuffix   = "";      // broker suffix, e.g. ".r" (blank = auto-detect)
 input group "=== Elliott Wave Planner V4 (Pine defaults) ==="
 input int    SwingLen       = 5;       // swing size (candles each side)
@@ -285,6 +292,7 @@ string   gTradeLog[], gTradeStat[], gEwTrades[], gPush[];
 datetime gLastPlan=0, gLastPublish=0, gLastPush=0, gLastBar=0, gRetryAt=0;
 string   gLiveSha="";
 double   gDayRisk=0, gDayLimit=0;
+double   gLive[28]; string gLiveWeek=""; datetime gLiveAt=0, gLastLiveGet=0;
 
 int    ServerOffset(){ return (int)(TimeTradeServer()-TimeGMT()); }
 string IsoUtc(const datetime t){ MqlDateTime m; TimeToStruct(t,m); return StringFormat("%04d-%02d-%02dT%02d:%02d:%02dZ",m.year,m.mon,m.day,m.hour,m.min,m.sec); }
@@ -364,6 +372,32 @@ bool Qualifies(const int j)
    return true;
 }
 int BiasDir(const int j){ return gBias[j]=="BUY" ? 1 : (gBias[j]=="SELL" ? -1 : 0); }
+// 1.01 live brake: the FX Bias Monitor's live pair scores (public live.json "pairs")
+datetime IsoToUtc(const string iso){ string t=iso; StringReplace(t,"T"," "); StringReplace(t,"Z",""); StringReplace(t,"-","."); return StringToTime(t); }
+string JStr(const string s,const string key){ int a=StringFind(s,"\""+key+"\":\""); if(a<0) return ""; a+=StringLen(key)+4; int e=StringFind(s,"\"",a); return e<0 ? "" : StringSubstr(s,a,e-a); }
+void LoadLive()
+{
+   if(!UseLiveBrake || TimeGMT()-gLastLiveGet<300) return;
+   gLastLiveGet=TimeGMT();
+   string txt="";
+   if(!HttpGet(LiveURL+"?t="+IntegerToString((long)TimeGMT()),txt)) return;
+   StringReplace(txt," ","");
+   string wk=JStr(txt,"week"), at=JStr(txt,"at");
+   int ps=StringFind(txt,"\"pairs\":["); if(ps<0 || wk=="" || at=="") return;
+   int pe=StringFind(txt,"]",ps); if(pe<0) return;
+   string blk=StringSubstr(txt,ps,pe-ps);
+   for(int j=0;j<28;j++)
+   {
+      gLive[j]=EMPTY_VALUE;
+      int a=StringFind(blk,"\"pair\":\""+PAIRS[j]+"\""); if(a<0) continue;
+      int b=StringFind(blk,"\"score\":",a); if(b<0) continue;
+      int e=b+8, m=StringLen(blk), q=e;
+      while(q<m){ ushort ch=StringGetCharacter(blk,q); if(ch==',' || ch=='}') break; q++; }
+      string v=StringSubstr(blk,e,q-e); if(v!="" && v!="null") gLive[j]=StringToDouble(v);
+   }
+   gLiveWeek=wk; gLiveAt=IsoToUtc(at);
+}
+bool LiveFresh(){ return UseLiveBrake && gLiveWeek!="" && gLiveWeek==gWeekId && TimeGMT()-gLiveAt<=LiveMaxAgeMin*60; }
 
 //------------------------------------------------------------------ house rules
 bool InCooling(const string sym)
@@ -531,7 +565,17 @@ void AutoTrade()
       string cs=(k.stage<2 ? "no count" : StringFormat("wave %d found, %s",k.stage,(k.status==0 ? StringFormat("entry on close beyond %s",DoubleToString(k.trig,Digs(e.sym))) : (k.status==1 ? "triggered" : "skipped"))));
       int tot=0;
       if(OpenOurs(e.sym,tot)>0){ Note(e.pair,side+" in trade"); continue; }
-      Note(e.pair,StringFormat("%s score %+.1f · %s",side,gScore[j],cs));
+      string lvTx="";
+      if(UseLiveBrake)
+      {
+         if(LiveFresh() && gLive[j]!=EMPTY_VALUE)
+         {
+            lvTx=StringFormat(", live %+.1f",gLive[j]);
+            if(bd*gLive[j]<=ScoreMin){ Note(e.pair,StringFormat("%s Sunday %+.1f%s · live brake (needs > %.0f on the bias side), no new entry · %s",side,gScore[j],lvTx,ScoreMin,cs)); continue; }
+         }
+         else lvTx=", live score stale (Sunday used)";
+      }
+      Note(e.pair,StringFormat("%s Sunday %+.1f%s · %s",side,gScore[j],lvTx,cs));
       if(!e.sg[s].on) continue;
       Sig sg=e.sg[s];
       datetime cur=iTime(e.sym,PERIOD_H1,0);
@@ -698,7 +742,7 @@ string ChartsJson()
          for(int q=0;q<=k.stage && q<6;q++) cj+=StringFormat("%s[\"%s\",%s]",(q?",":""),SrvIso(k.tx[q]),D2S(k.px[q],dg));
          cj+="]}";
       }
-      j+=StringFormat("%s{\"pair\":\"%s\",\"sym\":\"%s\",\"srvOff\":%d,\"bias\":\"%s\",\"score\":%s,\"count\":%s,\"bars\":%s}",(n?",":""),e.pair,e.sym,ServerOffset(),gBias[p],D2S(gScore[p],1),cj,BarsJson(e.sym,ChartBars,dg));
+      j+=StringFormat("%s{\"pair\":\"%s\",\"sym\":\"%s\",\"srvOff\":%d,\"bias\":\"%s\",\"score\":%s,\"live\":%s,\"count\":%s,\"bars\":%s}",(n?",":""),e.pair,e.sym,ServerOffset(),gBias[p],D2S(gScore[p],1),D2S(gLive[p],1),cj,BarsJson(e.sym,ChartBars,dg));
       n++;
    }
    return j;
@@ -707,8 +751,8 @@ string BuildJson()
 {
    string tr=""; int a=MathMax(0,ArraySize(gEwTrades)-60);
    for(int i=a;i<ArraySize(gEwTrades);i++) tr+=(i>a?",":"")+gEwTrades[i];
-   return "{\"week\":\""+gWeekId+"\",\"role\":\"EW\",\"account\":\""+JsonEsc(AccountLabel)+"\",\"at\":\""+IsoUtc(TimeGMT())+"\",\"source\":\"PairPulse EW Wave3 1.00\",\"autoTrade\":"+TradesJson()+
-          ",\"ew\":{\"risk\":"+D2S(RiskPct,2)+",\"tpR\":"+D2S(TP_R,2)+",\"scoreMin\":"+D2S(ScoreMin,1)+",\"maxDayPct\":"+D2S(MaxDailyExposurePct,2)+",\"dayRisk\":"+D2S(gDayRisk,2)+",\"dayLimit\":"+D2S(gDayLimit,2)+
+   return "{\"week\":\""+gWeekId+"\",\"role\":\"EW\",\"account\":\""+JsonEsc(AccountLabel)+"\",\"at\":\""+IsoUtc(TimeGMT())+"\",\"source\":\"PairPulse EW Wave3 1.01\",\"autoTrade\":"+TradesJson()+
+          ",\"ew\":{\"risk\":"+D2S(RiskPct,2)+",\"tpR\":"+D2S(TP_R,2)+",\"scoreMin\":"+D2S(ScoreMin,1)+",\"liveBrake\":"+(LiveFresh()?"true":"false")+",\"maxDayPct\":"+D2S(MaxDailyExposurePct,2)+",\"dayRisk\":"+D2S(gDayRisk,2)+",\"dayLimit\":"+D2S(gDayLimit,2)+
           ",\"trades\":["+tr+"],\"charts\":["+ChartsJson()+"]}}";
 }
 string ShaFrom(const string resp)
@@ -770,10 +814,10 @@ void WriteLive()
 //------------------------------------------------------------------ events
 int OnInit()
 {
-   for(int j=0;j<28;j++){ string s=ResolveSymbol(PAIRS[j]); gEW[j].Init(PAIRS[j],s); if(s=="") PrintFormat("EW: symbol %s not found",PAIRS[j]); }
+   for(int j=0;j<28;j++){ gLive[j]=EMPTY_VALUE; string s=ResolveSymbol(PAIRS[j]); gEW[j].Init(PAIRS[j],s); if(s=="") PrintFormat("EW: symbol %s not found",PAIRS[j]); }
    LoadEwTrades();
    LoadPlan();
-   PrintFormat("PairPulse EW Wave3 1.00 %s: risk %.2f%%, TP %.1fR, |score| > %.0f, daily exposure cap %s, magic %I64d",AccountLabel,RiskPct,TP_R,ScoreMin,(MaxDailyExposurePct>0 ? DoubleToString(MaxDailyExposurePct,1)+"%" : "off"),TradeMagic);
+   PrintFormat("PairPulse EW Wave3 1.01 %s: risk %.2f%%, TP %.1fR, |score| > %.0f, daily exposure cap %s, magic %I64d",AccountLabel,RiskPct,TP_R,ScoreMin,(MaxDailyExposurePct>0 ? DoubleToString(MaxDailyExposurePct,1)+"%" : "off"),TradeMagic);
    EventSetTimer(30);
    OnTimer();
    return(INIT_SUCCEEDED);
@@ -783,6 +827,7 @@ void OnTick(){}
 void OnTimer()
 {
    if(TimeGMT()-gLastPlan >= PlanRefreshMin*60) LoadPlan();
+   LoadLive();
    bool newBar=false;
    for(int j=0;j<28;j++)
    {
@@ -794,7 +839,7 @@ void OnTimer()
    if(newBar || (gRetryAt>0 && TimeGMT()>=gRetryAt) || ArraySize(gTradeStat)==0) AutoTrade();
    if(MaxDailyExposurePct>0){ double ds=0; int ns=0; gDayRisk=DayExposure(ds,ns); gDayLimit=ds*MaxDailyExposurePct/100.0; }
    WriteLive();
-   string s=StringFormat("PairPulse EW Wave3 1.00 %s | risk %.2f%% TP %.1fR | %s",AccountLabel,RiskPct,TP_R,gWeekLabel);
+   string s=StringFormat("PairPulse EW Wave3 1.01 %s | risk %.2f%% TP %.1fR | %s",AccountLabel,RiskPct,TP_R,gWeekLabel);
    if(MaxDailyExposurePct>0) s+=StringFormat(" | day exposure %.2f / %.2f",gDayRisk,gDayLimit);
    for(int i=0;i<ArraySize(gTradeStat);i++) s+="\n"+gTradeStat[i];
    Comment(s);
