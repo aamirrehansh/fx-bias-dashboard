@@ -8,8 +8,9 @@
 //| then one M5 candle RETESTS it (wick to the lips, close not past |
 //| the jaw) and the next candle closes back with the trade (body + |
 //| close beyond the lips). Entry next M5 open (trigger up to       |
-//| TriggerMaxAgeBars M5 bars old, each trigger used once). SL / TP / risk unchanged (10-H1 swing, |
-//| 1R, TrendRiskPct). Inputs TrendUseM5, M5Days, M5AlliMinGapATR.  |
+//| TriggerMaxAgeBars M5 bars old, each trigger used once). SL beyond |
+//| all three M5 Alligator lines at the trigger candle + 0.1 H1 ATR |
+//| (sells + spread). TP 1R, risk TrendRiskPct. Inputs TrendUseM5, M5Days, M5AlliMinGapATR.  |
 //| TrendUseM5=false = 1.31 behaviour (H1 bars only).               |
 //| V1.29 (16-Dec, Aamir): RATE-DAY CARRY. plan.csv K,<ccy>,<pts> |
 //| rows (+-15 pts = 0.15 x +-1) are added to each currency strength.|
@@ -1555,7 +1556,7 @@ bool AlliAt(const string sym,const ENUM_TIMEFRAMES tf,const int shift,const bool
 // 1.32 (Aamir 23-Dec, EURJPY example): M5 Alligator properly open, one candle RETESTS it (wick reaches the lips, close not
 // beyond the jaw), the NEXT candle closes back in the trade direction (bullish/bearish body, close beyond the lips) = trigger.
 // Returns the shift (1..maxAge) of that trigger candle, 0 = none. Entry = next M5 open.
-int M5RetestBar(const string sym,const bool buy,const int maxAge,string &why)
+int M5RetestBar(const string sym,const bool buy,const int maxAge,string &why,double &slLvl)
 {
    why="M5: no Alligator retest + continuation candle yet";
    for(int k=1;k<=maxAge;k++)
@@ -1565,7 +1566,7 @@ int M5RetestBar(const string sym,const bool buy,const int maxAge,string &why)
       if(!AlliAt(sym,PERIOD_M5,k+1,buy,J2,T2,L2,c2)) continue;
       bool retest=(buy ? (c2.low<=L2 && c2.close>J2) : (c2.high>=L2 && c2.close<J2));
       bool go    =(buy ? (c1.close>c1.open && c1.close>L1) : (c1.close<c1.open && c1.close<L1));
-      if(retest && go) return k;
+      if(retest && go){ slLvl=(buy ? MathMin(J1,MathMin(T1,L1)) : MathMax(J1,MathMax(T1,L1))); return k; }   // SL beyond all three lines
    }
    return 0;
 }
@@ -1648,10 +1649,10 @@ void AutoTrade()
       int done=(GlobalVariableCheck(TrGv(p.pair,"n")) ? (int)GlobalVariableGet(TrGv(p.pair,"n")) : 0);
       if(done>=MaxTradesPerPairWeek){ TradeNote(p.pair,StringFormat("%d trade(s) taken this week",done)); continue; }
       if(tot>=MaxOpenTrades){ TradeNote(p.pair,"max open trades reached"); continue; }
-      int m5sh=0;
+      int m5sh=0; double m5Sl=0;
       if(M5Entry())                                                               // 1.32: cheap M5 Alligator check first
       {
-         string mw=""; m5sh=M5RetestBar(p.sym,buy,TriggerMaxAgeBars,mw);
+         string mw=""; m5sh=M5RetestBar(p.sym,buy,TriggerMaxAgeBars,mw,m5Sl);
          if(m5sh<=0){ TradeNote(p.pair,"waiting: TREND mode, "+mw); continue; }
       }
       // structure
@@ -1723,7 +1724,8 @@ void AutoTrade()
       {
          int ix=(buy ? DFLowest(p.sym,PERIOD_H1,FlipSwingBars+1,sh) : DFHighest(p.sym,PERIOD_H1,FlipSwingBars+1,sh));
          if(ix>=0) slRef=(buy ? DFLow(p.sym,PERIOD_H1,ix) : DFHigh(p.sym,PERIOD_H1,ix));
-      }   // 1.17 Fib-break: beyond the Fib level past the deepest point; 1.18 flip: beyond the new H1 trend-fails level
+      }   // 1.17 Fib-break: beyond the Fib level past the deepest point
+      if(kind=="TREND" && m5sh>0 && m5Sl>0) slRef=m5Sl;                            // 1.32 (Aamir 23-Dec): SL beyond all three M5 Alligator lines (+ buffer, + spread on sells); 1.18 flip: beyond the new H1 trend-fails level
       if(kind=="FIBBREAK" && (buy ? tk.bid<=fbSl : tk.ask>=fbSl)){ TradeNote(p.pair,"FIB-BREAK trigger but price is back beyond its SL level"); continue; }
       double sl=(buy ? slRef-SLBufferATR*atr : slRef+SLBufferATR*atr+(tk.ask-tk.bid));
       sl=NormalizeDouble(sl,dg);
