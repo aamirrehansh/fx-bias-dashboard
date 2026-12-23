@@ -1,0 +1,21 @@
+# PairPulse Elliott Wave 3 EA (1.01, 23 Dec 2026)
+
+Wave 3 trade of Aamir's "Elliott Wave Planner V4" TradingView indicator, ported 1:1 (Pine defaults), traded only on the Sunday
+weekly bias side when |pair score| > 25 (plan.csv). 1.01 live brake: a new entry also needs the monitor's live pair score > 25 on that side (public live.json; stale feed = Sunday score). Entry on an H1 close beyond the high (BUY) / low (SELL) of the 5 candles
+after wave 2, SL 5 pips beyond wave 0, TP 1.5R net of commission.
+
+| File | Account | Risk | Daily exposure cap | Magic | Dashboard file |
+|---|---|---|---|---|---|
+| PairPulse_EW_Wave3_V1_00_OneRoyal_MT5.mq5 | OneRoyal | 2% | off | 20261223 | live_ew_oneroyal.json |
+| PairPulse_EW_Wave3_V1_00_5ers_MT5.mq5 | 5ers | 0.25% | 3% | 20261224 | live_ew_5ers.json |
+
+Same house rules as the FX Bias Monitor: High news +/-30 min, no-hedge guard (any magic or manual), week/day open cooling,
+Friday cutoff 16:00 UTC, spread <= 15% of SL, max 3 entries per pair per week, one open per pair, max 4 open.
+5ers daily exposure: today's closed loss + risk to SL of every open position on the account + the new trade <= 3% of the
+day's start balance (server day). Self-contained: no include file needed.
+
+Attach to one chart (any symbol). Inputs to set: GitHubToken (same token as the monitor). WebRequest URLs:
+https://raw.githubusercontent.com and https://api.github.com.
+
+Backtest: backtests/elliott-wave/results.md in the project files (8 plan weeks: 51 trades, 45% win, +0.13R/trade;
+unfiltered 8 years -0.06R/trade).
