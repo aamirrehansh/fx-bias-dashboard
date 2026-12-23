@@ -4,10 +4,11 @@
 //| V1.32 (23-Dec, Aamir): TREND mode entry on M5. Bias + live score |
 //| as before, H1 Dow trend = bias AND M5 Dow trend = bias, and the  |
 //| M5 Alligator PROPERLY open toward the trade (lips>teeth>jaw for |
-//| a buy, all three sloping that way, lips-jaw gap >= 0.3 x M5 ATR,|
-//| M5 close beyond the lips). Entry on the next M5 open after the  |
-//| first M5 bar of that opening (up to TriggerMaxAgeBars M5 bars,  |
-//| each opening used once). SL / TP / risk unchanged (10-H1 swing, |
+//| a buy, all three sloping that way, lips-jaw gap >= 0.3 x M5 ATR)|
+//| then one M5 candle RETESTS it (wick to the lips, close not past |
+//| the jaw) and the next candle closes back with the trade (body + |
+//| close beyond the lips). Entry next M5 open (trigger up to       |
+//| TriggerMaxAgeBars M5 bars old, each trigger used once). SL / TP / risk unchanged (10-H1 swing, |
 //| 1R, TrendRiskPct). Inputs TrendUseM5, M5Days, M5AlliMinGapATR.  |
 //| TrendUseM5=false = 1.31 behaviour (H1 bars only).               |
 //| V1.29 (16-Dec, Aamir): RATE-DAY CARRY. plan.csv K,<ccy>,<pts> |
@@ -1525,9 +1526,9 @@ bool AlligatorOpen(const string sym,const int shift,const bool buy)
    return (buy ? (L>T && T>J) : (L<T && T<J));
 }
 
-// 1.32: Alligator (13/8/5 SMMA of median, shift 8/5/3) PROPERLY open on tf at closed bar 'shift':
-// lines in order toward the trade, all three sloping that way over 3 bars, lips-jaw gap >= M5AlliMinGapATR x ATR(14), close beyond the lips.
-bool AlligatorProper(const string sym,const ENUM_TIMEFRAMES tf,const int shift,const bool buy)
+// 1.32: Alligator (13/8/5 SMMA of median, shift 8/5/3) on tf at closed bar 'shift'. open = PROPERLY open toward the trade:
+// lines in order, all three sloping that way over 3 bars, lips-jaw gap >= M5AlliMinGapATR x ATR(14). Returns the bar and its lines.
+bool AlliAt(const string sym,const ENUM_TIMEFRAMES tf,const int shift,const bool buy,double &J,double &T,double &L,MqlRates &bar)
 {
    int N=400;
    MqlRates r[]; ArraySetAsSeries(r,false);
@@ -1545,18 +1546,28 @@ bool AlligatorProper(const string sym,const ENUM_TIMEFRAMES tf,const int shift,c
       }
       jv[i]=j; tv[i]=t; lv[i]=l;
    }
-   int e=got-1;
-   double J=jv[e-8], T=tv[e-5], L=lv[e-3], J3=jv[e-11], T3=tv[e-8], L3=lv[e-6], c=r[e].close;
-   if(buy)  return (L>T && T>J && L>L3 && T>T3 && J>J3 && L-J>=M5AlliMinGapATR*a && c>L);
-   return        (L<T && T<J && L<L3 && T<T3 && J<J3 && J-L>=M5AlliMinGapATR*a && c<L);
+   int e=got-1; bar=r[e];
+   J=jv[e-8]; T=tv[e-5]; L=lv[e-3];
+   double J3=jv[e-11], T3=tv[e-8], L3=lv[e-6];
+   if(buy)  return (L>T && T>J && L>L3 && T>T3 && J>J3 && L-J>=M5AlliMinGapATR*a);
+   return        (L<T && T<J && L<L3 && T<T3 && J<J3 && J-L>=M5AlliMinGapATR*a);
 }
-// 1.32: shift (1..maxAge) of the M5 bar where the Alligator became properly open (open at bar 1, not on the bar before the opening), 0 = none
-int M5OpenBar(const string sym,const bool buy,const int maxAge,string &why)
+// 1.32 (Aamir 23-Dec, EURJPY example): M5 Alligator properly open, one candle RETESTS it (wick reaches the lips, close not
+// beyond the jaw), the NEXT candle closes back in the trade direction (bullish/bearish body, close beyond the lips) = trigger.
+// Returns the shift (1..maxAge) of that trigger candle, 0 = none. Entry = next M5 open.
+int M5RetestBar(const string sym,const bool buy,const int maxAge,string &why)
 {
-   if(!AlligatorProper(sym,PERIOD_M5,1,buy)){ why="M5 Alligator not properly open"; return 0; }
+   why="M5: no Alligator retest + continuation candle yet";
    for(int k=1;k<=maxAge;k++)
-      if(!AlligatorProper(sym,PERIOD_M5,k+1,buy)) return k;
-   why=StringFormat("M5 Alligator open for more than %d bars (no fresh opening)",maxAge); return 0;
+   {
+      double J1,T1,L1,J2,T2,L2; MqlRates c1,c2;
+      if(!AlliAt(sym,PERIOD_M5,k,buy,J1,T1,L1,c1)){ if(k==1) why="M5 Alligator not properly open"; continue; }
+      if(!AlliAt(sym,PERIOD_M5,k+1,buy,J2,T2,L2,c2)) continue;
+      bool retest=(buy ? (c2.low<=L2 && c2.close>J2) : (c2.high>=L2 && c2.close<J2));
+      bool go    =(buy ? (c1.close>c1.open && c1.close>L1) : (c1.close<c1.open && c1.close<L1));
+      if(retest && go) return k;
+   }
+   return 0;
 }
 // 1.32: M5 Dow trend (same engine, 1H rules, linked to the Daily) over the last M5Days days
 int M5Trend(const string sym)
@@ -1640,7 +1651,7 @@ void AutoTrade()
       int m5sh=0;
       if(M5Entry())                                                               // 1.32: cheap M5 Alligator check first
       {
-         string mw=""; m5sh=M5OpenBar(p.sym,buy,TriggerMaxAgeBars,mw);
+         string mw=""; m5sh=M5RetestBar(p.sym,buy,TriggerMaxAgeBars,mw);
          if(m5sh<=0){ TradeNote(p.pair,"waiting: TREND mode, "+mw); continue; }
       }
       // structure
