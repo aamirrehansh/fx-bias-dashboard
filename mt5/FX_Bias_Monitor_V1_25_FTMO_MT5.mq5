@@ -1,6 +1,17 @@
 //+------------------------------------------------------------------+
 //| FX_Bias_Monitor_V1_25_FTMO_MT5.mq5 (SOLO defaults, 0.5% / 0.25%)|
 //| File name V1_25 = EA version 1.29 (FTMO file only: 1.27 + gold 1.28 + carry).  |
+//| V1.32 (23-Dec, Aamir): TREND mode entry on M5. Bias + live score |
+//| as before, H1 Dow trend = bias AND M5 Dow trend = bias, and the  |
+//| M5 Alligator PROPERLY open toward the trade (lips>teeth>jaw for |
+//| a buy, all three sloping that way, lips-jaw gap >= 0.3 x M5 ATR)|
+//| then one M5 candle RETESTS it (wick to the lips, close not past |
+//| the jaw) and the next candle closes back with the trade (body + |
+//| close beyond the lips). Entry next M5 open (trigger up to       |
+//| TriggerMaxAgeBars M5 bars old, each trigger used once). SL beyond |
+//| all three M5 Alligator lines at the trigger candle + 0.1 H1 ATR |
+//| (sells + spread). TP 1R, risk TrendRiskPct. Inputs TrendUseM5, M5Days, M5AlliMinGapATR.  |
+//| TrendUseM5=false = 1.31 behaviour (H1 bars only).               |
 //| V1.29 (16-Dec, Aamir): RATE-DAY CARRY. plan.csv K,<ccy>,<pts> |
 //| rows (+-15 pts = 0.15 x +-1) are added to each currency strength.|
 //| Carry = sign of the currency's move over the 25h after its own |
@@ -115,7 +126,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.31"
+#property version   "1.32"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -179,6 +190,9 @@ input bool   TrendMode         = true;   // 1.20 FTMO: enter shortlisted pairs w
 input bool   TrendNeedD1       = false;  // 1.20: also require the D1 Dow trend = bias in trend mode
 input bool   TrendNeedAlligator= false;  // 1.20: also require the H1 Alligator open in the bias direction
 input double TrendRiskPct      = 0.25;   // 1.20: fixed risk % per trend-mode trade
+input bool   TrendUseM5        = true;   // 1.32 (Aamir 23-Dec): trend mode also needs the M5 Dow trend = bias + M5 Alligator properly open, entry on M5
+input int    M5Days            = 20;     // 1.32: M5 Dow structure lookback (days)
+input double M5AlliMinGapATR   = 0.3;    // 1.32: "properly open" = lips-jaw gap at least this x M5 ATR(14)
 input int    FlipSwingBars     = 10;     // 1.19: FLIP SL beyond the extreme of the flip candle + this many previous H1 candles (0 = new H1 trend-fails level)
 input double SLBufferATR    = 0.10;    // SL beyond the H1 leg's 100% swing by this x H1 ATR(14)
 input double TP_R           = 1.0;     // TP in R, net of commission (Aamir 1-Dec: start with 1R)
@@ -1513,6 +1527,60 @@ bool AlligatorOpen(const string sym,const int shift,const bool buy)
    return (buy ? (L>T && T>J) : (L<T && T<J));
 }
 
+// 1.32: Alligator (13/8/5 SMMA of median, shift 8/5/3) on tf at closed bar 'shift'. open = PROPERLY open toward the trade:
+// lines in order, all three sloping that way over 3 bars, lips-jaw gap >= M5AlliMinGapATR x ATR(14). Returns the bar and its lines.
+bool AlliAt(const string sym,const ENUM_TIMEFRAMES tf,const int shift,const bool buy,double &J,double &T,double &L,MqlRates &bar)
+{
+   int N=400;
+   MqlRates r[]; ArraySetAsSeries(r,false);
+   int got=CopyRates(sym,tf,shift,N,r); if(got<60) return false;             // oldest first, r[got-1] = bar 'shift'
+   double j=0,t=0,l=0,a=0, jv[],tv[],lv[]; ArrayResize(jv,got); ArrayResize(tv,got); ArrayResize(lv,got);
+   for(int i=0;i<got;i++)
+   {
+      double m=(r[i].high+r[i].low)/2.0;
+      if(i==0){ j=m; t=m; l=m; a=r[i].high-r[i].low; }
+      else
+      {
+         j=(j*12.0+m)/13.0; t=(t*7.0+m)/8.0; l=(l*4.0+m)/5.0;
+         double tr=MathMax(r[i].high-r[i].low,MathMax(MathAbs(r[i].high-r[i-1].close),MathAbs(r[i].low-r[i-1].close)));
+         a=(a*13.0+tr)/14.0;
+      }
+      jv[i]=j; tv[i]=t; lv[i]=l;
+   }
+   int e=got-1; bar=r[e];
+   J=jv[e-8]; T=tv[e-5]; L=lv[e-3];
+   double J3=jv[e-11], T3=tv[e-8], L3=lv[e-6];
+   if(buy)  return (L>T && T>J && L>L3 && T>T3 && J>J3 && L-J>=M5AlliMinGapATR*a);
+   return        (L<T && T<J && L<L3 && T<T3 && J<J3 && J-L>=M5AlliMinGapATR*a);
+}
+// 1.32 (Aamir 23-Dec, EURJPY example): M5 Alligator properly open, one candle RETESTS it (wick reaches the lips, close not
+// beyond the jaw), the NEXT candle closes back in the trade direction (bullish/bearish body, close beyond the lips) = trigger.
+// Returns the shift (1..maxAge) of that trigger candle, 0 = none. Entry = next M5 open.
+int M5RetestBar(const string sym,const bool buy,const int maxAge,string &why,double &slLvl)
+{
+   why="M5: no Alligator retest + continuation candle yet";
+   for(int k=1;k<=maxAge;k++)
+   {
+      double J1,T1,L1,J2,T2,L2; MqlRates c1,c2;
+      if(!AlliAt(sym,PERIOD_M5,k,buy,J1,T1,L1,c1)){ if(k==1) why="M5 Alligator not properly open"; continue; }
+      if(!AlliAt(sym,PERIOD_M5,k+1,buy,J2,T2,L2,c2)) continue;
+      bool retest=(buy ? (c2.low<=L2 && c2.close>J2) : (c2.high>=L2 && c2.close<J2));
+      bool go    =(buy ? (c1.close>c1.open && c1.close>L1) : (c1.close<c1.open && c1.close<L1));
+      if(retest && go){ slLvl=(buy ? MathMin(J1,MathMin(T1,L1)) : MathMax(J1,MathMax(T1,L1))); return k; }   // SL beyond all three lines
+   }
+   return 0;
+}
+// 1.32: M5 Dow trend (same engine, 1H rules, linked to the Daily) over the last M5Days days
+int M5Trend(const string sym)
+{
+   int sv=g_DF_H1MinDays; g_DF_H1MinDays=M5Days;
+   CDowFibEngine e(H1FibMin,H1Swing,M5Days,true,true,DFBreakBars,DFBreakBuf,true,true);
+   bool ok=e.Build(sym,PERIOD_M5);
+   g_DF_H1MinDays=sv;
+   return (ok ? e.Trend() : 0);
+}
+bool M5Entry(){ return (TrendMode && TrendUseM5); }
+
 // 1.18 H1 FLIP: closed-bar shift (1..maxAge) where the H1 Dow trend turned to the bias side, 0 = none.
 // trend after bar k = engine built from bars closed by the open of bar k-1.
 int TrendAfter(const string sym,const int k)
@@ -1564,7 +1632,7 @@ void AutoTrade()
    MqlDateTime g; TimeToStruct(TimeGMT(),g);
    if(g.day_of_week==5 && g.hour>=FridayCutoffUTC) return;
    if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED)){ static bool w=false; if(!w){ Print("AutoTrade: Algo Trading is off in the terminal / EA settings, no orders sent"); w=true; } return; }
-   datetime bar=iTime(ref,PERIOD_H1,0);
+   datetime bar=iTime(ref,(M5Entry() ? PERIOD_M5 : PERIOD_H1),0);           // 1.32: M5 entries are checked on every M5 bar
    if(bar==gLastTradeBar && (gTradeRetryAt==0 || TimeGMT()<gTradeRetryAt)) return;
    bool retry=false;
    for(int i=0;i<ArraySize(gPairs);i++)
@@ -1581,6 +1649,12 @@ void AutoTrade()
       int done=(GlobalVariableCheck(TrGv(p.pair,"n")) ? (int)GlobalVariableGet(TrGv(p.pair,"n")) : 0);
       if(done>=MaxTradesPerPairWeek){ TradeNote(p.pair,StringFormat("%d trade(s) taken this week",done)); continue; }
       if(tot>=MaxOpenTrades){ TradeNote(p.pair,"max open trades reached"); continue; }
+      int m5sh=0; double m5Sl=0;
+      if(M5Entry())                                                               // 1.32: cheap M5 Alligator check first
+      {
+         string mw=""; m5sh=M5RetestBar(p.sym,buy,TriggerMaxAgeBars,mw,m5Sl);
+         if(m5sh<=0){ TradeNote(p.pair,"waiting: TREND mode, "+mw); continue; }
+      }
       // structure
       CDowFibEngine d1(D1FibMin,D1Swing,D1Days,true,true,DFBreakBars,DFBreakBuf,true,true);
       CDowFibEngine h1(H1FibMin,H1Swing,H1Days,true,true,DFBreakBars,DFBreakBuf,true,true);
@@ -1598,6 +1672,12 @@ void AutoTrade()
          if(h1.Trend()!=(buy?1:-1)){ TradeNote(p.pair,"waiting: TREND mode, H1 trend "+TrendTxt(h1.Trend())+" not with bias"); continue; }
          if(TrendNeedAlligator && !AlligatorOpen(p.sym,1,buy)){ TradeNote(p.pair,"waiting: TREND mode, H1 Alligator not open"); continue; }
          sh=1; kind="TREND";
+         if(M5Entry())                                                            // 1.32: M5 Dow trend must agree too
+         {
+            int mt=M5Trend(p.sym);
+            if(mt==0){ TradeNote(p.pair,"no M5 history"); retry=true; continue; }
+            if(mt!=(buy?1:-1)){ TradeNote(p.pair,"waiting: TREND mode, M5 trend "+TrendTxt(mt)+" not with bias"); continue; }
+         }
       }
       if(UseEngulfTrigger){ sh=StrongEngulf(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,H1ZoneMax,x,at,note); if(sh>0) kind="ENGULF"; }
       double fbSl=0, fbAt=0; string fbNote="";
@@ -1618,7 +1698,7 @@ void AutoTrade()
          if(UseFlipTrigger) w+=(w!="" ? "; " : "")+"flip: "+flNote;
          TradeNote(p.pair,"waiting: "+w); continue;
       }
-      datetime trigT=iTime(p.sym,PERIOD_H1,sh);
+      datetime trigT=(m5sh>0 ? iTime(p.sym,PERIOD_M5,m5sh) : iTime(p.sym,PERIOD_H1,sh));   // 1.32: M5 opening bar = trigger
       string trigKey=TrGv(p.pair,"t");
       if(GlobalVariableCheck(trigKey) && (datetime)GlobalVariableGet(trigKey)==trigT){ TradeNote(p.pair,"trigger already used"); continue; }
       if(sh>TriggerMaxAgeBars){ TradeNote(p.pair,StringFormat("trigger %s too old (%d bars)",TimeToString(trigT),sh)); continue; }
@@ -1644,7 +1724,8 @@ void AutoTrade()
       {
          int ix=(buy ? DFLowest(p.sym,PERIOD_H1,FlipSwingBars+1,sh) : DFHighest(p.sym,PERIOD_H1,FlipSwingBars+1,sh));
          if(ix>=0) slRef=(buy ? DFLow(p.sym,PERIOD_H1,ix) : DFHigh(p.sym,PERIOD_H1,ix));
-      }   // 1.17 Fib-break: beyond the Fib level past the deepest point; 1.18 flip: beyond the new H1 trend-fails level
+      }   // 1.17 Fib-break: beyond the Fib level past the deepest point
+      if(kind=="TREND" && m5sh>0 && m5Sl>0) slRef=m5Sl;                            // 1.32 (Aamir 23-Dec): SL beyond all three M5 Alligator lines (+ buffer, + spread on sells); 1.18 flip: beyond the new H1 trend-fails level
       if(kind=="FIBBREAK" && (buy ? tk.bid<=fbSl : tk.ask>=fbSl)){ TradeNote(p.pair,"FIB-BREAK trigger but price is back beyond its SL level"); continue; }
       double sl=(buy ? slRef-SLBufferATR*atr : slRef+SLBufferATR*atr+(tk.ask-tk.bid));
       sl=NormalizeDouble(sl,dg);
@@ -1778,7 +1859,7 @@ void FollowMaster()
 void FollowerPanel()
 {
    int tot=0; OpenOurs("",tot);
-   string s=StringFormat("FX Bias Monitor 1.31 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
+   string s=StringFormat("FX Bias Monitor 1.32 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
    for(int i=0;i<ArraySize(gTradeStat);i++) s+="  "+gTradeStat[i]+"\n";
    Comment(s);
 }
@@ -2122,7 +2203,7 @@ void PublishGitHub(const string json)
 //+------------------------------------------------------------------+
 void Panel()
 {
-   string s="FX Bias Monitor 1.31 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
+   string s="FX Bias Monitor 1.32 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
    int rel=0, mat=0; for(int i=0;i<ArraySize(gNews);i++){ if(gNews[i].released) rel++; if(gNews[i].matched) mat++; }
    s+=IntegerToString(rel)+"/"+IntegerToString(ArraySize(gNews))+" (matched "+IntegerToString(mat)+")\n";
    s+="Strength: ";
