@@ -66,11 +66,15 @@
 //|   the last ONE breaks (same sustain, or the 2nd breaks). Used by  |
 //|   the EA for flip + counter-trend entries only.                   |
 //| Rollover-wick filter (g_DF_RollFix, EA input IgnoreRollWicks)     |
-//| still applies to H1 bars.                                         |
+//| still applies to H1 bars. v3.9c (23-Dec-2026): also to Daily bars |
+//| (high / low rebuilt from H1 without the 00:00 bar wick,           |
+//| g_DF_RollFixD1 = true).                                           |
 //+------------------------------------------------------------------+
 #property strict
 
 bool g_DF_RollFix = false;   // set by the EA (input IgnoreRollWicks)
+bool g_DF_RollFixD1 = true;  // v3.9c (23-Dec-2026): with g_DF_RollFix, Daily high / low are rebuilt from H1 with the
+                             // first H1 bar after server midnight (incl. the week open) counted prev close -> close
 
 // ---- v3.3 rule settings (indicator defaults) ----
 double g_DF_MinLegATR = 3.0;    // Ignore legs smaller than (x ATR)
@@ -124,6 +128,31 @@ int DFLowest(const string sym, const ENUM_TIMEFRAMES tf, const int count, const 
    int best = -1; double bv = DBL_MAX;
    for(int s = start; s < start + count; s++) { double v = DFLow(sym, tf, s); if(v > 0 && v < bv) { bv = v; best = s; } }
    return best;
+}
+// v3.9c: Daily bars (oldest first) rebuilt from H1 so the rollover / week-open spread wick of the 00:00 H1 bar
+// does not set the Daily high / low (OneRoyal vs 5ers GBPNZD 18-22 Dec 2026). Open / close are unchanged.
+void DFFixDaily(const string sym, MqlRates &r[])
+{
+   if(!g_DF_RollFix || !g_DF_RollFixD1) return;
+   int n = ArraySize(r); if(n == 0) return;
+   MqlRates h[]; ArraySetAsSeries(h, false);
+   if(CopyRates(sym, PERIOD_H1, r[0].time - 7200, r[n-1].time + 86400, h) <= 0) return;
+   int nh = ArraySize(h), j = 0;
+   for(int i = 0; i < n; i++)
+   {
+      datetime d0 = r[i].time, d1 = d0 + 86400;
+      while(j < nh && h[j].time < d0) j++;
+      double hi = -DBL_MAX, lo = DBL_MAX; int cnt = 0; bool roll = false;
+      for(int k = j; k < nh && h[k].time < d1; k++)
+      {
+         double bh = h[k].high, bl = h[k].low;
+         MqlDateTime m; TimeToStruct(h[k].time, m);
+         if(k > 0 && m.hour == 0 && m.min == 0 && h[k-1].close > 0 && h[k].close > 0)
+         { bh = MathMax(h[k-1].close, h[k].close); bl = MathMin(h[k-1].close, h[k].close); roll = true; }
+         if(bh > 0) { hi = MathMax(hi, bh); lo = MathMin(lo, bl); cnt++; }
+      }
+      if(roll && cnt >= 12) { r[i].high = hi; r[i].low = lo; }   // full day of H1 only
+   }
 }
 // same filter on a CopyRates array (oldest first)
 void DFFixRates(MqlRates &r[], const ENUM_TIMEFRAMES tf)
@@ -534,7 +563,7 @@ public:
    // engine, bar by bar, as the indicator does on a 1H chart (1H marking starts from the Daily top / bottom).
    bool Build(string symbol, ENUM_TIMEFRAMES tf, datetime asOf = 0)
    {
-      if(!g_DF_Logged) { g_DF_Logged = true; Print("DowFibEngine: Dow Fib MTF v3.9b mentor marking (22-Dec-2026)"); }
+      if(!g_DF_Logged) { g_DF_Logged = true; Print("DowFibEngine: Dow Fib MTF v3.9c mentor marking (23-Dec-2026, Daily roll-wick filter)"); }
       // Pine: start = last_bar_time - days. Aamir reads the table on a 1H chart, so last_bar_time = current H1 bar.
       datetime lastT = iTime(symbol, PERIOD_H1, 0);
       if(asOf > 0) { int sh = iBarShift(symbol, PERIOD_H1, asOf, false); lastT = (sh >= 0 ? iTime(symbol, PERIOD_H1, sh) : asOf); }
@@ -551,6 +580,7 @@ public:
          MqlRates r[];
          if(!LoadRates(symbol, tf, startT - per, endT, r)) return false;
          DFFixRates(r, tf);
+         if(tf == PERIOD_D1) DFFixDaily(symbol, r);                    // v3.9c
          datetime cur = iTime(symbol, tf, 0);
          for(int k = 0; k < ArraySize(r); k++)
          {
@@ -571,6 +601,7 @@ public:
       if(!LoadRates(symbol, tf, hStart - per, lastT, hr)) return false;     // chart bars up to the current one
       if(!LoadRates(symbol, PERIOD_D1, dStart - 86400, lastT, dr)) return false;
       DFFixRates(hr, tf);
+      DFFixDaily(symbol, dr);                                        // v3.9c
       CDFEng d;
       d.Init(g_DF_D1Fib, g_DF_SusDay, false);
       m_e.Init(m_fibMin, 0, true);
