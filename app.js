@@ -607,7 +607,7 @@
     const TT = tradesOf(A.account || (master ? "OneRoyal" : trend ? "FTMO" : "5ers"), A);
     const cBtn = (T) => (T && tradeAvail(T) ? `<div><button class="tag info relbtn" data-tc="${esc(tcKey(T))}" title="${T.open ? "Live H1 chart of this trade" : "H1 chart of this trade (frozen one candle after the exit)"}">chart ›</button></div>` : "");
     const copy = !master && A.role === "FOLLOWER", acct = esc(A.account || (master ? "OneRoyal" : "5ers")) + (copy ? " · copies OneRoyal" : master ? "" : ew ? " · Elliott Wave 3" : trend ? " · trend-mode forward test" : " · own signals");
-    const pos = Array.isArray(A.positions) ? A.positions : [], op = Array.isArray(A.opened) ? A.opened : [], st = Array.isArray(A.status) ? A.status : [];
+    const pos = Array.isArray(A.positions) ? A.positions : [], op = Array.isArray(A.opened) ? A.opened : [], st = (Array.isArray(A.status) ? A.status : []).map((x) => (ew ? String(x).replace(/, triggered$/, ", entry already used on this count (traded, or fired more than 3 H1 candles ago so too old to take); waiting for a new wave 0-1-2 count") : x));   // 24-Dec (Aamir): EW "triggered" read as a live trigger
     const cur = A.ccy || "", money = (v) => (isNum(v) ? (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2) + " " + cur : "–");
     const tot = pos.reduce((a, p) => a + (isNum(p.pl) ? p.pl : 0), 0);
     const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" }) : "");
