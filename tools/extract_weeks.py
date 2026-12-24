@@ -777,6 +777,8 @@ def write_plan(weeks, path):
             L.append("K,%s,%s" % (c["ccy"], n(round(carry_pts(wt, c["ccy"]), 6))))
     fs = wt.get("fundSet") or FUND_DEFAULT
     L.append("FS," + ",".join(n(fs[k]) for k in FUND_KEYS))
+    if wt.get("fundSplit"):  # EA 1.37+: Conditional share of Fund, used when the live Pulse moves Conditional (default 0.25)
+        L.append("FC,%s" % n(wt["fundSplit"]["cond"]))
     for c in w["currencies"]:
         L.append(("FR" if wt.get("fundMode") == "rank" else "F") + ",%s,%s,%s,%s,%s,%s" % (c["ccy"], n(c.get("investChg") or 0), n(c.get("latestNet") or 0), n(c.get("condPlus") or 0), n(c.get("condMinus") or 0), w["id"][:7]))
     if w.get("trackedFile"):
