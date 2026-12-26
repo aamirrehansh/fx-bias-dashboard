@@ -533,6 +533,8 @@ def blend_cot(week):
             lvl = 1.0
         c["cotParts"] = {"change": round(chg, 4), "changePct": round(pct, 2), "rsi": round(lvl, 4), "rank": round(rk[c["ccy"]], 4)}
         out[c["ccy"]] = round(0.5 * chg + 0.25 * lvl + 0.25 * rk[c["ccy"]], 6) + 0.0
+        if week["id"] >= "2026-12-28" and ("REVERSAL DOWN" in rev or "REVERSAL UP" in rev):
+            out[c["ccy"]] = -1.0 if "REVERSAL DOWN" in rev else 1.0   # Aamir 27-Dec: a reversal carries the full COT score
     return out
 
 
