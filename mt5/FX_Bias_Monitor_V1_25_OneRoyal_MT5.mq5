@@ -137,6 +137,14 @@
 //|   https://api.github.com                                         |
 //|   https://www.forexfactory.com   (actuals fallback, V1.02)        |
 //| Tools > Options > Notifications: enable + your MetaQuotes ID.    |
+//| V1.38 (27-Dec, Aamir): (1) Investogenie counts in Fund only when |
+//| Latest or Conditional confirms its direction (plan row FI = its  |
+//| share, 0.35); a live Pulse that turns Conditional to confirm (or |
+//| away) adds / removes that part mid-week. (2) FULL band only when  |
+//| the pair is STRONG BUY vs STRONG SELL in the trade direction      |
+//| (|Investogenie chg| >= 10 and Latest + live Conditional confirm, |
+//| both currencies); every other entry = LOW (half) band. Input      |
+//| UseStrongBand (false = old D1-zone band rule).                   |
 //| V1.37 (24-Dec, Aamir): no entry AGAINST the live fundamental    |
 //| bias. A BUY is blocked only when the base currency is a sell and |
 //| the quote currency a buy (SELL the other way round), e.g. GBPNZD |
@@ -149,7 +157,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.37"
+#property version   "1.38"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -201,6 +209,7 @@ input double RiskLowPct     = 1.0;     // LOW band risk % of balance (D1 retrace
 input bool   TradeWatchPairs= true;    // trade WATCH/RESERVE shortlist pairs too (false = TRADE tier only)
 input bool   UseLiveAdds    = true;    // 1.31 (Aamir 17-Dec): a pair off the Sunday shortlist whose live score reaches ScanMinScore is traded in the live direction, half band
 input bool   BlockOppositeFund = true;  // 1.37 (Aamir 24-Dec): no BUY of a sell-bias ccy against a buy-bias ccy (or SELL the other way), from the live Fund score
+input bool   UseStrongBand  = true;    // 1.38 (Aamir 27-Dec): FULL band only for STRONG BUY vs STRONG SELL pairs (trade direction), all others LOW
 input double FundNeutralPts = 5.0;     // 1.37: live Fund score within +/- this (points, x100) = NEUTRAL currency (never blocks)
 input bool   UseLiveSwaps   = true;    // 1.31 (Aamir 17-Dec): a shortlisted pair whose live score reaches ScanMinScore AGAINST its Sunday bias is traded in the new direction, half band
 input long   TradeMagic     = 20261114;// magic number of the monitor's trades
@@ -266,6 +275,7 @@ bool     gHasF=false;
 bool     gFundRaw=false;   // 1.08: Fund from plan C rows (raw Investogenie rank), Pulse is display only
 double   fInv[8], fLat[8], fCP[8], fCM[8];   // Investogenie change, Latest net, Sunday Cond+/-
 double   cFundPlan[8];
+double   gInvShare=0;          // 1.38: Investogenie share of Fund (plan row FI; 0 = rule off)
 double   gCondShare=0.25;      // 1.37: Conditional share of Fund (plan row FC; 0.40 from the 28 Dec plan)
 string   gBaseMonth="";
 string   tCcy[], tName[]; double tPol[];
@@ -470,7 +480,7 @@ bool ParsePlan(const string txt)
    string lines[]; int n=StringSplit(txt,'\n',lines);
    if(n<5) return false;
    ArrayResize(gNews,0); ArrayResize(gPairs,0);
-   ArrayResize(tCcy,0); ArrayResize(tName,0); ArrayResize(tPol,0); gHasF=false; gFundRaw=false; gCondShare=0.25;
+   ArrayResize(tCcy,0); ArrayResize(tName,0); ArrayResize(tPol,0); gHasF=false; gFundRaw=false; gCondShare=0.25; gInvShare=0;
    ArrayInitialize(cCarry,0);
    double defFS[19]={2,10,25,50,0.25,0.5,0.75,1,1,0.75,0.5,0.5,0.25,0,3,0.25,0.25,0.125,0.375};
    ArrayCopy(gFS,defFS);
@@ -490,6 +500,7 @@ bool ParsePlan(const string txt)
          cFund[c]=Num(f[2]); cCot[c]=Num(f[3]); cSeas[c]=Num(f[4]); cNewsPlan[c]=Num(f[5]); cMacro[c]=Num(f[6]); cStrPlan[c]=Num(f[7]);
       }
       else if(f[0]=="FC" && k>=2){ double v=Num(f[1]); if(v!=EMPTY_VALUE && v>0 && v<=1) gCondShare=v; }
+      else if(f[0]=="FI" && k>=2){ double v=Num(f[1]); if(v!=EMPTY_VALUE && v>0 && v<=1) gInvShare=v; }   // 1.38
       else if(f[0]=="FS" && k>=20){ for(int j=0;j<19;j++){ double v=Num(f[j+1]); if(v!=EMPTY_VALUE) gFS[j]=v; } }
       else if((f[0]=="F" || f[0]=="FR") && k>=7)
       {
@@ -975,6 +986,8 @@ void UpdatePulse()
          double s0=(fCP[c]+fCM[c]>0 ? (fCP[c]-fCM[c])/(fCP[c]+fCM[c]) : 0);
          double s1=(pPlus[c]+pMinus[c]>0 ? (double)(pPlus[c]-pMinus[c])/(pPlus[c]+pMinus[c]) : 0);
          y=(PulseToFund ? cFundPlan[c]+gCondShare*(s1-s0) : cFundPlan[c]);   // 1.37: share from plan row FC
+         if(PulseToFund && gInvShare>0)          // 1.38: Investogenie part on/off as the confirmation changes
+            y+=gInvShare*InvPart(fInv[c])*((InvConfirmed(c,pPlus[c]-pMinus[c])?1:0)-(InvConfirmed(c,fCP[c]-fCM[c])?1:0));
       }
       cFund[c]=y;
       if(MathAbs(y-before)>1e-9) changed=true;
@@ -1663,6 +1676,30 @@ void TradeNote(const string pair,const string st0)
    ArrayResize(gTradeStat,n+1); gTradeStat[n]=pair+" "+st;
 }
 
+// 1.38: Investogenie part (sign x tier, 0 inside the dead-band)
+double InvPart(const double L)
+{
+   double a=MathAbs(L); if(a<gFS[0]) return 0;
+   return Sgn(L)*(a<gFS[1] ? gFS[4] : (a<gFS[2] ? gFS[5] : (a<gFS[3] ? gFS[6] : gFS[7])));
+}
+// 1.38: Latest or the given Conditional net confirms the Investogenie direction
+bool InvConfirmed(const int c,const double condNet)
+{
+   double s=Sgn(fInv[c]); if(MathAbs(fInv[c])<gFS[0]) return false;
+   return (fLat[c]!=0 && Sgn(fLat[c])==s) || (condNet!=0 && Sgn(condNet)==s);
+}
+// 1.38: STRONG label side: +1 STRONG BUY, -1 STRONG SELL, 0 other (|chg| >= 10, Latest and live Conditional both confirm)
+int StrongSide(const int c)
+{
+   if(c<0 || !gHasF || MathAbs(fInv[c])<gFS[1]) return 0;
+   double s=Sgn(fInv[c]), cn=pPlus[c]-pMinus[c];
+   return (fLat[c]!=0 && Sgn(fLat[c])==s && cn!=0 && Sgn(cn)==s) ? (int)s : 0;
+}
+bool StrongPair(const string pair,const bool buy)
+{
+   int b=StrongSide(CcyIdx(StringSubstr(pair,0,3))), q=StrongSide(CcyIdx(StringSubstr(pair,3,3)));
+   return buy ? (b==1 && q==-1) : (b==-1 && q==1);
+}
 // 1.37: live fundamental bias of a currency: +1 buy, -1 sell, 0 neutral (live Fund score, x100, vs FundNeutralPts)
 int FundSide(const string ccy)
 {
@@ -1814,6 +1851,7 @@ void AutoTrade()
       double dRet=(LD.ok ? RetOf(LD,buy,(buy?tk.bid:tk.ask)) : 0);
       if(!ct && dRet>100){ TradeNote(p.pair,StringFormat("D1 retracement %.0f%% (beyond 100)",dRet)); continue; }
       bool full=(!ct && dRet>=D1ZoneMin && dRet<=D1ZoneMax);                      // 1.29: counter-trend is always the LOW (half) band
+      if(UseStrongBand) full=(!ct && StrongPair(p.pair,buy));                       // 1.38 (Aamir 27-Dec): FULL only STRONG BUY vs STRONG SELL
       double riskPct=(full ? RiskFullPct : RiskLowPct);
       if(kind=="FLIP") riskPct=FlipRiskPct;                                       // 1.18: fixed risk for flips
       if(kind=="GOLDEN"){ full=false; riskPct=RiskLowPct; }                      // 1.33/1.34: golden trade = LOW (half) band
@@ -1971,7 +2009,7 @@ void FollowMaster()
 void FollowerPanel()
 {
    int tot=0; OpenOurs("",tot);
-   string s=StringFormat("FX Bias Monitor 1.37 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
+   string s=StringFormat("FX Bias Monitor 1.38 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
    for(int i=0;i<ArraySize(gTradeStat);i++) s+="  "+gTradeStat[i]+"\n";
    Comment(s);
 }
@@ -2329,7 +2367,7 @@ void PublishGitHub(const string json)
 //+------------------------------------------------------------------+
 void Panel()
 {
-   string s="FX Bias Monitor 1.37 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
+   string s="FX Bias Monitor 1.38 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
    int rel=0, mat=0; for(int i=0;i<ArraySize(gNews);i++){ if(gNews[i].released) rel++; if(gNews[i].matched) mat++; }
    s+=IntegerToString(rel)+"/"+IntegerToString(ArraySize(gNews))+" (matched "+IntegerToString(mat)+")\n";
    s+="Strength: ";
