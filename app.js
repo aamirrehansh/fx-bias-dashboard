@@ -148,8 +148,9 @@
     const L = c.investChg;
     if (!isNum(L) || Math.abs(L) < 2) return "NEUTRAL";
     const side = L > 0 ? "BUY" : "SELL";
-    if (Math.abs(L) < 10) return "WEAK " + side;
     const n = (String(c.latestState).toUpperCase() === "CONFIRM") + (String(c.condState).toUpperCase() === "CONFIRM");
+    if (n === 0) return "NEUTRAL";  // Aamir 26-Dec: neither Latest nor Conditional confirms -> NEUTRAL, whatever the change size
+    if (Math.abs(L) < 10) return "WEAK " + side;
     return n === 2 ? "STRONG " + side : n === 1 ? side : "WEAK " + side;
   }
   function pick(o, ks) { const r = {}; ks.forEach((k) => { if (o[k] !== undefined && o[k] !== null) r[k] = o[k]; }); return r; }
