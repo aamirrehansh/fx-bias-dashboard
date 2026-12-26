@@ -18,7 +18,8 @@ CCYS = ["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"]
 
 FUND_SPLIT_DEFAULT = {"invest": 0.50, "latest": 0.25, "cond": 0.25}
 WEIGHTS_DEC28 = {"fund": 0.40, "cot": 0.10, "seas": 0.05, "news": 0.10, "macro": 0.35,
-                 "fundSplit": {"invest": 0.35, "latest": 0.25, "cond": 0.40}}
+                 "fundSplit": {"invest": 0.35, "latest": 0.25, "cond": 0.40},
+                 "investNeedsConfirm": True}  # Aamir 27-Dec: Investogenie counts only when Latest or Conditional confirms
 
 # (week id = Monday, label, file, kind, extra)
 WEEKS = [
@@ -489,6 +490,8 @@ def blend_fund(week):
         cp, cm = c.get("condPlus") or 0, c.get("condMinus") or 0
         ls = (lp - lm) / (lp + lm) if lp + lm else 0
         cs = (cp - cm) / (cp + cm) if cp + cm else 0
+        if week["weights"].get("investNeedsConfirm") and not ((ls and sgn(ls) == sgn(L)) or (cs and sgn(cs) == sgn(L))):
+            tier = 0  # Aamir 27-Dec: neither Latest nor Conditional confirms -> Investogenie part 0 (NEUTRAL)
         c["fundParts"] = {"invest": round(sgn(L) * tier, 4), "latest": round(ls, 4), "cond": round(cs, 4)}
         out[c["ccy"]] = round(sp["invest"] * sgn(L) * tier + sp["latest"] * ls + sp["cond"] * cs, 6) + 0.0
     return out
@@ -785,6 +788,8 @@ def write_plan(weeks, path):
     L.append("FS," + ",".join(n(fs[k]) for k in FUND_KEYS))
     if wt.get("fundSplit"):  # EA 1.37+: Conditional share of Fund, used when the live Pulse moves Conditional (default 0.25)
         L.append("FC,%s" % n(wt["fundSplit"]["cond"]))
+        if wt.get("investNeedsConfirm"):  # EA 1.38+: Investogenie share; its part counts only while Latest or live Conditional confirms
+            L.append("FI,%s" % n(wt["fundSplit"]["invest"]))
     for c in w["currencies"]:
         L.append(("FR" if wt.get("fundMode") == "rank" else "F") + ",%s,%s,%s,%s,%s,%s" % (c["ccy"], n(c.get("investChg") or 0), n(c.get("latestNet") or 0), n(c.get("condPlus") or 0), n(c.get("condMinus") or 0), w["id"][:7]))
     if w.get("trackedFile"):
