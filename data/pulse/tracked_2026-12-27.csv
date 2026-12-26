@@ -1,0 +1,242 @@
+ccy|event|pol|base3|latest|latest_value|site_threshold
+AUD|AIG Construction Index|G||05-12||
+AUD|AIG Manufacturing Index|G||01-12||
+AUD|AIG Services Index|G||07-12||
+AUD|ANZ Job Advertisements m/m|G|0.010333|07-12|-0.032|0.0293
+AUD|Building Approvals m/m|G|-0.007|01-12|-0.011|-0.0033
+AUD|Cash Rate|G|0.047667|08-12|0.0485|0.0315
+AUD|CB Leading Index m/m|G|0.001|11-12|0.001|0.0007
+AUD|Commodity Prices y/y|G|0.120333|01-12|0.081|0.145
+AUD|Company Operating Profits q/q|G|0.006667|30-11|0.015|0.006
+AUD|Construction Work Done q/q|G|0.007333|25-11|0.009|-0.007
+AUD|CPI q/q|G||29-10||
+AUD|Current Account|G|-30666666666.666668|01-12|-37700000000|-9066666666.6667
+AUD|Employment Change|G|-21633.333333|17-12|17900|-14433.3333
+AUD|Flash Manufacturing PMI|G|48.033333|16-12|45.7|49.2333
+AUD|Flash Services PMI|G|45.466667|16-12|42.4|48.4667
+AUD|GDP q/q|G|0.003333|02-12|0.003|0.0013
+AUD|HPI q/q|G||14-03||
+AUD|Import Prices q/q|G|0.015667|29-10|-0.011|
+AUD|MI Inflation Expectations|G|0.051333|17-12|0.048|0.0517
+AUD|MI Inflation Gauge m/m|G|0.001667|30-11|-0.003|0.0027
+AUD|NAB Business Confidence|G|-15.666667|08-12|-19|-12.0
+AUD|PPI q/q|G|0.009333|30-10|0.011|
+AUD|Private Capital Expenditure q/q|G|0.050333|26-11|0.122|-0.012
+AUD|Private Sector Credit m/m|G|0.005333|21-12|0.006|0.0053
+AUD|Retail Sales m/m|G||31-07||
+AUD|Trade Balance|G||03-08||
+AUD|Trimmed Mean CPI q/q|G||29-10||
+AUD|Unemployment Rate|L|0.048|17-12|0.048|0.0473
+AUD|Wage Price Index q/q|G|0.009|18-11|0.011|0.0027
+AUD|Westpac Consumer Sentiment|G|-0.002333|15-12|0.067|-0.042
+CAD|ADP Non-Farm Employment Change|G||20-01||
+CAD|Building Permits m/m|G|0.045667|11-12|0.09|-0.042
+CAD|Capacity Utilization Rate|G|0.785|13-03|0.785|
+CAD|Common CPI y/y|G|0.025|16-11|0.025|0.0257
+CAD|Core CPI m/m|G|0.000667|14-12|-0.003|0.0017
+CAD|Core Retail Sales m/m|G|0.006|18-12|-0.004|0.005
+CAD|Corporate Profits q/q|G|0.028667|23-11|0.019|0.029
+CAD|CPI m/m|G|-0.001|14-12|-0.006|0.0007
+CAD|Current Account|G|2033333333.333333|27-11|4500000000|2933333333.3333
+CAD|Employment Change|G|-16366.666667|04-12|23900|-38233.3333
+CAD|Foreign Securities Purchases|G|10316666666.666666|17-12|28800000000|7600000000.0
+CAD|GDP m/m|G|0.000667|23-12|0.002|-0.001
+CAD|Housing Starts|G|250666.666667|15-12|258000|241000.0
+CAD|IPPI m/m|G|-0.002|17-12|-0.029|0.012
+CAD|Ivey PMI|G|57.433333|04-12|55.8|60.2667
+CAD|Labor Productivity q/q|G|-0.000333|03-12|-0.006|0.0033
+CAD|Manufacturing PMI|G|50.4|01-12|50.1|51.3667
+CAD|Manufacturing Sales m/m|G|0.010333|14-12|0.02|0.0037
+CAD|Median CPI y/y|G|0.019667|14-12|0.02|0.0197
+CAD|NHPI m/m|G|-0.002|22-12|-0.002|-0.0017
+CAD|Overnight Rate|G|0.025|09-12|0.0275|0.0158
+CAD|Retail Sales m/m|G|0.003333|18-12|-0.01|0.0043
+CAD|RMPI m/m|G|-0.011333|17-12|-0.072|0.023
+CAD|Trade Balance|G|4700000000|08-12|4500000000|3466666666.6667
+CAD|Trimmed CPI y/y|G|0.017667|14-12|0.017|0.0183
+CAD|Unemployment Rate|L|0.065333|04-12|0.064|0.0653
+CAD|Wholesale Sales m/m|G|-0.005667|15-12|-0.008|-0.002
+CHF|CPI m/m|G|0.001|02-12|-0.003|0.002
+CHF|Credit Suisse Economic Expectations|G||24-04||
+CHF|GDP q/q|G|0.008333|30-11|-0.001|0.0063
+CHF|KOF Economic Barometer|G|107.6|30-11|106.1|107.8
+CHF|Manufacturing PMI|G|56.233333|01-12|56.7|56.3667
+CHF|PPI m/m|G|0.005333|15-12|0.004|0.0063
+CHF|Retail Sales y/y|G|0.028667|01-12|0.038|0.0237
+CHF|SECO Consumer Climate|G|-39|14-12|-36|-38.0
+CHF|SNB Policy Rate|G||10-12||0.0
+CHF|Trade Balance|G||18-12||
+CHF|Unemployment Rate|L|0.031|07-12|0.031|0.031
+EUR|Consumer Confidence|G|-17|21-12|-16|-17.3333
+EUR|Core CPI Flash Estimate y/y|G|0.024667|01-12|0.024|0.0247
+EUR|CPI Flash Estimate y/y|G|0.038333|01-12|0.037|0.037
+EUR|Current Account|G|7933333333.333333|18-12|2600000000|16266666666.6667
+EUR|Final Core CPI y/y|G|0.025|17-12|0.024|0.025
+EUR|Final CPI y/y|G|0.038333|17-12|0.037|0.0367
+EUR|Final Manufacturing PMI|G|52.866667|01-12|53|52.7667
+EUR|Final Services PMI|G|51.933333|03-12|51.4|52.0
+EUR|Flash Manufacturing PMI|G|52.466667|16-12|52.1|52.6667
+EUR|French Final CPI m/m|G|-0.002|11-12|-0.007|0.0027
+EUR|French Final Manufacturing PMI|G|49.233333|01-12|47.6|50.4
+EUR|French Final Services PMI|G|48.366667|03-12|47.7|48.4667
+EUR|French Flash Manufacturing PMI|G|48.633333|16-12|48.7|49.1667
+EUR|French Industrial Production m/m|G|0.003|04-12|0.017|-0.004
+EUR|French Trade Balance|G|-7033333333.333333|08-12|-7700000000|-6700000000.0
+EUR|German Factory Orders m/m|G|-0.031|07-12|-0.031|-0.0123
+EUR|German Final CPI m/m|G|-0.000333|10-12|-0.005|0.002
+EUR|German Final Manufacturing PMI|G|54.4|01-12|55.1|54.1333
+EUR|German Final Services PMI|G|53.5|03-12|55.1|51.7
+EUR|German GfK Consumer Climate|G|-30.733333|18-12|-31.2|-30.5333
+EUR|German ifo Business Climate|G|90.5|17-12|90.7|90.2333
+EUR|German Import Prices m/m|G|0.012|23-12|-0.003|0.0163
+EUR|German Industrial Production m/m|G|-0.000333|08-12|-0.028|0.0053
+EUR|German PPI m/m|G|0.012333|18-12|0.004|0.0147
+EUR|German Prelim CPI m/m|G|-0.000333|30-11|-0.005|0.002
+EUR|German Retail Sales m/m|G|0.002333|30-11|0.005|0.0007
+EUR|German Trade Balance|G|15666666666.666666|09-12|11900000000|18800000000.0
+EUR|German Unemployment Change|L|8333.333333|27-11|9000|6666.6667
+EUR|German WPI m/m|G|0.006333|15-12|-0.004|0.0107
+EUR|German ZEW Economic Sentiment|G|29.233333|15-12|24|32.8
+EUR|Italian Industrial Production m/m|G|0.000333|11-12|0.002|0.002
+EUR|Italian Manufacturing PMI|G|50.133333|01-12|50.6|49.8
+EUR|Italian Monthly Unemployment Rate|L|0.062|02-12|0.065|0.0403
+EUR|Italian Retail Sales m/m|G|0.000667|04-12|-0.002|0.0
+EUR|Italian Services PMI|G|50.933333|03-12|49.1|52.9667
+EUR|Italian Trade Balance|G|1586666666.666667|16-12|910000000|4030000000.0
+EUR|Main Refinancing Rate|G|0.027333|17-12|0.029|0.0177
+EUR|PPI m/m|G|0.020333|03-12|0.017|0.02
+EUR|Retail Sales m/m|G|-0.000667|04-12|0.004|-0.004
+EUR|Sentix Investor Confidence|G|1.933333|07-12|0.7|3.4
+EUR|Spanish Flash CPI y/y|G|0.046333|27-11|0.041|0.047
+EUR|Spanish Manufacturing PMI|G|51.833333|01-12|52.3|50.9
+EUR|Spanish Services PMI|G|55.666667|03-12|51.5|57.7667
+EUR|Spanish Unemployment Change|L|20833.333333|02-12|-4200|37033.3333
+EUR|Spanish Unemployment Rate|L|0.103|27-10|0.102|
+EUR|Unemployment Rate|L|0.065|02-12|0.066|0.043
+EUR|ZEW Economic Sentiment|G|22.2|15-12|21.6|23.6
+GBP|Average Earnings Index 3m/y|G|0.035333|15-12|0.033|0.0373
+GBP|BRC Shop Price Index y/y|G|0.019|01-12|0.022|0.0117
+GBP|CB Leading Index m/m|G|-0.001667|14-12|-0.003|-0.001
+GBP|CBI Industrial Order Expectations|G|-19.666667|18-12|-15|-17.6667
+GBP|CBI Realized Sales|G|-5.666667|21-12|-16|-18.6667
+GBP|Claimant Count Change|L|26666.666667|15-12|16500|30433.3333
+GBP|Construction PMI|G|44.233333|04-12|43|44.6667
+GBP|Consumer Inflation Expectations|G|0.035667|11-12|0.035|0.0107
+GBP|Core CPI y/y|G|0.028|16-12|0.028|0.0273
+GBP|CPI y/y|G|0.035667|16-12|0.036|0.034
+GBP|Final GDP q/q|G|0.005667|22-12|0.006|0.0017
+GBP|Final Manufacturing PMI|G|52.566667|01-12|53|52.1333
+GBP|Final Services PMI|G|52.733333|03-12|53.3|52.4667
+GBP|Flash Manufacturing PMI|G|52.333333|16-12|51.5|52.5
+GBP|Flash Services PMI|G|51.866667|16-12|50.5|52.2667
+GBP|GDP m/m|G|0.002333|11-12|0.002|0.0023
+GBP|GfK Consumer Confidence|G|-22.666667|18-12|-22|-19.6667
+GBP|Goods Trade Balance|G|-20900000000|11-12|-22400000000|-20433333333.3333
+GBP|Halifax HPI m/m|G|-0.002333|05-06|-0.001|
+GBP|Index of Services 3m/3m|G|0.008|11-12|0.006|0.008
+GBP|Industrial Production m/m|G|0.004667|11-12|0.003|0.0043
+GBP|M4 Money Supply m/m|G|0.002333|30-11|0.002|0.0017
+GBP|Manufacturing Production m/m|G|0.005|11-12|-0.004|0.0093
+GBP|Mortgage Approvals|G|54000|30-11|54000|36000.0
+GBP|Nationwide HPI m/m|G|0.000333|01-12|-0.002|0.0007
+GBP|Net Lending to Individuals m/m|G|6200000000|30-11|5900000000|4233333333.3333
+GBP|NIESR GDP Estimate|G||14-03||
+GBP|Official Bank Rate|G|0.039167|17-12|0.04|0.0258
+GBP|PPI Input m/m|G|0.010667|16-12|-0.005|0.0133
+GBP|PPI Output m/m|G|0.004333|16-12|0.001|0.0063
+GBP|Prelim GDP q/q|G|0.005667|12-11|0.007|0.0013
+GBP|Public Sector Net Borrowing|G|16733333333.333334|22-12|8700000000|19933333333.3333
+GBP|Retail Sales m/m|G|0.002|18-12|0.003|0.0027
+GBP|RICS House Price Balance|G|-0.363333|10-12|-0.41|-0.32
+GBP|Rightmove HPI m/m|G|-0.012333|14-12|-0.029|-0.0003
+GBP|RPI y/y|G|0.042|16-12|0.045|0.0383
+GBP|Unemployment Rate|L|0.046667|15-12|0.047|0.0473
+JPY|All Industries Activity m/m|G||23-09||
+JPY|Average Cash Earnings y/y|G|0.04|08-12|0.036|0.0437
+JPY|BOJ Core CPI y/y|G|0.023667|22-12|0.024|0.0217
+JPY|BOJ Policy Rate|G|0.013333|18-12|0.015|0.0083
+JPY|BSI Manufacturing Index|G|4.433333|10-12|7.5|2.5333
+JPY|Capital Spending q/y|G|0.045|01-12|0.054|0.0053
+JPY|Consumer Confidence|G|35|02-12|34.5|23.5
+JPY|Economy Watchers Sentiment|G|46.266667|08-12|45.7|46.5
+JPY|Final GDP Price Index y/y|G|0.027667|08-12|0.025|0.0087
+JPY|Final GDP q/q|G|0.002333|08-12|-0.002|0.0013
+JPY|Final Manufacturing PMI|G|53.666667|01-12|53.6|54.1
+JPY|Flash Manufacturing PMI|G|53.933333|16-12|54.8|53.7
+JPY|Household Spending y/y|G|-0.037667|08-12|-0.014|-0.045
+JPY|Housing Starts y/y|G|-0.026|25-12|0.049|-0.022
+JPY|Monetary Base y/y|G|-0.140667|02-12|-0.134|-0.1483
+JPY|National Core CPI y/y|G|0.023|18-12|0.026|0.02
+JPY|PPI y/y|G|0.072|10-12|0.077|0.0717
+JPY|Prelim GDP q/q|G|0.003|16-11|0.003|0.001
+JPY|Prelim Industrial Production m/m|G|-0.003667|30-11|-0.016|0.002
+JPY|Prelim Machine Tool Orders y/y|G|0.497|09-12|0.462|0.5587
+JPY|Retail Sales y/y|G|0.028667|30-11|0.036|0.03
+JPY|Revised Industrial Production m/m|G|-0.006|14-12|-0.014|-0.002
+JPY|SPPI y/y|G|0.038667|24-12|0.037|0.0387
+JPY|Tankan Manufacturing Index|G|24.333333|14-12|27|8.0
+JPY|Tankan Non-Manufacturing Index|G|36|14-12|36|11.6667
+JPY|Tokyo Core CPI y/y|G|0.028667|25-12|0.031|0.0183
+JPY|Trade Balance|G|-740000000000|16-12|-750000000000|-770000000000.0
+JPY|Unemployment Rate|L|0.024333|25-12|0.025|0.008
+NZD|ANZ Business Confidence|G|54.6|18-12|54.3|53.8
+NZD|ANZ Commodity Prices m/m|G|0.010667|03-12|0.02|0.0027
+NZD|Building Consents m/m|G|-0.011333|02-12|-0.011|-0.022
+NZD|BusinessNZ Manufacturing Index|G|55.166667|11-12|54.1|54.8333
+NZD|BusinessNZ Services Index|G|51.2|14-12|51|51.2667
+NZD|Core Retail Sales q/q|G|0.010333|23-11|0.014|0.0023
+NZD|CPI q/q|G|0.010333|22-10|0.007|
+NZD|Credit Card Spending y/y|G|0.045667|21-12|0.018|0.0513
+NZD|Current Account|G|-4003333333.333333|16-12|-9330000000|-556666666.6667
+NZD|Employment Change q/q|G|0.002|04-11|-0.001|0.0017
+NZD|FPI m/m|G|0.001333|18-12|0.005|-0.0003
+NZD|GDP q/q|G|0.004333|17-12|0.003|0.0007
+NZD|Inflation Expectations q/q|G|0.0241|17-11|0.0236|0.0078
+NZD|Labor Cost Index q/q|G|0.005333|04-11|0.004|0.0023
+NZD|Manufacturing Sales q/q|G|0.024333|08-12|0.014|0.0103
+NZD|NZIER Business Confidence|G|15.666667|06-10|43|
+NZD|Official Cash Rate|G|0.028333|09-12|0.03|0.0183
+NZD|PPI Input q/q|G|0.016667|18-11|0.007|0.0097
+NZD|PPI Output q/q|G|0.010667|18-11|0.008|0.0053
+NZD|Retail Sales q/q|G|0.008667|23-11|0.022|-0.0017
+NZD|Trade Balance|G|-2028000000|18-12|-1341000000|-2030666666.6667
+NZD|Unemployment Rate|L|0.055333|04-11|0.057|0.0187
+NZD|Visitor Arrivals m/m|G|0.021333|10-12|0.01|0.0197
+NZD|Westpac Consumer Sentiment|G|87.1|16-12|91.4|29.8333
+USD|ADP Non-Farm Employment Change|G|84000|02-12|76000|58666.6667
+USD|Average Hourly Earnings m/m|G|0.002333|04-12|0.002|0.0027
+USD|Building Permits|G|1296666.666667|17-12|1190000|1363333.3333
+USD|CB Consumer Confidence|G|95.733333|22-12|92.2|92.3
+USD|Chicago PMI|G|57.166667|30-11|57.4|53.7333
+USD|Core CPI m/m|G|0.002667|10-12|0.002|0.003
+USD|Core Durable Goods Orders m/m|G|0.002667|23-12|-0.002|0.0043
+USD|Core PCE Price Index m/m|G|0.002667|23-12|0.002|0.0027
+USD|Core PPI m/m|G|0.004667|15-12|0.004|0.004
+USD|Core Retail Sales m/m|G|0.009667|16-12|0.006|0.0097
+USD|CPI m/m|G|0.003|10-12|-0.001|0.0047
+USD|Durable Goods Orders m/m|G|0.001333|23-12|-0.016|0.0067
+USD|Existing Home Sales|G|3743333.333333|09-12|3490000|3906666.6667
+USD|Factory Orders m/m|G|0.009667|03-12|0.01|0.0093
+USD|Federal Funds Rate|G|0.040833|10-12|0.0425|0.0267
+USD|Final GDP q/q|G|0.028667|23-12|0.043|0.0073
+USD|Housing Starts|G|1240000|17-12|1190000|1270000.0
+USD|IBD/TIPP Economic Optimism|G||09-08||
+USD|Industrial Production m/m|G|0.000667|16-12|-0.001|0.001
+USD|ISM Manufacturing PMI|G|55.133333|01-12|55.4|54.8667
+USD|ISM Services PMI|G|55.066667|03-12|55.8|54.9333
+USD|NAHB Housing Market Index|G|26|16-12|24|28.6667
+USD|New Home Sales|G|646333.333333|23-12|562000|687000.0
+USD|NFIB Small Business Index|G|96.966667|08-12|95.2|98.1333
+USD|Non-Farm Employment Change|G|62666.666667|04-12|-6000|118666.6667
+USD|Personal Income m/m|G|0.004|23-12|0.003|0.0037
+USD|Personal Spending m/m|G|0.004|23-12|0.004|0.0057
+USD|Philly Fed Manufacturing Index|G|9.833333|17-12|2.3|21.6667
+USD|PPI m/m|G|0.005|15-12|-0.001|0.0067
+USD|Prelim UoM Consumer Sentiment|G|51|04-12|55.7|48.3667
+USD|Prelim UoM Inflation Expectations|G|0.041667|04-12|0.035|0.0453
+USD|Retail Sales m/m|G|0.007333|16-12|0.002|0.0073
+USD|Revised UoM Inflation Expectations|G|0.039667|18-12|0.035|0.0433
+USD|Richmond Manufacturing Index|G|1.666667|22-12|4|-0.3333
+USD|Trade Balance|G|-110300000000|08-12|-120300000000|-99733333333.3333
+USD|Unemployment Claims|L|188000|23-12|181000|193333.3333
+USD|Unemployment Rate|L|0.041|04-12|0.04|0.0413
