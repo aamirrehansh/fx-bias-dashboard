@@ -16,6 +16,10 @@ FUND_DEFAULT = dict(zip(FUND_KEYS, [2, 10, 25, 50, .25, .5, .75, 1, 1, .75, .5, 
 CALC = os.environ.get("CALC_DIR", "")  # folder with LibreOffice-recalculated copies
 CCYS = ["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"]
 
+FUND_SPLIT_DEFAULT = {"invest": 0.50, "latest": 0.25, "cond": 0.25}
+WEIGHTS_DEC28 = {"fund": 0.40, "cot": 0.10, "seas": 0.05, "news": 0.10, "macro": 0.35,
+                 "fundSplit": {"invest": 0.35, "latest": 0.25, "cond": 0.40}}
+
 # (week id = Monday, label, file, kind, extra)
 WEEKS = [
     ("2026-10-19", "19–23 Oct 2026", "Option2_Weighted_WoW_Model_Latest_Conditional_Revised_19-23_Oct_2026.xlsx", "opt2", {}),
@@ -46,6 +50,10 @@ WEEKS = [
      {"calc": "Final_21-25Dec_calc.xlsx", "tracked": "data/pulse/tracked_2026-12-20.csv",
       "macro": ("data/pulse/babypips_2026-12-21.csv", "data/pulse/babypips_notes_2026-12-21.csv"),
       "reweight": True, "carry": True}),  # 19-Dec build; Fund from Sarmaaya FX Analysis PDF, COT 8-Dec reused, macro = weekly BabyPips (18-Dec week)
+    ("2026-12-28", "28 Dec 2026 – 1 Jan 2027", "Final_Weekly_Model_28Dec-1Jan_2027.xlsx", "final",
+     {"calc": "Final_28Dec-1Jan_calc.xlsx", "tracked": "data/pulse/tracked_2026-12-27.csv",
+      "macro": ("data/pulse/babypips_2026-12-28.csv", "data/pulse/babypips_notes_2026-12-28.csv"),
+      "reweight": WEIGHTS_DEC28, "carry": True}),  # 26-Dec build; Fund = Summary Score Dec row, COT Sarmaaya 21-Dec, macro carried (no commentary, holidays)
 ]
 
 
@@ -448,9 +456,7 @@ NEW_WEIGHTS = {"fund": 0.40, "cot": 0.15, "seas": 0.05, "news": 0.10, "macro": 0
 # Aamir 21-Dec-2026 (8-week factor review, reports/Factor_Driver_Review_21Dec2026.md): COT 15 -> 10, Fund split
 # Investogenie 50 -> 35 / Latest 25 / Conditional 25 -> 40. The 5 COT points are for the live risk-mood overlay;
 # until that is decided they sit in Macro (30 -> 35). From the 28 Dec-1 Jan plan: WEEKS extra "reweight": WEIGHTS_DEC28.
-FUND_SPLIT_DEFAULT = {"invest": 0.50, "latest": 0.25, "cond": 0.25}
-WEIGHTS_DEC28 = {"fund": 0.40, "cot": 0.10, "seas": 0.05, "news": 0.10, "macro": 0.35,
-                 "fundSplit": {"invest": 0.35, "latest": 0.25, "cond": 0.40}}
+# FUND_SPLIT_DEFAULT / WEIGHTS_DEC28 are defined above WEEKS (the 28 Dec week uses WEIGHTS_DEC28).
 
 
 def conf_mult(L, O, P, S):

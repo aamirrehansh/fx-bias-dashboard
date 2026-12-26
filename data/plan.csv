@@ -1,13 +1,13 @@
-WEEK,2026-12-21,2026-12-25,21–25 Dec 2026
-W,0.4,0.15,0.05,0.1,0.3,2,1
-C,USD,-0.483059,0.472238,-0.5,-0.666667,0.5,8.59454
-C,EUR,-0.468269,0.025019,0.25,0,-0.25,-24.6055
-C,GBP,0.097934,-0.392857,0.5,0,-1,-14.4755
-C,JPY,0.231908,-0.267372,-0.25,0,0,11.5157
-C,CHF,0.402273,-0.149837,0.5,0,0,16.3434
-C,CAD,-0.075,-0.359068,-0.25,0.5,0.125,-0.88602
-C,AUD,0.144231,0.025655,0.25,0,0.375,3.65407
-C,NZD,-0.233974,0.326461,0.25,0,0.5,-3.21204
+WEEK,2026-12-28,2027-01-01,28 Dec 2026 – 1 Jan 2027
+W,0.4,0.1,0.05,0.1,0.35,2,1
+C,USD,-0.083929,0.206298,-0.5,0,0.25,19.9558
+C,EUR,-0.135714,-0.271173,0,0,-0.125,-12.5153
+C,GBP,0.134825,-0.58036,0.25,0,-0.5,-16.6606
+C,JPY,0.283333,0.718501,-0.25,0,0,17.2683
+C,CHF,0.075833,-0.050187,0.5,0,0,5.03145
+C,CAD,0.110859,-0.239653,-0.25,0,0.0625,2.97533
+C,AUD,-0.527679,-0.436381,0.25,0,0.1875,-17.6585
+C,NZD,0.369643,0.039949,0.25,0,0.25,25.1852
 K,USD,15
 K,EUR,0
 K,GBP,0
@@ -17,14 +17,18 @@ K,CAD,0
 K,AUD,0
 K,NZD,0
 FS,2,10,25,50,0.25,0.5,0.75,1,1,0.75,0.5,0.5,0.25,0,3,0.25,0.25,0.125,0.375
-FR,USD,-38.559,-1,8,18,2026-12
-FR,EUR,-26.88,1,11,29,2026-12
-FR,GBP,4.096,1,11,16,2026-12
-FR,JPY,4.222,6,10,9,2026-12
-FR,CHF,46.197,-1,3,2,2026-12
-FR,CAD,-0.043,-3,9,11,2026-12
-FR,AUD,37.661,-5,3,10,2026-12
-FR,NZD,-34.375,3,8,5,2026-12
+FC,0.4
+FR,USD,9.665,0,10,25,2026-12
+FR,EUR,-0.146,2,12,30,2026-12
+FR,GBP,12.766,1,13,17,2026-12
+FR,JPY,20.487,6,13,11,2026-12
+FR,CHF,-2.354,5,3,2,2026-12
+FR,CAD,11.625,-2,10,12,2026-12
+FR,AUD,-48.419,-6,4,10,2026-12
+FR,NZD,25.081,2,8,6,2026-12
+T,AUD,1,AIG Construction Index
+T,AUD,1,AIG Manufacturing Index
+T,AUD,1,AIG Services Index
 T,AUD,1,ANZ Job Advertisements m/m
 T,AUD,1,Building Approvals m/m
 T,AUD,1,Cash Rate
@@ -33,12 +37,14 @@ T,AUD,1,Commodity Prices y/y
 T,AUD,1,Company Operating Profits q/q
 T,AUD,1,Construction Work Done q/q
 T,AUD,1,CPI m/m
+T,AUD,1,CPI q/q
 T,AUD,1,CPI y/y
 T,AUD,1,Current Account
 T,AUD,1,Employment Change
 T,AUD,1,Flash Manufacturing PMI
 T,AUD,1,Flash Services PMI
 T,AUD,1,GDP q/q
+T,AUD,1,HPI q/q
 T,AUD,1,Import Prices q/q
 T,AUD,1,MI Inflation Expectations
 T,AUD,1,MI Inflation Gauge m/m
@@ -46,11 +52,16 @@ T,AUD,1,NAB Business Confidence
 T,AUD,1,PPI q/q
 T,AUD,1,Private Capital Expenditure q/q
 T,AUD,1,Private Sector Credit m/m
+T,AUD,1,Retail Sales m/m
+T,AUD,1,Trade Balance
 T,AUD,1,Trimmed Mean CPI m/m
+T,AUD,1,Trimmed Mean CPI q/q
 T,AUD,-1,Unemployment Rate
 T,AUD,1,Wage Price Index q/q
 T,AUD,1,Westpac Consumer Sentiment
+T,CAD,1,ADP Non-Farm Employment Change
 T,CAD,1,Building Permits m/m
+T,CAD,1,Capacity Utilization Rate
 T,CAD,1,Common CPI y/y
 T,CAD,1,Core CPI m/m
 T,CAD,1,Core Retail Sales m/m
@@ -76,6 +87,7 @@ T,CAD,1,Trimmed CPI y/y
 T,CAD,-1,Unemployment Rate
 T,CAD,1,Wholesale Sales m/m
 T,CHF,1,CPI m/m
+T,CHF,1,Credit Suisse Economic Expectations
 T,CHF,1,GDP q/q
 T,CHF,1,KOF Economic Barometer
 T,CHF,1,Manufacturing PMI
@@ -83,6 +95,7 @@ T,CHF,1,PPI m/m
 T,CHF,1,Retail Sales y/y
 T,CHF,1,SECO Consumer Climate
 T,CHF,1,SNB Policy Rate
+T,CHF,1,Trade Balance
 T,CHF,-1,Unemployment Rate
 T,EUR,1,Consumer Confidence
 T,EUR,1,Core CPI Flash Estimate y/y
@@ -157,6 +170,7 @@ T,GBP,1,Manufacturing Production m/m
 T,GBP,1,Mortgage Approvals
 T,GBP,1,Nationwide HPI m/m
 T,GBP,1,Net Lending to Individuals m/m
+T,GBP,1,NIESR GDP Estimate
 T,GBP,1,Official Bank Rate
 T,GBP,1,PPI Input m/m
 T,GBP,1,PPI Output m/m
@@ -167,6 +181,7 @@ T,GBP,1,RICS House Price Balance
 T,GBP,1,Rightmove HPI m/m
 T,GBP,1,RPI y/y
 T,GBP,-1,Unemployment Rate
+T,JPY,1,All Industries Activity m/m
 T,JPY,1,Average Cash Earnings y/y
 T,JPY,1,BOJ Core CPI y/y
 T,JPY,1,BOJ Policy Rate
@@ -237,6 +252,7 @@ T,USD,1,Final GDP q/q
 T,USD,1,Flash Manufacturing PMI
 T,USD,1,Flash Services PMI
 T,USD,1,Housing Starts
+T,USD,1,IBD/TIPP Economic Optimism
 T,USD,1,Industrial Production m/m
 T,USD,1,ISM Manufacturing PMI
 T,USD,1,ISM Services PMI
@@ -257,73 +273,43 @@ T,USD,1,Richmond Manufacturing Index
 T,USD,1,Trade Balance
 T,USD,-1,Unemployment Claims
 T,USD,-1,Unemployment Rate
-N,2026-12-21,05:30,AUD,Low,1,0,0.4,0.4,0,Private Sector Credit m/m (Australia)
+N,2026-12-28,04:50,JPY,Low,1,0,1.3,-1.6,0,Industrial Production m/m (Japan)
 NZ,-1
-N,2026-12-21,16:00,GBP,Low,1,0,8,9,0,CBI Realized Sales (United Kingdom)
+N,2026-12-28,04:50,JPY,Low,1,0,2.7,3.6,0,Retail Sales y/y (Japan)
 NZ,-1
-N,2026-12-21,20:00,EUR,Low,1,0,-17,-17,0,Consumer Confidence Index (Euro Area)
+N,2026-12-30,13:00,CHF,Low,1,0,105.6,106.1,0,KOF Economic Barometer (Switzerland)
 NZ,-1
-N,2026-12-22,12:00,GBP,Low,1,0,0.7,0.7,0,GDP q/q (United Kingdom) final
+N,2026-12-30,13:00,EUR,Low,1,0,3.7,4.1,0,CPI y/y (Spain)
 NZ,-1
-N,2026-12-22,12:00,GBP,Low,-1,0,10.9,17,0,Public Sector Net Borrowing (United Kingdom)
+N,2026-12-30,19:45,USD,Low,1,0,56.1,57.4,0,Chicago PMI (United States)
 NZ,-1
-N,2026-12-22,18:30,CAD,Low,1,0,-0.1,-0.2,0,New Housing Price Index m/m (Canada)
+N,2026-12-31,18:30,USD,Low,-1,0,189,181,0,Initial Jobless Claims (United States)
 NZ,-1
-N,2026-12-22,20:00,USD,Medium,1,0,101.6,103.3,0,CB Consumer Confidence Index (United States)
-NZ,-1
-N,2026-12-22,20:00,USD,Low,1,0,4,3,0,Richmond Fed Manufacturing Index (United States)
-NZ,-1
-N,2026-12-23,18:30,CAD,High,1,1,0.2,-0.3,1,GDP m/m (Canada)
-NZ,0.103846
-N,2026-12-23,18:30,USD,High,1,2,0.2,0.3,-2,Core PCE Price Index m/m (United States)
-NZ,0.032
-N,2026-12-23,18:30,USD,High,1,1,4.3,4.3,0,GDP q/q (United States) final
-NZ,-1
-N,2026-12-23,18:30,USD,Low,1,0,0.4,0.5,0,Core Durable Goods Orders m/m (United States)
-NZ,-1
-N,2026-12-23,18:30,USD,Low,1,0,-0.5,0.2,0,Durable Goods Orders m/m (United States)
-NZ,-1
-N,2026-12-23,18:30,USD,Low,1,0,0.3,0.7,0,Personal Income m/m (United States)
-NZ,-1
-N,2026-12-23,18:30,USD,Low,1,0,0.3,0.3,0,Personal Spending m/m (United States)
-NZ,-1
-N,2026-12-23,20:00,USD,Low,1,0,655,701,0,New Home Sales (United States)
-NZ,-1
-N,2026-12-24,04:50,JPY,Low,1,0,4,4.2,0,Services Producer Price Index y/y (Japan)
-NZ,-1
-N,2026-12-24,18:30,USD,Low,-1,0,190,181,0,Initial Jobless Claims (United States)
-NZ,-1
-N,2026-12-25,04:30,JPY,Medium,1,0,3.2,2.9,0,Tokyo Core CPI y/y (Japan)
-NZ,-1
-N,2026-12-25,04:30,JPY,Low,-1,0,2.4,2.4,0,Unemployment Rate (Japan)
-NZ,-1
-N,2026-12-25,10:00,JPY,Low,1,0,0.5,-10,0,Housing Starts y/y (Japan)
-NZ,-1
-P,EURCHF,SELL,WATCH,-40.9488,0,,,,
-P,EURJPY,SELL,WATCH,-36.1212,0,,,,
-P,EURUSD,SELL,NO,-33.2,0,,,,
-P,GBPCHF,SELL,WATCH,-30.8189,0,,,,
-P,GBPJPY,SELL,TRADE,-25.9912,0.005,210.587,210.587,DOWN,DOWN
-P,EURAUD,SELL,WATCH,-28.2595,0,1.63086,1.67027,UP,DOWN
-P,EURCAD,SELL,WATCH,-23.7195,0,1.54672,1.58791,DOWN,DOWN
-P,GBPUSD,SELL,NO,-23.07,0,1.30627,1.3503,DOWN,DOWN
-P,EURNZD,SELL,NO,-21.3934,0,,,,
-P,NZDCHF,SELL,NO,-19.5554,0,,,,
-P,GBPAUD,SELL,NO,-18.1296,0,,,,
-P,NZDJPY,SELL,NO,-14.7278,0,87.751,94.541,DOWN,DOWN
-P,GBPCAD,SELL,NO,-13.5895,0,,,,
-P,CADCHF,SELL,NO,-17.2294,0,0.57874,0.58111,UP,UP
-P,AUDCHF,SELL,NO,-12.6893,0,,,,
-P,NZDUSD,SELL,NO,-11.8066,0,,,,
-P,CADJPY,SELL,NO,-12.4018,0,112.927,112.927,DOWN,DOWN
-P,GBPNZD,SELL,NO,-11.2635,0,2.38464,2.38464,UP,UP
-P,AUDJPY,SELL,NO,-7.86167,0,107.166,107.166,DOWN,DOWN
-P,EURGBP,SELL,NO,-10.13,0,0.83727,0.84778,DOWN,DOWN
-P,USDCAD,BUY,NO,9.48056,0,1.4396,1.4176,UP,UP
-P,USDCHF,SELL,NO,-7.74883,0,0.8552,0.82849,UP,UP
-P,AUDNZD,BUY,NO,6.86611,0,1.22687,1.22687,UP,UP
-P,AUDUSD,SELL,NO,-4.94048,0,0.66122,0.68854,DOWN,DOWN
-P,NZDCAD,SELL,NO,-2.32603,0,0.77698,0.77698,DOWN,DOWN
-P,USDJPY,SELL,NO,-2.9212,0,,,,
-P,CHFJPY,BUY,NO,4.82763,0,,,,
-P,AUDCAD,BUY,NO,4.54009,0,,,,
+P,AUDNZD,SELL,WATCH,-42.8437,0,,,,
+P,GBPNZD,SELL,WATCH,-41.8458,0,2.38464,2.33553,UP,UP
+P,EURNZD,SELL,WATCH,-37.7005,0,1.95007,1.94464,UP,UP
+P,AUDJPY,SELL,WATCH,-34.9268,0,,,,
+P,GBPJPY,SELL,TRADE,-33.9289,0.01,210.587,210.587,DOWN,DOWN
+P,AUDUSD,SELL,WATCH,-37.6143,0,,,,
+P,EURJPY,SELL,TRADE,-29.7836,0.005,175.579,173.366,DOWN,DOWN
+P,GBPUSD,SELL,NO,-36.6164,0,1.30627,1.3503,DOWN,DOWN
+P,EURUSD,SELL,TRADE,-32.4711,0.01,1.08954,1.15635,DOWN,DOWN
+P,NZDCHF,BUY,NO,20.1538,0,,,,
+P,NZDCAD,BUY,NO,22.2099,0,,,,
+P,AUDCAD,SELL,NO,-20.6338,0,0.94438,0.9783,DOWN,DOWN
+P,AUDCHF,SELL,NO,-22.6899,0,,,,
+P,GBPCAD,SELL,NO,-19.6359,0,,,,
+P,GBPCHF,SELL,NO,-21.692,0,1.07984,1.08239,DOWN,UP
+P,EURCAD,SELL,NO,-15.4906,0,1.55743,1.55743,DOWN,DOWN
+P,EURCHF,SELL,NO,-17.5467,0,0.92851,0.90715,UP,UP
+P,CHFJPY,SELL,NO,-12.2369,0,,,,
+P,CADJPY,SELL,NO,-14.293,0,,,,
+P,USDCHF,BUY,NO,14.9244,0,,,,
+P,USDCAD,BUY,NO,16.9805,0,,,,
+P,NZDUSD,BUY,NO,5.22939,0,,,,
+P,NZDJPY,BUY,NO,7.91688,0,,,,
+P,EURAUD,BUY,NO,5.14318,0,1.63101,1.63101,UP,UP
+P,USDJPY,BUY,NO,2.68749,0,,,,
+P,EURGBP,BUY,NO,4.14531,0,,,,
+P,GBPAUD,BUY,NO,0.99787,0,1.9548,1.88578,UP,UP
+P,CADCHF,SELL,NO,-2.05612,0,,,,
