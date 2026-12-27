@@ -420,26 +420,24 @@ public:
          fromWindow = false;
          Begin(-old, i0);
          evTurn = true;
-         if(i0 < i)
+         // v3.9c (27-Dec): re-mark from i0 bar by bar on EVERY turn (v3.9b did this only for the Daily-start relink),
+         // so a trend change inside the re-marked stretch is not missed (AUDCHF Apr 2025-Apr 2026 case).
+         // After a nested turn, re-mark again from its own start point.
+         int k = i0 + 1, guard = 0, gmax = 20 * (i - i0) + 100;
+         while(k <= i && guard < gmax)
          {
-            if(rel)
+            guard++;
+            Walk(k, k);
+            if(Ended(k))
             {
-               // v3.9b (22-Dec): re-mark from the Daily start candle bar by bar, so every trend change in between
-               // follows the normal rules (no second jump back to the Daily start)
-               for(int k = i0 + 1; k <= i; k++)
-               {
-                  Walk(k, k);
-                  if(Ended(k))
-                  {
-                     int o2 = trend, j0 = topIdx;
-                     fromWindow = false;
-                     Begin(-o2, j0);
-                     evTurn = true;
-                     if(j0 < k) Walk(j0 + 1, k);
-                  }
-               }
+               int o2 = trend, j0 = topIdx;
+               fromWindow = false;
+               Begin(-o2, j0);
+               evTurn = true;
+               k = j0 + 1;
+               continue;
             }
-            else Walk(i0 + 1, i);
+            k++;
          }
       }
    }

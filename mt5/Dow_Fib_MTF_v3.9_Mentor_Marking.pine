@@ -12,7 +12,7 @@
 //  8. v3.9: optional Daily trend start date in the inputs; marking starts from that top / bottom.
 //  9. v3.9: 1H pullback must reach the min retracement (38.2%) with a candle CLOSE, not only a wick.
 // 10. v3.9: when the 4H / 1H trend turns back with the Daily, its marking starts again from the Daily start candle.
-indicator("Dow Fib Structure MTF - Mentor Marking", shorttitle = "Dow Fib MTF v3.9b", overlay = true, max_lines_count = 500, max_labels_count = 500)
+indicator("Dow Fib Structure MTF - Mentor Marking", shorttitle = "Dow Fib MTF v3.9c", overlay = true, max_lines_count = 500, max_labels_count = 500)
 
 // ═══════════════════════════ INPUTS ═══════════════════════════
 gQ = "QUICK FIB"
@@ -545,22 +545,22 @@ method process(Eng e, int i) =>
         if rel
             i0 := e.linkAt
         e.turnTo(old, i0)
-        if i0 < i
-            if rel
-                // v3.9b (22-Dec): re-mark from the Daily start candle bar by bar, so every trend change
-                // in between follows the normal rules (no second jump back to the Daily start)
-                int k = i0 + 1
-                while k <= i
-                    e.walk(k, k)
-                    if e.ended(k)
-                        int o2 = e.trend
-                        int j0 = e.topIdx
-                        e.turnTo(o2, j0)
-                        if j0 < k
-                            e.walk(j0 + 1, k)
-                    k += 1
+        // v3.9c (27-Dec): re-mark from i0 bar by bar on EVERY turn (v3.9b did this only for the Daily-start
+        // relink), so a trend change inside the re-marked stretch is not missed. After a nested turn,
+        // re-mark again from its own start point.
+        int k     = i0 + 1
+        int guard = 0
+        int gmax  = 20 * (i - i0) + 100
+        while k <= i and guard < gmax
+            guard += 1
+            e.walk(k, k)
+            if e.ended(k)
+                int o2 = e.trend
+                int j0 = e.topIdx
+                e.turnTo(o2, j0)
+                k := j0 + 1
             else
-                e.walk(i0 + 1, i)
+                k += 1
     e.trimCur()
 
 // begin at bar i and mark everything after it
