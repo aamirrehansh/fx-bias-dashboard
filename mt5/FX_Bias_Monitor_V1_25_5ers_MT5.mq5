@@ -157,7 +157,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.38"
+#property version   "1.39"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -228,6 +228,9 @@ input double FlipRiskPct       = 0.25;    // 1.18: fixed risk % for FLIP trades 
 input bool   UseCounterTrend   = true;   // 1.29 (Aamir 16-Dec): D1 trend against the bias -> Fib-break on the newest H1 bias-direction swing at RiskLowPct (half band)
 input bool   CounterNewestSwing= false;  // 1.29: also trade the newest bias-direction H1 swing while H1 is still AGAINST the bias (backtest 16-Dec: -0.17R/trade, off)
 input int    FlipCtBroken      = 1;      // 1.32 (Aamir 18-Dec): flip + counter-trend use a trend that changes after this many broken HL / LH (1 = new, 2 = as before)
+input bool   UseD1FibBreak     = true;   // 1.39 (Aamir 27-Dec): Daily Fib-break - D1 pullback touches a level, then a D1 CLOSE back beyond the next level = entry, whatever the H1 Fib says (61.8 touch -> close beyond 50, SL beyond 61.8)
+input double D1FBZoneMin       = 50.0;   // 1.39: Daily pullback must reach this level first (50 touch -> close beyond 38.2; 61.8 touch -> close beyond 50); 78.6 touch = late
+input int    D1FBMaxAgeH1      = 12;     // 1.39: take a Daily trigger up to N H1 bars after that D1 close (day-open cooling / news waits)
 input bool   UseGoldenTrade    = true;   // 1.34 (Aamir 21-Dec): mentor golden trade - FIRST sweep of a Daily HL / LH + strong engulfing H1 close back, AGAINST the D1 trend, with the bias, LOW (half) band
 input double GoldenTP_R        = 2.0;    // 1.34: golden trade TP in R (backtest: 2R counter-trend +0.10R/trade)
 input double GoldenBodyATR     = 1.0;    // 1.34: engulfing close-back candle body >= this x H1 ATR(14)
@@ -1818,6 +1821,19 @@ void AutoTrade()
       if(!fbOK && !ct) fbNote="D1 "+TrendTxt(d1.Trend())+" (2 broken), flip only";
       int fsh=(((fbOK && UseFibBreakTrigger) || ct) ? FibBreak(p.sym,PERIOD_H1,LH,buy,H1ZoneMin,(FibBreakShallow ? MathMax(H1ZoneMax,FibBreakLatePct) : H1ZoneMax),fbSl,fbAt,fbNote) : 0);
       if(fsh>0 && (sh<=0 || fsh<sh)){ sh=fsh; at=fbAt; kind="FIBBREAK"; }     // the more recent trigger wins
+      string dfNote="";
+      if(fbOK && UseD1FibBreak && LD.ok)                                          // 1.39 Daily Fib-break (H1 Fib level not needed)
+      {
+         double dSl=0, dAt=0;
+         int dsh=FibBreak(p.sym,PERIOD_D1,LD,buy,D1FBZoneMin,FibBreakLatePct,dSl,dAt,dfNote);
+         if(dsh>0)
+         {
+            datetime dClose=(dsh>=2 ? iTime(p.sym,PERIOD_D1,dsh-1) : iTime(p.sym,PERIOD_D1,0));   // the D1 trigger candle's close = next day open
+            int hsh=iBarShift(p.sym,PERIOD_H1,dClose,false)+1;                    // as an H1 shift: the H1 bar that closed at that day open
+            if(hsh>=1 && hsh<=D1FBMaxAgeH1 && (sh<=0 || hsh<sh)){ sh=hsh; at=dAt; kind="D1FIB"; fbSl=dSl; }
+            else if(hsh>D1FBMaxAgeH1) dfNote=StringFormat("D1 trigger %s too old",TimeToString(dClose,TIME_DATE));
+         }
+      }
       string flNote="";
       if(flipOK && !ct)                                                           // 1.18 H1 flip + Alligator (1.32: 1-broken engines)
       {
@@ -1831,6 +1847,7 @@ void AutoTrade()
          string w="";
          if(UseEngulfTrigger && fbOK) w=note;
          if(UseFibBreakTrigger) w+=(w!="" ? "; " : "")+fbNote;
+         if(UseD1FibBreak && fbOK && dfNote!="") w+=(w!="" ? "; " : "")+"D1: "+dfNote;
          if(UseFlipTrigger) w+=(w!="" ? "; " : "")+"flip: "+flNote;
          if(UseGoldenTrade && !fbOK) w+=(w!="" ? "; " : "")+"golden: "+gtTx;
          TradeNote(p.pair,"waiting: "+w); continue;
@@ -1839,7 +1856,7 @@ void AutoTrade()
       datetime trigT=iTime(p.sym,PERIOD_H1,sh);
       string trigKey=TrGv(p.pair,"t");
       if(GlobalVariableCheck(trigKey) && (datetime)GlobalVariableGet(trigKey)==trigT){ TradeNote(p.pair,"trigger already used"); continue; }
-      if(sh>TriggerMaxAgeBars){ TradeNote(p.pair,StringFormat("trigger %s too old (%d bars)",TimeToString(trigT),sh)); continue; }
+      if(sh>(kind=="D1FIB" ? D1FBMaxAgeH1 : TriggerMaxAgeBars)){ TradeNote(p.pair,StringFormat("trigger %s too old (%d bars)",TimeToString(trigT),sh)); continue; }
       string why="";
       if(InCooling(p.sym)){ TradeNote(p.pair,"TRIGGER, waiting: spread cooling after day/week open"); retry=true; continue; }
       if(NewsNear(p.pair,why)){ TradeNote(p.pair,"TRIGGER, waiting: High news "+why); retry=true; continue; }
@@ -1847,7 +1864,7 @@ void AutoTrade()
       MqlTick tk; if(!SymbolInfoTick(p.sym,tk)){ retry=true; continue; }
       double px=(buy ? tk.ask : tk.bid);
       double hRet=RetOf(LH,buy,(buy?tk.bid:tk.ask));
-      if(kind!="FLIP" && kind!="GOLDEN" && (hRet<0 || hRet>100)){ TradeNote(p.pair,StringFormat("TRIGGER but price left the H1 leg (%.0f%%)",hRet)); continue; }
+      if(kind!="FLIP" && kind!="GOLDEN" && kind!="D1FIB" && (hRet<0 || hRet>100)){ TradeNote(p.pair,StringFormat("TRIGGER but price left the H1 leg (%.0f%%)",hRet)); continue; }
       double dRet=(LD.ok ? RetOf(LD,buy,(buy?tk.bid:tk.ask)) : 0);
       if(!ct && dRet>100){ TradeNote(p.pair,StringFormat("D1 retracement %.0f%% (beyond 100)",dRet)); continue; }
       bool full=(!ct && dRet>=D1ZoneMin && dRet<=D1ZoneMax);                      // 1.29: counter-trend is always the LOW (half) band
@@ -1859,13 +1876,14 @@ void AutoTrade()
       string bandTx=(kind=="FLIP" ? "FLIP" : (full?"FULL":"LOW"));
       int dg=(int)SymbolInfoInteger(p.sym,SYMBOL_DIGITS);
       double atr=h1.Atr(); if(atr<=0) atr=0;
-      double slRef=(kind=="FIBBREAK" ? fbSl : (kind=="FLIP" ? h1b.FailLevel() : (buy ? LH.lo : LH.hi)));
+      double slRef=((kind=="FIBBREAK" || kind=="D1FIB") ? fbSl : (kind=="FLIP" ? h1b.FailLevel() : (buy ? LH.lo : LH.hi)));
       if(kind=="FLIP" && FlipSwingBars>0)                                          // 1.19: flip SL at the 10-candle swing
       {
          int ix=(buy ? DFLowest(p.sym,PERIOD_H1,FlipSwingBars+1,sh) : DFHighest(p.sym,PERIOD_H1,FlipSwingBars+1,sh));
          if(ix>=0) slRef=(buy ? DFLow(p.sym,PERIOD_H1,ix) : DFHigh(p.sym,PERIOD_H1,ix));
       }   // 1.17 Fib-break: beyond the Fib level past the deepest point; 1.18 flip: beyond the new H1 trend-fails level
-      if(kind=="FIBBREAK" && (buy ? tk.bid<=fbSl : tk.ask>=fbSl)){ TradeNote(p.pair,"FIB-BREAK trigger but price is back beyond its SL level"); continue; }
+      if((kind=="FIBBREAK" || kind=="D1FIB") && (buy ? tk.bid<=fbSl : tk.ask>=fbSl)){ TradeNote(p.pair,"FIB-BREAK trigger but price is back beyond its SL level"); continue; }
+      if(kind=="D1FIB"){ double da=d1.Atr(); if(da>0) atr=da; }                   // 1.39: Daily trigger -> SL buffer in D1 ATR
       double sl=(buy ? slRef-SLBufferATR*atr : slRef+SLBufferATR*atr+(tk.ask-tk.bid));
       sl=NormalizeDouble(sl,dg);
       if(kind=="GOLDEN")                                                          // 1.33: SL beyond the sweep extreme + buffer, min distance
@@ -1892,7 +1910,7 @@ void AutoTrade()
       double tpR=(kind=="GOLDEN" ? GoldenTP_R : TP_R);                            // 1.34: golden trade TP 2R
       double tpDist=(tpR*lossLot+CommissionPerLot)/(tvp/ts)*1.0;
       double tp=NormalizeDouble(buy ? px+tpDist : px-tpDist,dg);
-      string cmt=StringFormat("FXBM %s %s %s %s",p.pair,bandTx,(ct?"CT":(kind=="FIBBREAK"?"FB":(kind=="FLIP"?"FL":(kind=="GOLDEN"?"GT":"EG")))),StringSubstr(gWeekId,5));
+      string cmt=StringFormat("FXBM %s %s %s %s",p.pair,bandTx,(ct?"CT":(kind=="FIBBREAK"?"FB":(kind=="FLIP"?"FL":(kind=="GOLDEN"?"GT":(kind=="D1FIB"?"DF":"EG"))))),StringSubstr(gWeekId,5));
       if(live!="") cmt+=(live=="ADD" ? " AD" : " SW");                            // 1.31 live pick tag (after the week, parsers unchanged)
       string hw="";
       if(HedgeBlocked(p.sym,buy,hw))                                              // 1.24b no-hedge guard (any magic / manual)
