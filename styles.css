@@ -40,6 +40,9 @@ nav.tabs button .badge{display:inline-block;min-width:18px;padding:0 5px;margin-
 main{max-width:1400px;margin:0 auto;padding:16px}
 .grid{display:grid;gap:16px}
 .g2{grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr))}
+/* 27-Dec (Aamir): Alerts | Currency strength row - give the strength table room so it needs no sideways scroll; stack when narrow */
+.g2cs{grid-template-columns:minmax(0,1fr)}
+@media (min-width:2100px){.g2cs{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}}
 .g4{grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr))}
 
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;min-width:0}

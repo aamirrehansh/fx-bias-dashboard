@@ -445,7 +445,7 @@
         ${r && r.path.length > 1 ? `<div style="margin-top:6px">${spark(r.path.map((x) => x.v), 260, 26)}</div>` : ""}
         <div class="meta">${liveGate(w, p)}${p.timing && p.timing !== "-" ? `<div class="mut" style="font-size:11px">${esc(p.timing)}</div>` : ""}</div></div>`;
     }).join("") || `<div class="empty">No shortlisted pairs this week.</div>`}</div></section>`;
-    h += `<div class="grid g2" style="margin-top:16px">${card("Alerts", "Shortlisted pairs whose score or bias changed after news releases", ab, state.live ? "" : "Live alerts need the MT5 monitor EA running (see About). Without it, this shows saved intra-week updates only.")}`;
+    h += `<div class="grid g2 g2cs" style="margin-top:16px">${card("Alerts", "Shortlisted pairs whose score or bias changed after news releases", ab, state.live ? "" : "Live alerts need the MT5 monitor EA running (see About). Without it, this shows saved intra-week updates only.")}`;
     h += card("Currency strength", "Live score vs the Sunday plan, and last week", `<div class="tw"><table><thead><tr><th>#</th><th>CCY</th><th class="r">${state.live && state.live.week === w.id ? "Live" : "Score"}</th><th>Strength</th><th class="r">Sunday</th><th class="r">Δ since Sun</th><th class="r">Last wk</th><th>Fund Bias</th></tr></thead><tbody>${cs.map((c, i) => {
       const lw = pw && (pw.currencies || []).find((x) => x.ccy === c.ccy);
       const su = (w.currencies || []).find((x) => x.ccy === c.ccy), sun = su && isNum(su.strength) ? su.strength : null, dv = isNum(sun) && isNum(c.strength) ? c.strength - sun : null;
