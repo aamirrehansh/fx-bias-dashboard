@@ -579,14 +579,58 @@
   function vAutoTrade(w) {
     if (!OWNER) { const F = state.live5 && state.live5.autoTrade ? state.live5 : null;
       return F && F.at && Date.now() - new Date(F.at).getTime() < 3 * 86400e3 ? publicTradeBlock(w, F.autoTrade, F.at) : ""; }
-    const L = state.live;
-    if (!L || L.week !== w.id || !L.autoTrade) return "";
+    const L = state.live, mcB = mentorCallsBlock();
+    if (!L || L.week !== w.id || !L.autoTrade) return mcB;
     const F = state.live5 && state.live5.autoTrade ? state.live5 : null;
     const fresh = F && F.at && Date.now() - new Date(F.at).getTime() < 3 * 86400e3;
     const T = state.liveF && state.liveF.autoTrade ? state.liveF : null; // 3-Dec: FTMO $100K demo, trend-mode forward test (EA V1.20)
     const freshT = T && T.at && Date.now() - new Date(T.at).getTime() < 3 * 86400e3;
     const ewB = (state.liveEW || []).filter((E) => E.at && Date.now() - new Date(E.at).getTime() < 3 * 86400e3).map((E) => autoTradeBlock(w, E.autoTrade, E.at, false, false, E.ew || {})).join("");
-    return autoTradeBlock(w, L.autoTrade, L.at, true) + (fresh ? autoTradeBlock(w, F.autoTrade, F.at, false) : "") + (freshT ? autoTradeBlock(w, T.autoTrade, T.at, false, true) : "") + ewB;
+    return mcB + autoTradeBlock(w, L.autoTrade, L.at, true) + (fresh ? autoTradeBlock(w, F.autoTrade, F.at, false) : "") + (freshT ? autoTradeBlock(w, T.autoTrade, T.at, false, true) : "") + ewB;
+  }
+  // 27-Dec (Aamir): temporary owner-only monitor of the mentor's trade calls (TradeCalls EA), each with an H1 chart
+  const mcDp = (p) => (String(p).endsWith("JPY") ? 3 : 5);
+  function mentorCallsBlock() {
+    const FS = (state.liveTC || []).filter((F) => F && F.at && Date.now() - new Date(F.at).getTime() < 7 * 86400e3);
+    if (!FS.length) return "";
+    const tagOf = (c) => { const t = c.trade; if (t) return t.open ? ["up", "OPEN"] : [t.profit >= 0 ? "up" : "dn", t.profit >= 0 ? "TP" : "SL"]; return ({ waiting: ["", "WAITING"], armed: ["info", "ARMED"], trigger: ["up", "TRIGGER"], cancelled: ["dn", "CANCELLED"], expired: ["", "EXPIRED"], traded: ["up", "TRADED"] })[c.state] || ["", String(c.state || "").toUpperCase()]; };
+    const at = (t) => new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" });
+    const blocks = FS.map((F, fi) => { const rows = (F.calls || []).map((c, ci) => { const dp = mcDp(c.pair), g = tagOf(c), t = c.trade;
+        const tr = t ? `<div class="mut" style="font-size:12px">${t.open ? "Open" : "Closed"} @${(+t.price).toFixed(dp)} · SL ${(+t.sl).toFixed(dp)} · TP ${(+t.tp).toFixed(dp)} · ${(+t.lots).toFixed(2)} lots · <span class="${t.profit >= 0 ? "up" : "dn"}">${sg(t.profit, 2)}</span>${t.exit ? ` · exit ${(+t.exit).toFixed(dp)}` : ""}</div>` : "";
+        return `<tr><td class="ccy">${esc(c.pair)}<div><button class="tag info relbtn" data-mc="${fi}|${ci}" title="H1 chart of this call">chart ›</button></div></td><td><span class="tag ${c.side === "BUY" ? "up" : "dn"}">${esc(c.side)}</span></td><td class="r b">${(+c.entry).toFixed(dp)}</td><td class="r">${(+c.arm).toFixed(dp)}</td><td class="r dn">${(+c.sl).toFixed(dp)}</td><td class="r mut">${+c.cancel ? (+c.cancel).toFixed(dp) : "–"}</td><td><span class="tag ${g[0]}">${g[1]}</span><div class="mut" style="font-size:12px">${esc(c.note || "")}</div>${tr}</td></tr>`; }).join("");
+      return `<div style="margin-top:8px"><b>${esc(F.account || "")}</b> <span class="mut" style="font-size:12px">risk ${f(F.risk, 2)}% · TP ${f(F.tpR, 1)}R · updated ${esc(at(F.at))} PKT</span>
+        <div class="tw"><table><thead><tr><th>Pair</th><th>Side</th><th class="r">Entry (H1 close)</th><th class="r">Arm</th><th class="r">SL level</th><th class="r">Cancel</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div></div>`; }).join("");
+    return card("Mentor calls", "Temporary: the mentor's shared calls. Arm = price must reach this first; entry = H1 close beyond the entry level; SL beyond the SL level + 0.1 H1 ATR; TP 1R", blocks) + `<div style="height:16px"></div>`;
+  }
+  function openMcChart(key) {
+    const [fi, ci] = key.split("|").map(Number), F = (state.liveTC || []).filter((x) => x && x.at && Date.now() - new Date(x.at).getTime() < 7 * 86400e3)[fi];
+    const c = F && (F.calls || [])[ci]; if (!c) return;
+    const ch = (F.charts || []).find((x) => x.pair === c.pair), bars = ch && Array.isArray(ch.bars) ? ch.bars.filter((b) => Array.isArray(b) && b.length >= 5).slice(-100) : [];
+    const dp = mcDp(c.pair), t = c.trade, W = 860, H = 440, padL = 8, padR = 150, padT = 14, padB = 26;
+    const lines = [["Entry", +c.entry, "#6ea8ff"], ["Arm", +c.arm, "#f5c542"], ["SL level", +c.sl, "#ff5c7a"]].concat(+c.cancel ? [["Cancel", +c.cancel, "#9aa3b2"]] : []).concat(t ? [["Fill", +t.price, "#ffffff"], ["SL", +t.sl, "#ff5c7a"], ["TP", +t.tp, "#22d37f"]] : []).filter((x) => isNum(x[1]) && x[1]);
+    let svg = `<p class="mut">No H1 bars yet.</p>`;
+    if (bars.length) {
+      let lo = Math.min(...bars.map((b) => b[3])), hi = Math.max(...bars.map((b) => b[2]));
+      lines.forEach((x) => { lo = Math.min(lo, x[1]); hi = Math.max(hi, x[1]); });
+      const m = (hi - lo) * 0.05 || 1e-4; lo -= m; hi += m;
+      const n = bars.length, cw = (W - padL - padR) / (n + 6), y = (v) => padT + (hi - v) / (hi - lo) * (H - padT - padB);
+      let g = "";
+      bars.forEach((b, i) => { const x = padL + i * cw + cw / 2, up = b[4] >= b[1], col = up ? "var(--up)" : "var(--dn)";
+        g += `<line x1="${x}" x2="${x}" y1="${y(b[2])}" y2="${y(b[3])}" stroke="${col}"/><rect x="${x - cw * 0.35}" y="${Math.min(y(b[1]), y(b[4]))}" width="${cw * 0.7}" height="${Math.max(1, Math.abs(y(b[1]) - y(b[4])))}" fill="${col}"/>`; });
+      const LB = []; lines.forEach((x) => { const o = LB.find((q) => Math.abs(q[1] - x[1]) < 1e-9); if (o) o[0] += " / " + x[0]; else LB.push(x.slice()); });   // same price: one line, joined label
+      LB.sort((a2, b2) => b2[1] - a2[1]); let lastY = -1e9;
+      LB.forEach((x) => { const yy = y(x[1]), ty = Math.max(yy + 4, lastY + 13); lastY = ty; g += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" stroke="${x[2]}" stroke-dasharray="5 4"/><text x="${W - padR + 4}" y="${ty}" fill="${x[2]}" font-size="11">${esc(x[0])} ${x[1].toFixed(dp)}</text>`; });
+      if (t && t.t0) { const k = bars.findIndex((b) => b[0] * 1000 >= new Date(t.t0).getTime()); if (k >= 0) { const x = padL + k * cw + cw / 2; g += `<line x1="${x}" x2="${x}" y1="${padT}" y2="${H - padB}" stroke="#ffffff" stroke-opacity=".35"/>`; } }
+      const d0 = new Date(bars[0][0] * 1000), d1 = new Date(bars[n - 1][0] * 1000), dl = (d) => d.toLocaleString("en-GB", { timeZone: "Asia/Karachi", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      g += `<text x="${padL}" y="${H - 8}" fill="var(--mut)" font-size="11">${esc(dl(d0))}</text><text x="${W - padR}" y="${H - 8}" fill="var(--mut)" font-size="11" text-anchor="end">${esc(dl(d1))} PKT</text>`;
+      svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;background:var(--bg);border:1px solid var(--line);border-radius:12px">${g}</svg>`;
+    }
+    $("#drawer .panel").classList.add("wide");
+    $("#drawer .panel").innerHTML = `<button class="iconbtn close" data-close>Close</button>
+      <h2 style="margin:0">${esc(c.pair)} <span class="${c.side === "BUY" ? "up" : "dn"}">${esc(c.side)}</span> <span class="mut" style="font-size:13px">mentor call · ${esc(F.account || "")}</span></h2>
+      <p class="mut" style="margin:6px 0 12px">${esc(c.note || c.state || "")} · H1, last MT5 update ${esc(new Date(F.at).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", hour: "2-digit", minute: "2-digit" }))} PKT</p>${svg}
+      <p class="mut" style="font-size:12px;margin:10px 0 0">Price must reach Arm first, then an H1 candle close beyond Entry opens the trade at the next H1 open. Reaching Cancel first drops the call.</p>`;
+    $("#drawer").classList.add("on");
   }
   // 6-Dec (Aamir): public view = 5ers trades only, with entry / SL / TP and the result in pips. No lots, $, balance or risk.
   const pipsOf = (sym, side, a, b) => (isNum(a) && isNum(b) ? (side === "BUY" ? b - a : a - b) / (String(sym).startsWith("XAU") ? 0.1 : String(sym).slice(0, 6).endsWith("JPY") ? 0.01 : 0.0001) : null);
@@ -1863,6 +1907,7 @@
 
   document.addEventListener("click", (e) => {
     const tc = e.target.closest("[data-tc]"); if (tc) { openTradeChart(tc.dataset.tc); return; }
+    const mc = e.target.closest("[data-mc]"); if (mc) { openMcChart(mc.dataset.mc); return; }
     const t = e.target.closest("[data-chart],[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#btnOwnerSave,#btnOwnerLock,#btnCopyLink,#btnCopyTV,#btnShareLink,#drawer");
     if (!t) return;
     if (t.id === "btnOwnerSave") { const v = ($("#ownerKeyIn") || {}).value; if (v && v.trim()) { LS.set("fx_owner_key", v.trim()); LS.set("fx_nocount", 1); OWNER = true; state.ownerSrc = null; loadLive(); render(); } return; }
@@ -2063,6 +2108,8 @@
     if (!state.nImpact) state.nImpact = LS.get("fx_nimpact", null);
     // 23-Dec (Aamir): Elliott Wave 3 EA (OneRoyal + 5ers) publishes live_ew_oneroyal.json / live_ew_5ers.json (owner view)
     if (OWNER) { const ew = []; for (const [f, k] of [["live_ew_oneroyal.json", "fx_liveEW1"], ["live_ew_5ers.json", "fx_liveEW5"]]) { const j = await fetchLiveFile(f); if (j && j.autoTrade) { LS.set(k, j); ew.push(j); } else { const o = LS.get(k, null); if (o) ew.push(o); } } state.liveEW = ew; } else state.liveEW = [];
+    // 27-Dec (Aamir): mentor trade calls EA (PairPulse TradeCalls 1.01) publishes live_tc_oneroyal.json / live_tc_5ers.json (owner view, temporary)
+    if (OWNER) { const tc = []; for (const [f, k] of [["live_tc_oneroyal.json", "fx_liveTC1"], ["live_tc_5ers.json", "fx_liveTC5"]]) { const j = await fetchLiveFile(f); if (j && Array.isArray(j.calls)) { LS.set(k, j); tc.push(j); } else { const o = LS.get(k, null); if (o) tc.push(o); } } state.liveTC = tc; } else state.liveTC = [];
     if (OWNER && SHOW_FTMO) { const jF = await fetchLiveFile("live_ftmo.json"); if (jF) { state.liveF = jF; LS.set("fx_liveF", jF); } else state.liveF = state.liveF || LS.get("fx_liveF", null); } else state.liveF = null;
     const w = WEEKS.find((x) => x.id === currentWeekId());
     if (w) {
