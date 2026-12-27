@@ -12,7 +12,7 @@
 //  8. v3.9: optional Daily trend start date in the inputs; marking starts from that top / bottom.
 //  9. v3.9: 1H pullback must reach the min retracement (38.2%) with a candle CLOSE, not only a wick.
 // 10. v3.9: when the 4H / 1H trend turns back with the Daily, its marking starts again from the Daily start candle.
-indicator("Dow Fib Structure MTF - Mentor Marking", shorttitle = "Dow Fib MTF v3.9d", overlay = true, max_lines_count = 500, max_labels_count = 500)
+indicator("Dow Fib Structure MTF - Mentor Marking", shorttitle = "Dow Fib MTF v3.9e", overlay = true, max_lines_count = 500, max_labels_count = 500)
 
 // ═══════════════════════════ INPUTS ═══════════════════════════
 gQ = "QUICK FIB"
@@ -20,6 +20,7 @@ fibDir = input.string("Auto (trend)", "Fib direction", options = ["Auto (trend)"
 fibOn  = input.string("Auto (chart timeframe)", "Draw Fib on", options = ["Auto (chart timeframe)", "Daily structure", "4H structure", "1H structure", "None"], group = gQ, tooltip = "Auto: Daily and above use the Daily structure, 4H charts the 4H structure, 1H and lower the 1H structure.")
 fibAnc = input.string("Last confirmed HL / LH", "Fib 100% anchor", options = ["Last confirmed HL / LH", "Newest HL / LH (incl. pending)"], group = gQ, tooltip = "Mentor style: 100% stays on the last confirmed HL until the HH breaks, and 0% sits on the HH. Downtrend mirrors this.")
 showQ  = input.bool(true, "Show the Fib selection at the top of the chart", group = gQ)
+fibPast = input.bool(true, "Price past 100%: Fib on the newest counter swing", group = gQ, tooltip = "27-Dec (Aamir): when the last close is beyond the Fib 100% (the trend still holds because only 1 level broke), the Fib moves to the newest swing against the trend so it covers current price. Uptrend: highest high after the close below 100% -> lowest low since (bearish Fib). Downtrend mirrors it. Auto direction only.")
 
 gS = "Daily trend start"
 useStartIn = input.bool(false, "Start the Daily trend from my date", group = gS, tooltip = "Off: the start is found automatically (shown in the table row 'Since'). On: marking starts from the top (downtrend) or bottom (uptrend) at the date below. Tip: copy the 'Since' date from the table, then move it if you see the start differently. The 4H / 1H marking follows the Daily start.")
@@ -857,6 +858,37 @@ if activeB
     eB.drawPend()
 
 // ═══════════════════════════ FIB + LABELS (last bar) ═══════════════════════════
+// 27-Dec: newest counter swing when price closed beyond the Fib 100%. Returns [ok, hi, lo, x0 time]
+f_past(Eng e, bool up, float a100) =>
+    bool  ok = false
+    float h  = na
+    float l  = na
+    int   x  = na
+    int   last = e.hs.size() - 1
+    int   st = up ? e.legHighIdx : e.legLowIdx
+    if fibPast and not na(a100) and last >= 0 and not na(st) and (up ? e.cs.get(last) < a100 : e.cs.get(last) > a100)
+        int brk = -1
+        for k = st to last
+            if up ? e.cs.get(k) < a100 : e.cs.get(k) > a100
+                brk := k
+                break
+        if brk >= 0
+            // furthest point after the break, then the opposite extreme between the break and it
+            int m = brk
+            for k = brk to last
+                if up ? e.ls.get(k) < e.ls.get(m) : e.hs.get(k) > e.hs.get(m)
+                    m := k
+            int o = brk
+            for k = brk to m
+                if up ? e.hs.get(k) > e.hs.get(o) : e.ls.get(k) < e.ls.get(o)
+                    o := k
+            h := up ? e.hs.get(o) : e.hs.get(m)
+            l := up ? e.ls.get(m) : e.ls.get(o)
+            x := up ? e.hts.get(o) : e.lts.get(o)
+            float c = e.cs.get(last)
+            ok := h > l and c <= h and c >= l
+    [ok, h, l, x]
+
 var array<line>  fibLn = array.new<line>()
 var array<label> fibLb = array.new<label>()
 
@@ -944,6 +976,13 @@ if barstate.islast
                 if ef.ls.get(k) < lo
                     lo := ef.ls.get(k)
                     x0 := ef.lts.get(k)
+        if fibDir == "Auto (trend)"
+            [pOk, pH, pL, pX] = f_past(ef, up, up ? lo : hi)
+            if pOk
+                bull := not up
+                hi := pH
+                lo := pL
+                x0 := pX
         array<string> parts = str.split(fibLv, ",")
         array<color>  pal   = array.from(#9598A1, #F23645, #FF9800, #4CAF50, #089981, #2196F3, #9598A1, #9C27B0, #00BCD4)
         int n = parts.size()
@@ -973,6 +1012,12 @@ if showQ and barstate.islast
         bool   qn = fibAnc == "Newest HL / LH (incl. pending)" and not na(qe.pend) and not qe.pendSweep
         float  qa = qw ? (qn ? qe.pend : qu ? qe.legLow : qe.legHigh) : (qu ? qe.legHigh : qe.legLow)
         string qs = not qw ? (qu ? "latest HH" : "latest LL") : qn ? (qu ? "pending HL" : "pending LH") : qe.anc != qe.ks.last() ? (qu ? "swept low" : "swept high") : qe.ks.size() == 1 ? "trend start" : (qu ? "last HL" : "last LH")
+        if fibDir == "Auto (trend)"
+            [rOk, rH, rL, rX] = f_past(qe, qu, qa)
+            if rOk
+                qb := not qu
+                qa := qu ? rH : rL
+                qs := "newest swing " + (qu ? "high" : "low") + ", price past 100%"
         qt := "FIB: " + qe.name + "  |  " + (qb ? "Bullish" : "Bearish") + (fibDir == "Auto (trend)" ? " (auto)" : " (manual)") + "  |  100% = " + str.tostring(qa, format.mintick) + " (" + qs + ")"
     qTbl.cell(0, 0, qt, text_color = qo ? (qb ? color.teal : color.red) : color.gray, text_size = size.small)
 
