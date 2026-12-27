@@ -483,7 +483,7 @@
         <td class="r">${isNum(c.rsi13) ? `${f(c.rsi13, 0)} / ${f(c.rsi26, 0)} / ${f(c.rsi52, 0)}` : "–"}</td><td class="r">${c.rank ? Math.round(c.rank) : "–"}</td></tr>`;
     }).join("");
     h += `<div style="height:16px"></div>` + card("Currency bias", `Investogenie change sets direction; Latest / Conditional (this week's net) confirm · ${esc((w.sources && w.sources.fundamental) || "")}`,
-      `<div class="tw"><table><thead><tr><th>Currency</th><th class="r">This week</th><th class="r">Last week</th><th class="r">Change</th><th class="r">Investogenie</th><th class="r">Inv. Δ</th><th class="r">Latest net</th><th class="r">Cond net</th><th>Fund Bias</th><th class="r">Seasonality</th><th class="r">Net now</th><th class="r">Net prev</th><th class="r">Net change</th><th class="r">COT RSI 13/26/52</th><th class="r">Rank</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+      `<div class="tw fit"><table><thead><tr><th>Currency</th><th class="r">This week</th><th class="r">Last week</th><th class="r">Change</th><th class="r">Investogenie</th><th class="r">Inv. Δ</th><th class="r">Latest net</th><th class="r">Cond net</th><th>Fund Bias</th><th class="r">Seasonality</th><th class="r">Net now</th><th class="r">Net prev</th><th class="r">Net change</th><th class="r">COT RSI 13/26/52</th><th class="r">Rank</th></tr></thead><tbody>${rows}</tbody></table></div>`,
       "Bias = fundamental (Investogenie change vs last week, confirmed by this week's Latest/Conditional net). COT RSI: 20 or below = crowded short (contrarian bullish), 80 or above = crowded long.");
     return h;
   }

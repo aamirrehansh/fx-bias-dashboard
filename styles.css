@@ -58,6 +58,9 @@ main{max-width:1400px;margin:0 auto;padding:16px}
 
 /* tables */
 .tw{overflow-x:auto;margin:0 -18px;padding:0 18px}
+/* 27-Dec (Aamir): wide tables fit without sideways scroll on desktop - headers wrap, tighter cells */
+.tw.fit thead th{white-space:normal;letter-spacing:.3px;padding:8px 6px;vertical-align:bottom}
+.tw.fit tbody td{padding:9px 6px}
 table{width:100%;border-collapse:collapse;font-size:13px}
 thead th{background:var(--card2);color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.9px;font-weight:700;text-align:left;padding:10px 10px;white-space:nowrap}
 thead th.c,td.c{text-align:center}
