@@ -1,9 +1,16 @@
 //+------------------------------------------------------------------+
-//| PairPulse Elliott Wave 3 EA  5ers                    1.01 (23-Dec-2026) |
+//| PairPulse Elliott Wave 3 EA  5ers                    1.02 (30-Dec-2026) |
 //|                                                                  |
 //| Aamir 23-Dec-2026: trade only the wave 3 entry of his TradingView  |
 //| "Elliott Wave Planner V4" indicator, only on the Sunday weekly    |
 //| bias side when |pair score| > 25, TP 1.5R.                         |
+//| 1.02 (Aamir 30-Dec): rollover SL lift copied from the FX Bias     |
+//| Monitor 1.26 (this EA's own trades): SL off 2h before server       |
+//| midnight Mon-Thu until the day-open cooling, real SL kept in GV    |
+//| FXRS_<ticket>, then put back (closed at market if price is past).  |
+//| Tight pairs EURUSD/USDJPY/GBPUSD keep their SL. Plus the 1.27      |
+//| rollover-wick filter: the first H1 candle after server midnight    |
+//| counts only prev close -> close for the wave swings.               |
 //| 1.01 (Aamir 23-Dec card): live brake - the monitor's LIVE pair     |
 //| score (public live.json) must also be > 25 on the Sunday bias side |
 //| for a NEW entry; open trades are never touched. Stale feed (> 3h   |
@@ -37,7 +44,7 @@
 //| https://api.github.com (Tools > Options > Expert Advisors).        |
 //+------------------------------------------------------------------+
 #property copyright "PairPulse"
-#property version   "1.01"
+#property version   "1.02"
 #include <Trade\Trade.mqh>
 #property strict
 
@@ -70,6 +77,10 @@ input int    MaxOpenTrades  = 4;       // open trades by this EA at once
 input int    WeekOpenCoolMin= 180;     // no new entry in the first N minutes after week open
 input int    DayOpenCoolMin = 120;     // no new entry in the first N minutes after each day open (server)
 input int    NewsBlockMin   = 30;      // no entry within N minutes of High news for either currency (0 = off). No pre-news exit
+input bool   RollSLOff      = true;    // 1.02: take the broker SL off this EA's trades around the daily close (spread spike), put it back after the day-open cooling
+input int    RollSLBeforeMin= 120;     // 1.02: SL comes off this many minutes before server midnight, Mon-Thu; back on DayOpenCoolMin after the open (Mon-Fri)
+input string RollSLSkipPairs= "EURUSD,USDJPY,GBPUSD";   // 1.02: tight-spread pairs that keep their SL through the rollover
+input bool   IgnoreRollWicks= true;    // 1.02: first H1 candle after server midnight counts only prev close -> close for the swings (TradingView-like)
 input double MaxSpreadPctSL = 15.0;    // skip while spread > this % of the SL distance (0 = off)
 input int    FridayCutoffUTC= 16;      // no new entries on Friday from this UTC hour
 input int    SlippagePoints = 20;
@@ -114,6 +125,7 @@ public:
    double   pip;
    int      nb;                 // candles processed
    datetime lastT;              // last processed (closed) H1 candle open time
+   double   lastC;              // 1.02: close of that candle (rollover-wick filter)
    bool     ready;
    double   bh[], bl[];         // rolling high / low of the last 2*SwingLen+1 candles
    datetime bt[];               // and their open times
@@ -123,7 +135,7 @@ public:
 
    void Init(const string p,const string s)
    {
-      pair=p; sym=s; nb=0; lastT=0; ready=false; ArrayResize(bh,0); ArrayResize(bl,0); ArrayResize(bt,0); ArrayResize(sw,0);
+      pair=p; sym=s; nb=0; lastT=0; lastC=0; ready=false; ArrayResize(bh,0); ArrayResize(bl,0); ArrayResize(bt,0); ArrayResize(sw,0);
       CntReset(c[0]); CntReset(c[1]); sg[0].on=false; sg[1].on=false;
       int dg=(int)SymbolInfoInteger(s,SYMBOL_DIGITS);
       pip=SymbolInfoDouble(s,SYMBOL_POINT)*((dg==3 || dg==5) ? 10.0 : 1.0);
@@ -275,7 +287,9 @@ public:
       for(int i=0;i<got;i++)
       {
          if(rt[i].time<=lastT || rt[i].time>=cur) continue;
-         Bar(rt[i].time,rt[i].high,rt[i].low,rt[i].close);
+         double h=rt[i].high, l=rt[i].low;
+         if(IgnoreRollWicks && lastC>0){ MqlDateTime m; TimeToStruct(rt[i].time,m); if(m.hour==0){ h=MathMax(lastC,rt[i].close); l=MathMin(lastC,rt[i].close); } }
+         Bar(rt[i].time,h,l,rt[i].close); lastC=rt[i].close;
       }
       if(!ready){ ready=true; PrintFormat("EW %s: %d H1 candles replayed, buy count stage %d, sell count stage %d",pair,nb,c[0].stage,c[1].stage); }
       return true;
@@ -685,6 +699,93 @@ string ClosedJson()
    }
    return j;
 }
+
+//+------------------------------------------------------------------+
+//| 1.02 rollover SL lift (same rule as FX Bias Monitor 1.26)         |
+//+------------------------------------------------------------------+
+bool RollWindow()
+{
+   MqlDateTime m; TimeToStruct(TimeTradeServer(),m);
+   int mins=m.hour*60+m.min;
+   if(m.day_of_week>=1 && m.day_of_week<=4 && mins>=1440-RollSLBeforeMin) return true;   // before the close, Mon-Thu
+   if(m.day_of_week>=1 && m.day_of_week<=5 && mins<DayOpenCoolMin) return true;           // after the open (cooling)
+   return false;
+}
+bool RollSkip(const string sym)
+{
+   string pr=StringSubstr(sym,0,6); StringToUpper(pr);
+   string lst=","+RollSLSkipPairs+","; StringToUpper(lst); StringReplace(lst," ","");
+   return StringFind(lst,","+pr+",")>=0;
+}
+double RollRealSL(const ulong tk){ string k="FXRS_"+IntegerToString((long)tk); return GlobalVariableCheck(k) ? GlobalVariableGet(k) : 0; }
+void RollSLGuard()
+{
+   if(!RollSLOff) return;
+   bool win=RollWindow();
+   static datetime lastClean=0;
+   for(int i=PositionsTotal()-1;i>=0;i--)
+   {
+      ulong tk=PositionGetTicket(i); if(tk==0 || PositionGetInteger(POSITION_MAGIC)!=TradeMagic) continue;
+      string sym=PositionGetString(POSITION_SYMBOL), pair=StringSubstr(sym,0,6), key="FXRS_"+IntegerToString((long)tk);
+      double sl=PositionGetDouble(POSITION_SL), tp=PositionGetDouble(POSITION_TP);
+      bool buy=(PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY);
+      int dg=Digs(sym);
+      if(!SymbolInfoInteger(sym,SYMBOL_TRADE_MODE)) continue;
+      gTrade.SetExpertMagicNumber((ulong)TradeMagic);
+      gTrade.SetDeviationInPoints(SlippagePoints);
+      if(win)
+      {
+         if(sl<=0 || GlobalVariableCheck(key) || RollSkip(sym)) continue;
+         if(gTrade.PositionModify(tk,0,tp))
+         {
+            GlobalVariableSet(key,sl);
+            PrintFormat("%s %s: SL %s removed for the daily rollover, goes back after the day-open cooling",AccountLabel,pair,DoubleToString(sl,dg));
+            gLastPublish=0;
+         }
+         else PrintFormat("RollSL %s: SL removal failed %u %s",pair,gTrade.ResultRetcode(),gTrade.ResultRetcodeDescription());
+      }
+      else if(GlobalVariableCheck(key))
+      {
+         double real=NormalizeDouble(GlobalVariableGet(key),dg);
+         if(sl>0){ GlobalVariableDel(key); continue; }          // SL already set again (by hand): leave it
+         MqlTick t; if(!SymbolInfoTick(sym,t)) continue;
+         double stops=SymbolInfoInteger(sym,SYMBOL_TRADE_STOPS_LEVEL)*SymbolInfoDouble(sym,SYMBOL_POINT);
+         bool past=(buy ? t.bid<=real+stops : t.ask>=real-stops);
+         if(past)
+         {
+            if(gTrade.PositionClose(tk))
+            {
+               GlobalVariableDel(key);
+               Queue(StringFormat("%s %s closed at market after the rollover: price %s already past the SL %s",AccountLabel,pair,DoubleToString(buy?t.bid:t.ask,dg),DoubleToString(real,dg)));
+               gLastPublish=0;
+            }
+            else PrintFormat("RollSL %s: close failed %u %s",pair,gTrade.ResultRetcode(),gTrade.ResultRetcodeDescription());
+         }
+         else if(gTrade.PositionModify(tk,real,tp))
+         {
+            GlobalVariableDel(key);
+            PrintFormat("%s %s: SL %s back on after the rollover",AccountLabel,pair,DoubleToString(real,dg));
+            gLastPublish=0;
+         }
+         else PrintFormat("RollSL %s: SL restore failed %u %s, retrying",pair,gTrade.ResultRetcode(),gTrade.ResultRetcodeDescription());
+      }
+   }
+   if(TimeGMT()-lastClean>3600)   // drop keys of this EA's trades that have closed
+   {
+      lastClean=TimeGMT();
+      for(int g=GlobalVariablesTotal()-1;g>=0;g--)
+      {
+         string nm=GlobalVariableName(g); if(StringFind(nm,"FXRS_")!=0) continue;
+         ulong tk=(ulong)StringToInteger(StringSubstr(nm,5));
+         if(PositionSelectByTicket(tk)) continue;
+         if(HistorySelectByPosition(tk) && HistoryDealsTotal()>0)
+         {
+            ulong d=HistoryDealGetTicket(0);
+            if(d>0 && HistoryDealGetInteger(d,DEAL_MAGIC)==TradeMagic) GlobalVariableDel(nm);
+         }
+      }
+   }
+}
 string TradesJson()
 {
    string j="{\"account\":\""+JsonEsc(AccountLabel)+"\",\"role\":\"EW\",\"on\":"+(AutoTradeOn?"true":"false")+",\"full\":"+D2S(RiskPct,2)+",\"low\":"+D2S(RiskPct,2)+",\"magic\":"+IntegerToString(TradeMagic)+",\"opened\":[";
@@ -699,7 +800,7 @@ string TradesJson()
       string sym=PositionGetString(POSITION_SYMBOL); int dg=Digs(sym);
       j+=StringFormat("%s{\"sym\":\"%s\",\"side\":\"%s\",\"lots\":%s,\"open\":%s,\"sl\":%s,\"tp\":%s,\"now\":%s,\"pl\":%s,\"since\":\"%s\",\"comment\":\"%s\"}",(n?",":""),sym,
                       (PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY?"BUY":"SELL"),DoubleToString(PositionGetDouble(POSITION_VOLUME),2),
-                      DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN),dg),DoubleToString(PositionGetDouble(POSITION_SL),dg),DoubleToString(PositionGetDouble(POSITION_TP),dg),
+                      DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN),dg),DoubleToString(PositionGetDouble(POSITION_SL)>0 ? PositionGetDouble(POSITION_SL) : RollRealSL(tk),dg),DoubleToString(PositionGetDouble(POSITION_TP),dg),
                       DoubleToString(PositionGetDouble(POSITION_PRICE_CURRENT),dg),DoubleToString(PositionGetDouble(POSITION_PROFIT)+PositionGetDouble(POSITION_SWAP),2),
                       IsoUtc((datetime)PositionGetInteger(POSITION_TIME)-ServerOffset()),JsonEsc(PositionGetString(POSITION_COMMENT)));
       n++;
@@ -751,7 +852,7 @@ string BuildJson()
 {
    string tr=""; int a=MathMax(0,ArraySize(gEwTrades)-60);
    for(int i=a;i<ArraySize(gEwTrades);i++) tr+=(i>a?",":"")+gEwTrades[i];
-   return "{\"week\":\""+gWeekId+"\",\"role\":\"EW\",\"account\":\""+JsonEsc(AccountLabel)+"\",\"at\":\""+IsoUtc(TimeGMT())+"\",\"source\":\"PairPulse EW Wave3 1.01\",\"autoTrade\":"+TradesJson()+
+   return "{\"week\":\""+gWeekId+"\",\"role\":\"EW\",\"account\":\""+JsonEsc(AccountLabel)+"\",\"at\":\""+IsoUtc(TimeGMT())+"\",\"source\":\"PairPulse EW Wave3 1.02\",\"autoTrade\":"+TradesJson()+
           ",\"ew\":{\"risk\":"+D2S(RiskPct,2)+",\"tpR\":"+D2S(TP_R,2)+",\"scoreMin\":"+D2S(ScoreMin,1)+",\"liveBrake\":"+(LiveFresh()?"true":"false")+",\"maxDayPct\":"+D2S(MaxDailyExposurePct,2)+",\"dayRisk\":"+D2S(gDayRisk,2)+",\"dayLimit\":"+D2S(gDayLimit,2)+
           ",\"trades\":["+tr+"],\"charts\":["+ChartsJson()+"]}}";
 }
@@ -817,7 +918,7 @@ int OnInit()
    for(int j=0;j<28;j++){ gLive[j]=EMPTY_VALUE; string s=ResolveSymbol(PAIRS[j]); gEW[j].Init(PAIRS[j],s); if(s=="") PrintFormat("EW: symbol %s not found",PAIRS[j]); }
    LoadEwTrades();
    LoadPlan();
-   PrintFormat("PairPulse EW Wave3 1.01 %s: risk %.2f%%, TP %.1fR, |score| > %.0f, daily exposure cap %s, magic %I64d",AccountLabel,RiskPct,TP_R,ScoreMin,(MaxDailyExposurePct>0 ? DoubleToString(MaxDailyExposurePct,1)+"%" : "off"),TradeMagic);
+   PrintFormat("PairPulse EW Wave3 1.02 %s: risk %.2f%%, TP %.1fR, |score| > %.0f, daily exposure cap %s, magic %I64d",AccountLabel,RiskPct,TP_R,ScoreMin,(MaxDailyExposurePct>0 ? DoubleToString(MaxDailyExposurePct,1)+"%" : "off"),TradeMagic);
    EventSetTimer(30);
    OnTimer();
    return(INIT_SUCCEEDED);
@@ -828,6 +929,7 @@ void OnTimer()
 {
    if(TimeGMT()-gLastPlan >= PlanRefreshMin*60) LoadPlan();
    LoadLive();
+   RollSLGuard();   // 1.02
    bool newBar=false;
    for(int j=0;j<28;j++)
    {
@@ -839,7 +941,7 @@ void OnTimer()
    if(newBar || (gRetryAt>0 && TimeGMT()>=gRetryAt) || ArraySize(gTradeStat)==0) AutoTrade();
    if(MaxDailyExposurePct>0){ double ds=0; int ns=0; gDayRisk=DayExposure(ds,ns); gDayLimit=ds*MaxDailyExposurePct/100.0; }
    WriteLive();
-   string s=StringFormat("PairPulse EW Wave3 1.01 %s | risk %.2f%% TP %.1fR | %s",AccountLabel,RiskPct,TP_R,gWeekLabel);
+   string s=StringFormat("PairPulse EW Wave3 1.02 %s | risk %.2f%% TP %.1fR | %s",AccountLabel,RiskPct,TP_R,gWeekLabel);
    if(MaxDailyExposurePct>0) s+=StringFormat(" | day exposure %.2f / %.2f",gDayRisk,gDayLimit);
    for(int i=0;i<ArraySize(gTradeStat);i++) s+="\n"+gTradeStat[i];
    Comment(s);
