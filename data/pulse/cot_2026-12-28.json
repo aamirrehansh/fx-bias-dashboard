@@ -1,0 +1,97 @@
+[
+ {
+  "report": "2026-12-28",
+  "prev": "2026-12-21",
+  "at": "2026-12-30T21:00:47Z",
+  "rows": {
+   "USD": {
+    "cotPrev": 18371.0,
+    "cotCurr": 17927.0,
+    "cotChg": -444.0,
+    "cotDir": "DECREASING",
+    "rsi52": 84.189,
+    "rsi26": 62.429,
+    "rsi13": 93.298,
+    "rsiExtreme": null,
+    "cotReversal": null
+   },
+   "EUR": {
+    "cotPrev": -83079.0,
+    "cotCurr": -85679.0,
+    "cotChg": -2600.0,
+    "cotDir": "DECREASING",
+    "rsi52": 21.329,
+    "rsi26": 49.669,
+    "rsi13": 87.903,
+    "rsiExtreme": null,
+    "cotReversal": null
+   },
+   "GBP": {
+    "cotPrev": -20938.0,
+    "cotCurr": -8437.0,
+    "cotChg": 12501.0,
+    "cotDir": "INCREASING",
+    "rsi52": 100.0,
+    "rsi26": 100.0,
+    "rsi13": 100.0,
+    "rsiExtreme": "TOP",
+    "cotReversal": null
+   },
+   "JPY": {
+    "cotPrev": 17512.0,
+    "cotCurr": 466.0,
+    "cotChg": -17046.0,
+    "cotDir": "DECREASING",
+    "rsi52": 54.062,
+    "rsi26": 54.062,
+    "rsi13": 0.0,
+    "rsiExtreme": null,
+    "cotReversal": null
+   },
+   "CHF": {
+    "cotPrev": -21578.0,
+    "cotCurr": -20361.0,
+    "cotChg": 1217.0,
+    "cotDir": "INCREASING",
+    "rsi52": 58.518,
+    "rsi26": 50.409,
+    "rsi13": 17.013,
+    "rsiExtreme": null,
+    "cotReversal": null
+   },
+   "CAD": {
+    "cotPrev": -138684.0,
+    "cotCurr": -141473.0,
+    "cotChg": -2789.0,
+    "cotDir": "DECREASING",
+    "rsi52": 17.478,
+    "rsi26": 25.68,
+    "rsi13": 0.0,
+    "rsiExtreme": null,
+    "cotReversal": null
+   },
+   "AUD": {
+    "cotPrev": -99527.0,
+    "cotCurr": -99802.0,
+    "cotChg": -275.0,
+    "cotDir": "DECREASING",
+    "rsi52": 31.436,
+    "rsi26": 55.169,
+    "rsi13": 80.315,
+    "rsiExtreme": null,
+    "cotReversal": null
+   },
+   "NZD": {
+    "cotPrev": -45021.0,
+    "cotCurr": -43524.0,
+    "cotChg": 1497.0,
+    "cotDir": "INCREASING",
+    "rsi52": 28.617,
+    "rsi26": 26.736,
+    "rsi13": 100.0,
+    "rsiExtreme": null,
+    "cotReversal": null
+   }
+  }
+ }
+]
