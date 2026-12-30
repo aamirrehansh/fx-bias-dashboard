@@ -595,7 +595,7 @@
   function vAutoTrade(w) {
     if (!OWNER) { const F = state.live5 && state.live5.autoTrade ? state.live5 : null;
       return F && F.at && Date.now() - new Date(F.at).getTime() < 3 * 86400e3 ? publicTradeBlock(w, F.autoTrade, F.at) : ""; }
-    const L = state.live, mcB = mentorCallsBlock();
+    const L = state.live, mcB = "";   // 30-Dec (Aamir): Mentor calls card removed (mentorCallsBlock kept, unused)
     if (!L || L.week !== w.id || !L.autoTrade) return mcB;
     const F = state.live5 && state.live5.autoTrade ? state.live5 : null;
     const fresh = F && F.at && Date.now() - new Date(F.at).getTime() < 3 * 86400e3;
