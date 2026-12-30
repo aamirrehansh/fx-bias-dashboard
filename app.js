@@ -942,7 +942,17 @@
   }
   function stateTag(s) { if (!s || s === "n/a") return `<span class="mut">–</span>`; return `<span class="tag ${s === "CONFIRM" ? "up" : s === "OPPOSE" ? "dn" : ""}">${esc(s.toLowerCase())}</span>`; }
 
+  // 30-Dec (Aamir): COT is updated after every CFTC release (Wed + Fri) vs the release before it; show the newest one.
+  function cotView(w) {
+    const L = w && w.cotLive;
+    if (!L || !L.rows) return w;
+    const dd = (iso) => { const d = new Date(iso + "T00:00:00Z"); return `${String(d.getUTCDate()).padStart(2, "0")}-${d.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })}-${String(d.getUTCFullYear()).slice(2)}`; };
+    return Object.assign({}, w, { cotLiveNote: `Updated ${dd(L.report)} vs ${dd(L.prev)} (Sunday plan: ${L.sundayReport || "–"})`,
+      currencies: (w.currencies || []).map((c) => Object.assign({}, c, L.rows[c.ccy] || {})),
+      sources: Object.assign({}, w.sources, { cotDates: [dd(L.prev), dd(L.report)] }) });
+  }
   function vCOT(w) {
+    w = cotView(w);
     const cs = (w.currencies || []).filter((c) => c.cotParts);
     if (!cs.length) return vCOT0(w);
     const pt = (v) => pill(v);
@@ -960,12 +970,13 @@
         const pc = isNum(r.cotChg) && isNum(r.cotPrev) && r.cotPrev ? (r.cotChg / Math.abs(r.cotPrev)) * 100 : null;
         return `<tr class="click" data-cot="${k}"><td class="ccy b">${k}</td><td class="r">${isNum(r.cotCurr) ? r.cotCurr.toLocaleString() : "–"}</td><td class="r mut">${isNum(r.cotPrev) ? r.cotPrev.toLocaleString() : "–"}</td><td class="r ${cls(r.cotChg)}">${isNum(r.cotChg) ? (r.cotChg > 0 ? "+" : "") + r.cotChg.toLocaleString() : "–"}</td><td class="r ${cls(pc)}">${sg(pc, 1)}${isNum(pc) ? "%" : ""}</td><td class="r">${rsiPill(r.rsi52)}</td><td class="r">${rsiPill(r.rsi26)}</td><td class="r">${rsiPill(r.rsi13)}</td><td>${r.cotReversal ? `<span class="tag warn">${esc(r.cotReversal)}</span>` : r.rsiExtreme ? `<span class="tag">${esc(r.rsiExtreme)}</span>` : ""}</td><td class="c">${pill(r.cot)}</td><td class="c">${lr ? pill(lr.cot) : "–"}</td></tr>`;
       }).join("")}</tbody></table></div>`;
-      const hw = WEEKS.filter((x) => !x.missing && x.id <= w.id).slice(-6).reverse();
+      const hw = WEEKS.filter((x) => !x.missing && x.id <= w.id).slice(-6).reverse().map(cotView);
       const hist = `<div class="tw"><table><thead><tr><th>CCY</th>${hw.map((x) => `<th class="c">${esc((x.sources && x.sources.cotDates && x.sources.cotDates[1]) || x.label)}</th>`).join("")}</tr></thead><tbody>${CCYS.map((k) => `<tr class="click" data-cot="${k}"><td class="ccy b">${k}</td>${hw.map((x) => { const r = (x.currencies || []).find((y) => y.ccy === k) || {}; return `<td class="c">${pill(r.cot)}<div class="mut" style="font-size:11px">${isNum(r.cotChg) ? (r.cotChg > 0 ? "+" : "") + r.cotChg.toLocaleString() : ""}</div></td>`; }).join("")}</tr>`).join("")}</tbody></table></div>`;
-      return card(`Weekly COT · all currencies`, `Report ${esc(date || "–")} · plan week ${esc(w.label)} · RSI ≤ 20 bullish extreme · ≥ 80 bearish extreme · tap a currency for its history`, body)
+      return card(`Weekly COT · all currencies`, `Report ${esc(date || "–")}${w.cotLiveNote ? ` · ${esc(w.cotLiveNote)}` : ""} · plan week ${esc(w.label)} · RSI ≤ 20 bullish extreme · ≥ 80 bearish extreme · tap a currency for its history`, body)
         + `<div style="margin-top:16px">${card("COT score by week", "Latest report first · small number = net change", hist)}</div>`;
     }
     const rows = WEEKS.filter((x) => !x.missing && x.id <= w.id).slice().reverse().map((x) => {
+      x = cotView(x);
       const r = (x.currencies || []).find((y) => y.ccy === c) || {};
       const date = x.sources && x.sources.cotDates && x.sources.cotDates[1];
       return { x, r, date };

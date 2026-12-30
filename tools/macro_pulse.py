@@ -29,11 +29,12 @@ def main(wid=None, reweight=False):
     mp = compute_macro_pulse(w, rc, nt)
     ups = [u for u in w.get("updates", []) if not u.get("macroPulse")]
     prev = sorted(ups, key=lambda u: u["at"])[-1] if ups else None
+    note = "Macro pulse from BabyPips (%s)." % mp["at"][:16].replace("T", " ") if mp["at"] else ""
     if prev and mp["at"] and prev["at"] > mp["at"]:
-        mp["at"] = prev["at"]
+        mp["at"] = prev["at"]  # keep it the newest snapshot (e.g. after a COT update)
     w["macroPulse"] = mp
     if mp["at"]:
-        ups.append(rescore_macro(w, prev, mp, "Macro pulse from BabyPips (%s)." % mp["at"][:16].replace("T", " ")))
+        ups.append(rescore_macro(w, prev, mp, note))
     w["updates"] = ups
     with open(WJS, "w", encoding="utf-8") as f:
         f.write(PFX + json.dumps(data, ensure_ascii=False, separators=(",", ":"), default=str) + ";\n")

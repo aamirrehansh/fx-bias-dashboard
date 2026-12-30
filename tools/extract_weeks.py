@@ -779,8 +779,9 @@ def write_plan(weeks, path):
     L.append("W,%s,%s,%s,%s,%s,%s" % (tuple(n(wt[k]) for k in ("fund", "cot", "seas", "news", "macro")) + (n(wt.get("newsMinW", 2)),))
              + (",1" if wt.get("newsRule") == "sized" else ""))  # 8th field 1 = sized News rule (EA V1.25+)
     mpm = {r["ccy"]: r["macro"] for r in (w.get("macroPulse") or {}).get("rows", [])}  # macro pulse replaces Sunday Macro
+    cpm = {k: r["cot"] for k, r in (w.get("cotLive") or {}).get("rows", {}).items()}  # 30-Dec: newest CFTC release replaces Sunday COT
     for c in w["currencies"]:
-        L.append("C,%s,%s,%s,%s,%s,%s,%s" % (c["ccy"], n(c["fund"]), n(c["cot"]), n(c["seas"]), n(c["news"]), n(mpm.get(c["ccy"], c["macro"])), n(c["strength"])))
+        L.append("C,%s,%s,%s,%s,%s,%s,%s" % (c["ccy"], n(c["fund"]), n(cpm.get(c["ccy"], c["cot"])), n(c["seas"]), n(c["news"]), n(mpm.get(c["ccy"], c["macro"])), n(c["strength"])))
     if wt.get("carry"):  # EA 1.30+: rate-day carry points added to each currency strength
         for c in w["currencies"]:
             L.append("K,%s,%s" % (c["ccy"], n(round(carry_pts(wt, c["ccy"]), 6))))
@@ -859,6 +860,10 @@ def main(out):
             ups = base["updates"]
         if extra.get("carry"):  # Aamir 16-Dec: rate-day carry +-15 pts (from 21-25 Dec)
             apply_carry(base)
+            ups = base["updates"]
+        if wid >= "2026-12-28":  # Aamir 30-Dec: COT after every CFTC release (Wed + Fri) vs the release before it
+            import cot_update
+            cot_update.apply_releases(base, cot_update.load_releases(wid))
             ups = base["updates"]
         if extra.get("macro"):
             mp = compute_macro_pulse(base, os.path.join(ROOT, extra["macro"][0]), extra["macro"][1])
