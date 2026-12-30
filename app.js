@@ -1244,13 +1244,52 @@
     const bp = nb || nq ? `BabyPips: ${bpTx(B, nb)} vs ${bpTx(Q, nq)} → ${verdict(nb && nq && isNum(nb.score) && isNum(nq.score) ? nb.score - nq.score : null)}` : "BabyPips: no pulse this week";
     // COT
     const kf = (v) => (Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + "k" : String(Math.round(v)));
-    const ct = (c, x) => `${c} net ${isNum(x.cotCurr) ? kf(x.cotCurr) : "–"}${x.cotParts && isNum(x.cotParts.changePct) ? ` (${sg(x.cotParts.changePct, 1)}% w/w)` : isNum(x.cotChg) ? ` (${sg(x.cotChg, 0)})` : ""}${isNum(x.rsi52) ? `, RSI ${x.rsi52.toFixed(0)}` : ""}`;
+    const ct = (c, x) => `${c} net ${isNum(x.cotCurr) ? kf(x.cotCurr) : "–"}${x.cotParts && isNum(x.cotParts.changePct) ? ` (${sg(x.cotParts.changePct, 1)}% vs prev report)` : isNum(x.cotChg) ? ` (${sg(x.cotChg, 0)})` : ""}${isNum(x.rsi52) ? `, RSI ${x.rsi52.toFixed(0)}` : ""}`;
     const cot = `COT: ${ct(B, b)} vs ${ct(Q, q)} → ${verdict(isNum(b.cot) && isNum(q.cot) ? b.cot - q.cot : null)}`;
     // Seasonal (insights.js 'seasonal' = 10y % of years up for this month; model score = 50% MT5 stretch + 50% 10y score)
     const I = window.FXINSIGHT, si = (c) => (I && Array.isArray(I.seasonal) ? I.seasonal.find((x) => x.ccy === c) : null);
     const se = (c, x) => { const s0 = si(c); return `${c} ${s0 && isNum(s0.pctUp10y) ? s0.pctUp10y.toFixed(0) + "% yrs up" : ""}${isNum(x.seas) ? ` (${sg(x.seas * 100, 0)})` : ""}`; };
     const seas = `Seasonal (10y): ${se(B, b)} vs ${se(Q, q)} → ${verdict(isNum(b.seas) && isNum(q.seas) ? b.seas - q.seas : null)}`;
     return [bp, cot, seas];
+  }
+  // 30-Dec (Aamir): plain-language Fundamental box for ordinary traders (no model scores, weights or thresholds)
+  const CCY_NAME = { USD: "US dollar", EUR: "euro", GBP: "pound", JPY: "yen", CHF: "Swiss franc", CAD: "Canadian dollar", AUD: "Australian dollar", NZD: "New Zealand dollar", XAU: "gold" };
+  function fundPlain(w, T, p, b, q) {
+    const B = T.pair.slice(0, 3), Q = T.pair.slice(3, 6), nB = CCY_NAME[B] || B, nQ = CCY_NAME[Q] || Q, sgn = T.side === "BUY" ? 1 : -1, act = T.side === "BUY" ? "buy" : "sell";
+    const vd = (d) => (!isNum(d) || Math.abs(d) < 0.05 ? "no clear edge" : d * sgn > 0 ? "supports the " + act : "against the " + act);
+    const tone = (v, pos, neg, mid) => (!isNum(v) ? "no data" : v >= 0.4 ? pos : v >= 0.15 ? "slightly " + pos : v <= -0.4 ? neg : v <= -0.15 ? "slightly " + neg : mid);
+    // two currencies: "X for the pound, Y for the yen"; same word for both -> say which side is a little better
+    const two = (vB, vQ, pos, neg, mid) => {
+      const tB = tone(vB, pos, neg, mid), tQ = tone(vQ, pos, neg, mid);
+      if (tB !== tQ || !isNum(vB) || !isNum(vQ) || Math.abs(vB - vQ) < 0.05) return `${tB} for the ${nB}, ${tQ} for the ${nQ}`;
+      return `${tB} for both, a little better for the ${vB > vQ ? nB : nQ}`;
+    };
+    const out = [];
+    const sc = isNum(p.score) ? p.score : null;
+    if (sc === null) out.push(`Overall: no fundamental reading for ${B}/${Q} this week`);
+    else {
+      const sz = Math.abs(sc) >= 50 ? "strongly" : Math.abs(sc) >= 25 ? "clearly" : "slightly";
+      const strong = sc >= 0 ? nB : nQ, weak = sc >= 0 ? nQ : nB;
+      out.push(sc * sgn > 0 ? `Overall: fundamentals ${sz} favour this ${act}. The ${strong} looks stronger than the ${weak} right now`
+        : `Overall: fundamentals now lean the other way (${sc >= 0 ? "buy" : "sell"}). The ${strong} looks stronger than the ${weak} right now`);
+    }
+    out.push(`Economic data (last few weeks): ${two(b.fund, q.fund, "positive", "negative", "mixed")} → ${vd(isNum(b.fund) && isNum(q.fund) ? b.fund - q.fund : null)}`);
+    if ((isNum(b.news) && b.news) || (isNum(q.news) && q.news))
+      out.push(`This week's releases: ${two(b.news, q.news, "better than expected", "worse than expected", "in line")} → ${vd(b.news - q.news)}`);
+    const nb = bpNote(w, B), nq = bpNote(w, Q), hd = (n) => (n && n.txt ? ` (“${short(n.txt, 60)}”)` : "");
+    out.push(`Market news and central banks: ${tone(b.macro, "supportive", "negative", "neutral")} for the ${nB}${hd(nb)}, ${tone(q.macro, "supportive", "negative", "neutral")} for the ${nQ}${hd(nq)} → ${vd(isNum(b.macro) && isNum(q.macro) ? b.macro - q.macro : null)}`);
+    const pos = (c, x) => {
+      if (!isNum(x.cotCurr)) return `no data for the ${c}`;
+      const dir = x.cotCurr >= 0 ? "long" : "short", chg = isNum(x.cotPrev) ? x.cotCurr - x.cotPrev : null;
+      const mv = !isNum(chg) || chg === 0 ? "" : (chg > 0) === (x.cotCurr >= 0) ? `, and adding to it` : `, but cutting it`;
+      const ext = isNum(x.rsi52) && x.rsi52 >= 90 ? " (very crowded on the buy side)" : isNum(x.rsi52) && x.rsi52 <= 10 ? " (very crowded on the sell side)" : "";
+      return `net ${dir} the ${c}${mv}${ext}`;
+    };
+    out.push(`Big traders (CFTC report): ${pos(nB, b)}; ${pos(nQ, q)} → ${vd(isNum(b.cot) && isNum(q.cot) ? b.cot - q.cot : null)}`);
+    const I = window.FXINSIGHT, si = (c) => (I && Array.isArray(I.seasonal) ? I.seasonal.find((x) => x.ccy === c) : null), sB = si(B), sQ = si(Q);
+    if (sB && sQ && isNum(sB.pctUp10y) && isNum(sQ.pctUp10y))
+      out.push(`Time of year: the ${nB} rose in this week in ${sB.pctUp10y.toFixed(0)}% of the last 10 years, the ${nQ} in ${sQ.pctUp10y.toFixed(0)}% → ${vd(Math.abs(sB.pctUp10y - sQ.pctUp10y) < 10 ? null : sB.pctUp10y - sQ.pctUp10y)}`);
+    return out;
   }
   function fibState(ret) {
     if (!isNum(ret)) return "";
@@ -1269,7 +1308,8 @@
     const stTx = (c) => `${c.ccy || ""} ${isNum(c.strength) ? sg(c.strength) : "–"}${c.fundBias ? ` · Fund ${c.fundBias}` : ""}${isNum(c.macro) ? ` · Macro ${sg(c.macro * 100, 0)}` : ""}`;
     const want = T.side === "BUY" ? "UP" : "DOWN", d1 = r ? r.d1Trend : (p.tech && p.tech.d1), h1 = r ? r.h1Trend : "";
     const dL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "d1", true) : null, hL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "h1", true) : null;
-    const fund = [`Score ${isNum(p.score) ? sg(p.score) : "–"} now (Sunday ${isNum(p.planScore) ? sg(p.planScore) : "–"}) · ${p.tier || "–"}`, `Base ${stTx(b)}`, `Quote ${stTx(q)}`].concat(fundExtra(w, T, b, q));
+    const fundNum = [`Score ${isNum(p.score) ? sg(p.score) : "–"} now (Sunday ${isNum(p.planScore) ? sg(p.planScore) : "–"}) · ${p.tier || "–"}`, `Base ${stTx(b)}`, `Quote ${stTx(q)}`].concat(fundExtra(w, T, b, q));
+    const fund = fundPlain(w, T, p, b, q);
     const wt = (t) => (t ? (t === want ? " (with the trade)" : " (against the trade)") : "");
     const entryType = T.plan ? "Setup plan: entry at the open of the H1 candle after the alert, SL = alert's H1 level, TP 1R" : code === "FB" ? `Retracement entry: H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8, then close back beyond 23.6 (38.2–50 pullback), 38.2 (50–61.8) or 50 (61.8 touch)` : code === "CT" ? `Counter-trend entry (half band): D1 trend against the bias, H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8 of the newest bias-direction H1 swing, then close back beyond 23.6 (38.2–50 pullback), 38.2 (50–61.8) or 50 (61.8 touch)` : code === "FL" ? "Continuation entry: H1 flip to the trade side + Alligator open" : code === "TR" ? "Continuation entry: trend mode, H1 trend = bias" : code === "GT" ? `Golden trade (half band, 2R): first sweep of a Daily ${T.side === "BUY" ? "HL" : "LH"}${T.log && isNum(T.log.gtLvl) ? " " + T.log.gtLvl : ""} against the D1 trend, then a strong engulfing H1 close back` : code === "DF" ? `Daily Fib-break: D1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} touched 50 or 61.8, then a D1 close back beyond 38.2 or 50 (H1 Fib level not needed)` : code === "EG" ? "Retracement entry: engulfing in the entry zone" : "Entry type not in the closed-trade record";
     const nowFib = hL && isNum(hL.ret) ? ` · ${T.open ? "now" : "at the chart end"} ${hL.ret.toFixed(0)}% of the H1 leg, ${fibState(hL.ret)}` : "";
@@ -1278,15 +1318,40 @@
       `H1 trend: ${h1 || "–"}${wt(h1)}`,
       `Fib bias: ${entryType}${nowFib}`,
       `Entry ${px(T.entry)} · SL ${px(T.sl)}${slP != null ? ` (${slP.toFixed(1)}p)` : ""} · TP ${px(T.tp)}${tpP != null ? ` (${tpP.toFixed(1)}p)` : ""} · ${T.approx ? "1R, rebuilt from exit" : slP && tpP ? (tpP / slP).toFixed(1) + "R" : ""}${band ? " · " + band + " band" : ""}${!T.open ? (T.plan ? ` · would hit ${T.why} at ${px(T.close)}` : ` · closed ${T.why || ""} at ${T.close} (${OWNER ? (T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2) + " " + (T.ccy || "") : sg(pipsOf(T.sym, T.side, T.entry, T.close), 1) + " pips"})`) : ""}`];
-    return { fund, tech };
+    // 30-Dec (Aamir): plain-language Technical box (no Fib levels, triggers or SL rules); numbers kept for the owner
+    const dirW = (t) => (t === "UP" ? "up" : t === "DOWN" ? "down" : t ? String(t).toLowerCase() : "unclear");
+    const withW = (t) => (!t || (t !== "UP" && t !== "DOWN") ? "" : t === want ? ", in the direction of the trade" : ", against the trade");
+    const dRet = T.log && isNum(T.log.d1Ret) ? T.log.d1Ret : dL && isNum(dL.ret) ? dL.ret : null;
+    const entryPlain = T.plan ? "Setup idea (not a placed trade): price pulled back and gave a signal; entry would be at the next hourly candle"
+      : code === "FB" ? "Pullback entry: price moved back against the trend for a while, then turned back in the trade's direction"
+      : code === "CT" ? "Early reversal entry (smaller size): the daily trend was still against us, but the hourly chart turned our way after a pullback"
+      : code === "FL" ? "Trend-change entry: the hourly trend turned in the trade's direction"
+      : code === "TR" ? "Trend entry: the hourly trend already pointed the trade's way"
+      : code === "GT" ? "Stop-hunt reversal entry: price ran past an old daily turning point, then closed strongly back"
+      : code === "DF" ? "Daily pullback entry: price pulled back on the daily chart, then turned back in the trade's direction"
+      : code === "EG" ? "Pullback entry: a strong reversal candle after a pullback" : null;
+    const side0 = T.side === "BUY" ? "high" : "low";
+    const nowPlain = !hL || !isNum(hL.ret) ? null : hL.ret < 0 ? `price has gone past the last ${side0} (the move is extending)`
+      : hL.ret < 23.6 ? `only a small pullback so far (about ${hL.ret.toFixed(0)}% of the last hourly move), so the move is still running`
+      : hL.ret <= 61.8 ? `a normal pullback (about ${hL.ret.toFixed(0)}% of the last hourly move)`
+      : hL.ret <= 100 ? `a deep pullback (about ${hL.ret.toFixed(0)}% of the last hourly move), the move is losing strength` : "the last hourly move has been fully reversed";
+    const whyW = (x) => (/TP/i.test(x || "") ? "the target" : /SL/i.test(x || "") ? "the stop loss" : x || "");
+    const rr = T.approx ? 1 : slP && tpP ? tpP / slP : null;
+    const lev = `Trade levels: entry ${px(T.entry)}, stop loss ${px(T.sl)}${slP != null ? ` (${slP.toFixed(0)} pips away)` : ""}, target ${px(T.tp)}${tpP != null ? ` (${tpP.toFixed(0)} pips)` : ""}${rr ? `; aiming to make about ${rr.toFixed(1)} times the risk` : ""}${band ? `; ${band === "FULL" ? "full" : "smaller"} position size` : ""}${!T.open ? (T.plan ? ` · would have hit ${whyW(T.why)} at ${px(T.close)}` : ` · closed at ${whyW(T.why)} (${T.close})`) : ""}`;
+    const techPlain = [`Daily trend: ${dirW(d1)}${withW(d1)}${isNum(dRet) && dRet > 0 ? `; it has pulled back about ${dRet.toFixed(0)}% of its last move` : ""}`,
+      `Hourly trend: ${dirW(h1)}${withW(h1)}`].concat(entryPlain ? [`How the trade was entered: ${entryPlain}`] : [], nowPlain ? [`${T.open ? "Where price is now" : "At the chart end"}: ${nowPlain}`] : [], [lev]);
+    // 30-Dec (Aamir): owner view keeps the model numbers, public view shows the plain words
+    return OWNER ? { fund: fundNum, tech } : { fund, tech: techPlain };
   }
   function tradeChart(w, T) {
     const S0 = tradeSetup(T), es = entryStruct(T), r = S0.r && es ? Object.assign({}, S0.r, es) : S0.r;
     const lg = tradeLogic(w, T, T.ewF ? null : r);
     if (T.ewF) { const W0 = r && r.ewW, dp0 = T.pair.endsWith("JPY") ? 3 : 5, px0 = (v) => (isNum(+v) && +v ? (+v).toFixed(dp0) : "–"), pip0 = T.pair.endsWith("JPY") ? 0.01 : 0.0001;
-      lg.tech = [`Elliott Wave 3 entry: waves 0-1-2 on H1, entry on an H1 close beyond the 5 candles after wave 2`,
+      const ewNum = [`Elliott Wave 3 entry: waves 0-1-2 on H1, entry on an H1 close beyond the 5 candles after wave 2`,
         W0 ? `Wave 0 ${px0(W0[0] && W0[0][1])} · wave 1 ${px0(W0[1] && W0[1][1])} · wave 2 ${px0(W0[2] && W0[2][1])}${W0[0] && W0[1] && W0[2] ? ` · wave 2 pulled back ${(Math.abs(W0[1][1] - W0[2][1]) / Math.abs(W0[1][1] - W0[0][1]) * 100).toFixed(0)}% of wave 1` : ""}` : "Wave points not in the EA record for this trade",
-        `Entry ${px0(T.entry)} · SL ${px0(T.sl)}${isNum(T.sl) && T.sl ? ` (${(Math.abs(T.entry - T.sl) / pip0).toFixed(1)}p, 5 pips beyond wave 0)` : ""} · TP ${px0(T.tp)}${isNum(T.tp) && T.tp && isNum(T.sl) && T.sl ? ` (${(Math.abs(T.tp - T.entry) / Math.abs(T.entry - T.sl)).toFixed(2)}R)` : ""}${!T.open ? ` · closed ${T.why || ""} at ${T.close}` : ""}`]; }
+        `Entry ${px0(T.entry)} · SL ${px0(T.sl)}${isNum(T.sl) && T.sl ? ` (${(Math.abs(T.entry - T.sl) / pip0).toFixed(1)}p, 5 pips beyond wave 0)` : ""} · TP ${px0(T.tp)}${isNum(T.tp) && T.tp && isNum(T.sl) && T.sl ? ` (${(Math.abs(T.tp - T.entry) / Math.abs(T.entry - T.sl)).toFixed(2)}R)` : ""}${!T.open ? ` · closed ${T.why || ""} at ${T.close}` : ""}`]
+      lg.tech = OWNER ? ewNum : [lg.tech[0], "How the trade was entered: wave pattern entry. After a first push and a pullback on the hourly chart, the trade joins the next push when price breaks out",
+        `Trade levels: entry ${px0(T.entry)}, stop loss ${px0(T.sl)}${isNum(T.sl) && T.sl ? ` (${(Math.abs(T.entry - T.sl) / pip0).toFixed(0)} pips away, just past the start of the pattern)` : ""}, target ${px0(T.tp)}${isNum(T.tp) && T.tp && isNum(T.sl) && T.sl ? `; aiming to make about ${(Math.abs(T.tp - T.entry) / Math.abs(T.entry - T.sl)).toFixed(1)} times the risk` : ""}${!T.open ? ` · closed at ${/TP/i.test(T.why || "") ? "the target" : /SL/i.test(T.why || "") ? "the stop loss" : T.why || ""} (${T.close})` : ""}`]; }
     let bars = r && r.bars ? (r.bars.h1 || []).filter((b) => Array.isArray(b) && b.length >= 5) : [];
     // 16-Dec (Aamir): the Fib the trade used. Counter-trend (CT) trades measure the newest bias-direction H1 swing (biasLeg view mode)
     const isGT = /\bGT\b/.test(T.comment || "") || (T.log && T.log.trig === "GOLDEN"), gL = isGT && T.log && isNum(+T.log.gtLvl) && +T.log.gtLvl ? +T.log.gtLvl : null;
