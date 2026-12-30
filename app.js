@@ -1217,13 +1217,52 @@
     const bp = nb || nq ? `BabyPips: ${bpTx(B, nb)} vs ${bpTx(Q, nq)} → ${verdict(nb && nq && isNum(nb.score) && isNum(nq.score) ? nb.score - nq.score : null)}` : "BabyPips: no pulse this week";
     // COT
     const kf = (v) => (Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + "k" : String(Math.round(v)));
-    const ct = (c, x) => `${c} net ${isNum(x.cotCurr) ? kf(x.cotCurr) : "–"}${x.cotParts && isNum(x.cotParts.changePct) ? ` (${sg(x.cotParts.changePct, 1)}% w/w)` : isNum(x.cotChg) ? ` (${sg(x.cotChg, 0)})` : ""}${isNum(x.rsi52) ? `, RSI ${x.rsi52.toFixed(0)}` : ""}`;
+    const ct = (c, x) => `${c} net ${isNum(x.cotCurr) ? kf(x.cotCurr) : "–"}${x.cotParts && isNum(x.cotParts.changePct) ? ` (${sg(x.cotParts.changePct, 1)}% vs prev report)` : isNum(x.cotChg) ? ` (${sg(x.cotChg, 0)})` : ""}${isNum(x.rsi52) ? `, RSI ${x.rsi52.toFixed(0)}` : ""}`;
     const cot = `COT: ${ct(B, b)} vs ${ct(Q, q)} → ${verdict(isNum(b.cot) && isNum(q.cot) ? b.cot - q.cot : null)}`;
     // Seasonal (insights.js 'seasonal' = 10y % of years up for this month; model score = 50% MT5 stretch + 50% 10y score)
     const I = window.FXINSIGHT, si = (c) => (I && Array.isArray(I.seasonal) ? I.seasonal.find((x) => x.ccy === c) : null);
     const se = (c, x) => { const s0 = si(c); return `${c} ${s0 && isNum(s0.pctUp10y) ? s0.pctUp10y.toFixed(0) + "% yrs up" : ""}${isNum(x.seas) ? ` (${sg(x.seas * 100, 0)})` : ""}`; };
     const seas = `Seasonal (10y): ${se(B, b)} vs ${se(Q, q)} → ${verdict(isNum(b.seas) && isNum(q.seas) ? b.seas - q.seas : null)}`;
     return [bp, cot, seas];
+  }
+  // 30-Dec (Aamir): plain-language Fundamental box for ordinary traders (no model scores, weights or thresholds)
+  const CCY_NAME = { USD: "US dollar", EUR: "euro", GBP: "pound", JPY: "yen", CHF: "Swiss franc", CAD: "Canadian dollar", AUD: "Australian dollar", NZD: "New Zealand dollar", XAU: "gold" };
+  function fundPlain(w, T, p, b, q) {
+    const B = T.pair.slice(0, 3), Q = T.pair.slice(3, 6), nB = CCY_NAME[B] || B, nQ = CCY_NAME[Q] || Q, sgn = T.side === "BUY" ? 1 : -1, act = T.side === "BUY" ? "buy" : "sell";
+    const vd = (d) => (!isNum(d) || Math.abs(d) < 0.05 ? "no clear edge" : d * sgn > 0 ? "supports the " + act : "against the " + act);
+    const tone = (v, pos, neg, mid) => (!isNum(v) ? "no data" : v >= 0.4 ? pos : v >= 0.15 ? "slightly " + pos : v <= -0.4 ? neg : v <= -0.15 ? "slightly " + neg : mid);
+    // two currencies: "X for the pound, Y for the yen"; same word for both -> say which side is a little better
+    const two = (vB, vQ, pos, neg, mid) => {
+      const tB = tone(vB, pos, neg, mid), tQ = tone(vQ, pos, neg, mid);
+      if (tB !== tQ || !isNum(vB) || !isNum(vQ) || Math.abs(vB - vQ) < 0.05) return `${tB} for the ${nB}, ${tQ} for the ${nQ}`;
+      return `${tB} for both, a little better for the ${vB > vQ ? nB : nQ}`;
+    };
+    const out = [];
+    const sc = isNum(p.score) ? p.score : null;
+    if (sc === null) out.push(`Overall: no fundamental reading for ${B}/${Q} this week`);
+    else {
+      const sz = Math.abs(sc) >= 50 ? "strongly" : Math.abs(sc) >= 25 ? "clearly" : "slightly";
+      const strong = sc >= 0 ? nB : nQ, weak = sc >= 0 ? nQ : nB;
+      out.push(sc * sgn > 0 ? `Overall: fundamentals ${sz} favour this ${act}. The ${strong} looks stronger than the ${weak} right now`
+        : `Overall: fundamentals now lean the other way (${sc >= 0 ? "buy" : "sell"}). The ${strong} looks stronger than the ${weak} right now`);
+    }
+    out.push(`Economic data (last few weeks): ${two(b.fund, q.fund, "positive", "negative", "mixed")} → ${vd(isNum(b.fund) && isNum(q.fund) ? b.fund - q.fund : null)}`);
+    if ((isNum(b.news) && b.news) || (isNum(q.news) && q.news))
+      out.push(`This week's releases: ${two(b.news, q.news, "better than expected", "worse than expected", "in line")} → ${vd(b.news - q.news)}`);
+    const nb = bpNote(w, B), nq = bpNote(w, Q), hd = (n) => (n && n.txt ? ` (“${short(n.txt, 60)}”)` : "");
+    out.push(`Market news and central banks: ${tone(b.macro, "supportive", "negative", "neutral")} for the ${nB}${hd(nb)}, ${tone(q.macro, "supportive", "negative", "neutral")} for the ${nQ}${hd(nq)} → ${vd(isNum(b.macro) && isNum(q.macro) ? b.macro - q.macro : null)}`);
+    const pos = (c, x) => {
+      if (!isNum(x.cotCurr)) return `no data for the ${c}`;
+      const dir = x.cotCurr >= 0 ? "long" : "short", chg = isNum(x.cotPrev) ? x.cotCurr - x.cotPrev : null;
+      const mv = !isNum(chg) || chg === 0 ? "" : (chg > 0) === (x.cotCurr >= 0) ? `, and adding to it` : `, but cutting it`;
+      const ext = isNum(x.rsi52) && x.rsi52 >= 90 ? " (very crowded on the buy side)" : isNum(x.rsi52) && x.rsi52 <= 10 ? " (very crowded on the sell side)" : "";
+      return `net ${dir} the ${c}${mv}${ext}`;
+    };
+    out.push(`Big traders (CFTC report): ${pos(nB, b)}; ${pos(nQ, q)} → ${vd(isNum(b.cot) && isNum(q.cot) ? b.cot - q.cot : null)}`);
+    const I = window.FXINSIGHT, si = (c) => (I && Array.isArray(I.seasonal) ? I.seasonal.find((x) => x.ccy === c) : null), sB = si(B), sQ = si(Q);
+    if (sB && sQ && isNum(sB.pctUp10y) && isNum(sQ.pctUp10y))
+      out.push(`Time of year: the ${nB} rose in this week in ${sB.pctUp10y.toFixed(0)}% of the last 10 years, the ${nQ} in ${sQ.pctUp10y.toFixed(0)}% → ${vd(Math.abs(sB.pctUp10y - sQ.pctUp10y) < 10 ? null : sB.pctUp10y - sQ.pctUp10y)}`);
+    return out;
   }
   function fibState(ret) {
     if (!isNum(ret)) return "";
@@ -1242,7 +1281,8 @@
     const stTx = (c) => `${c.ccy || ""} ${isNum(c.strength) ? sg(c.strength) : "–"}${c.fundBias ? ` · Fund ${c.fundBias}` : ""}${isNum(c.macro) ? ` · Macro ${sg(c.macro * 100, 0)}` : ""}`;
     const want = T.side === "BUY" ? "UP" : "DOWN", d1 = r ? r.d1Trend : (p.tech && p.tech.d1), h1 = r ? r.h1Trend : "";
     const dL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "d1", true) : null, hL = r ? biasLeg(Object.assign({}, r, { bias: T.side }), "h1", true) : null;
-    const fund = [`Score ${isNum(p.score) ? sg(p.score) : "–"} now (Sunday ${isNum(p.planScore) ? sg(p.planScore) : "–"}) · ${p.tier || "–"}`, `Base ${stTx(b)}`, `Quote ${stTx(q)}`].concat(fundExtra(w, T, b, q));
+    const fundNum = [`Score ${isNum(p.score) ? sg(p.score) : "–"} now (Sunday ${isNum(p.planScore) ? sg(p.planScore) : "–"}) · ${p.tier || "–"}`, `Base ${stTx(b)}`, `Quote ${stTx(q)}`].concat(fundExtra(w, T, b, q));
+    const fund = fundPlain(w, T, p, b, q);
     const wt = (t) => (t ? (t === want ? " (with the trade)" : " (against the trade)") : "");
     const entryType = T.plan ? "Setup plan: entry at the open of the H1 candle after the alert, SL = alert's H1 level, TP 1R" : code === "FB" ? `Retracement entry: H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8, then close back beyond 23.6 (38.2–50 pullback), 38.2 (50–61.8) or 50 (61.8 touch)` : code === "CT" ? `Counter-trend entry (half band): D1 trend against the bias, H1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} into 38.2–61.8 of the newest bias-direction H1 swing, then close back beyond 23.6 (38.2–50 pullback), 38.2 (50–61.8) or 50 (61.8 touch)` : code === "FL" ? "Continuation entry: H1 flip to the trade side + Alligator open" : code === "TR" ? "Continuation entry: trend mode, H1 trend = bias" : code === "GT" ? `Golden trade (half band, 2R): first sweep of a Daily ${T.side === "BUY" ? "HL" : "LH"}${T.log && isNum(T.log.gtLvl) ? " " + T.log.gtLvl : ""} against the D1 trend, then a strong engulfing H1 close back` : code === "DF" ? `Daily Fib-break: D1 pullback${T.log && isNum(T.log.trigAt) ? ` ${T.log.trigAt.toFixed(0)}%` : ""} touched 50 or 61.8, then a D1 close back beyond 38.2 or 50 (H1 Fib level not needed)` : code === "EG" ? "Retracement entry: engulfing in the entry zone" : "Entry type not in the closed-trade record";
     const nowFib = hL && isNum(hL.ret) ? ` · ${T.open ? "now" : "at the chart end"} ${hL.ret.toFixed(0)}% of the H1 leg, ${fibState(hL.ret)}` : "";
@@ -1251,7 +1291,7 @@
       `H1 trend: ${h1 || "–"}${wt(h1)}`,
       `Fib bias: ${entryType}${nowFib}`,
       `Entry ${px(T.entry)} · SL ${px(T.sl)}${slP != null ? ` (${slP.toFixed(1)}p)` : ""} · TP ${px(T.tp)}${tpP != null ? ` (${tpP.toFixed(1)}p)` : ""} · ${T.approx ? "1R, rebuilt from exit" : slP && tpP ? (tpP / slP).toFixed(1) + "R" : ""}${band ? " · " + band + " band" : ""}${!T.open ? (T.plan ? ` · would hit ${T.why} at ${px(T.close)}` : ` · closed ${T.why || ""} at ${T.close} (${OWNER ? (T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2) + " " + (T.ccy || "") : sg(pipsOf(T.sym, T.side, T.entry, T.close), 1) + " pips"})`) : ""}`];
-    return { fund, tech };
+    return { fund, fundNum: OWNER ? fundNum : null, tech };
   }
   function tradeChart(w, T) {
     const S0 = tradeSetup(T), es = entryStruct(T), r = S0.r && es ? Object.assign({}, S0.r, es) : S0.r;
@@ -1450,7 +1490,7 @@
       <p class="mut" style="margin:6px 0 4px">${T.plan ? `Alert ${tm(T.alertAt)} PKT · ${T.pending ? (T.gone ? `<span class="tag ${/wick only/.test(T.gone) ? "dn" : "up"}">${/wick only/.test(T.gone) ? "NO TRIGGER" : "TRIGGERED"}</span> ${esc(T.gone)}` : `<span class="tag warn">ENTRY PENDING</span> entry at the open of the next H1 candle; drawn at the current price until then`) : T.open ? `<span class="tag info">WAITING</span> neither TP nor SL hit yet` : `<span class="tag ${T.why === "TP" ? "up" : "dn"}">would hit ${T.why}</span> ${tm(T.t1)} PKT`}</p><p style="display:none">` : ""}${T.open ? `<span class="tag info">OPEN</span> since ${tm(T.t0)}` : `<span class="tag ${T.why === "TP" ? "up" : T.why === "SL" ? "dn" : ""}">${esc(T.why || "CLOSED")}</span> ${tm(T.t0)} → ${tm(T.t1)}`} PKT · ${OWNER ? `P/L <b class="${plc}">${isNum(T.pl) ? (T.pl >= 0 ? "+" : "−") + Math.abs(T.pl).toFixed(2) : "–"} ${esc(T.ccy || "")}</b>` : `Result <b class="${plc}">${sg(pipsOf(T.sym, T.side, T.entry, T.open ? T.now : T.close), 1)} pips</b>`}</p>
       <p class="mut" style="margin:0 0 12px;font-size:12.5px">${st}</p>
       ${C.svg}
-      <div class="grid g2" style="margin-top:12px;gap:12px">${[["Fundamental", C.lg.fund], ["Technical", C.lg.tech]].map(([hd, xs]) => `<div style="background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:10px 14px"><b>${hd}</b><ul style="margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.5">${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}</div>
+      <div class="grid g2" style="margin-top:12px;gap:12px">${[["Fundamental", C.lg.fund], ["Technical", C.lg.tech]].map(([hd, xs]) => `<div style="background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:10px 14px"><b>${hd}</b><ul style="margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.5">${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${hd === "Fundamental" && C.lg.fundNum ? `<details style="margin-top:6px"><summary class="mut" style="font-size:12px;cursor:pointer">Model numbers (owner only)</summary><ul style="margin:6px 0 0;padding-left:18px;font-size:12px;line-height:1.5">${C.lg.fundNum.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}</div>`).join("")}</div>
       ${T.ewF ? `<p class="mut" style="font-size:12px;margin:10px 0 0">Elliott Wave 3 trade. Numbered circles = waves 0, 1, 2 (blue line); gold dashed = entry trigger (high / low of the 5 candles after wave 2); shaded boxes = risk (red) and reward (green) from entry to exit${T.open ? "; gold dotted = price now" : ""}. Alligator (H1) for reference.</p>` : ""}<p class="mut" style="font-size:12px;margin:10px 0 0;${T.ewF ? "display:none" : ""}">H1 bars and Dow Fib v14 structure from the ${OWNER ? `OneRoyal monitor (${T.acct !== "OneRoyal" && !T.plan ? T.acct + " prices differ slightly" : "same broker"})` : "model monitor (broker prices differ slightly)"}. Green band = 38.2–61.8% entry zone of the H1 leg in the trade direction; gold dotted = that leg; grey dashed = H1 trend-fails (last HL/LH); shaded boxes = risk (red) and reward (green) from entry to exit${T.open ? "; gold dashed = price now" : ""}. Alligator (H1): blue jaw 13/8, red teeth 8/5, green lips 5/3.${T.approx ? " Closed trades carry no SL/TP in the record, so they are rebuilt from the exit at 1R." : ""}</p>`;
     $("#drawer").classList.add("on");
   }
