@@ -542,9 +542,25 @@
     const dcell = (v) => (v > 0 ? `<span class="tag up">+${v}</span>` : v < 0 ? `<span class="tag dn">−${-v}</span>` : '<span class="mut">·</span>');
     const rows = cs.map((c) => [c, M.rows.find((r) => r.ccy === c.ccy)]).filter((x) => x[1]);
     const asof = M.at ? `Updated ${new Date(M.at).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} PKT` : "Sunday scores only";
+    // why each daily +1/−1 was given (Aamir 30-Dec): rank of the day + move vs the 8-currency average + BabyPips driver text
+    const ord = (n) => n + (n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th");
+    const drv = (e, ccy) => { const m = String(e.drivers || "").replace(/\s*\[auto\]\s*$/, "").split(/;\s*/).find((x) => x.indexOf(ccy + ":") === 0); return m ? m.slice(ccy.length + 1).trim() : ""; };
+    const dayWhy = (ccy) => (M.entries || []).filter((e) => e.score && e.score[ccy]).sort((a, b) => String(a.utc).localeCompare(String(b.utc))).map((e) => {
+      const v = e.score[ccy], sg = v > 0 ? "+" + v : "−" + -v, dl = dn[e.day] || "";
+      if (e.kind !== "recap") return `<div><span class="tag ${v > 0 ? "up" : "dn"}">${dl} ${sg}</span> BabyPips news: ${esc(e.drivers || "")}</div>`;
+      let why = v > 0 ? "strongest" : "weakest";
+      if (e.rel && isNum(e.rel[ccy])) {
+        const o = Object.keys(e.rel).sort((a, b) => (v > 0 ? e.rel[b] - e.rel[a] : e.rel[a] - e.rel[b]));
+        const r = e.rel[ccy];
+        why = `${ord(o.indexOf(ccy) + 1)} ${why} of 8 in the daily recap (${r > 0 ? "+" : "−"}${Math.abs(r).toFixed(2)}% vs the 8-currency average)`;
+      } else why = `among the two ${why} in the daily recap`;
+      const d = drv(e, ccy);
+      return `<div><span class="tag ${v > 0 ? "up" : "dn"}">${dl} ${sg}</span> ${why}${d ? ": " + esc(d) : ""}.</div>`;
+    }).join("");
+    const why = (c) => { const d = dayWhy(c.ccy); return `${esc(c.macroWhy || "")}${d ? `<div class="mut" style="margin-top:6px;font-size:.92em;line-height:1.5"><b>Daily pulse:</b>${d}</div>` : ""}`; };
     const tbl = `<div class="tw"><table><thead><tr class="grp"><th></th><th>Sunday</th><th colspan="5">BabyPips daily pulse</th><th colspan="2">Now</th><th></th></tr>
-      <tr><th>CCY</th><th class="c">Score</th>${dn.map((d) => `<th class="c">${d}</th>`).join("")}<th class="c">Score</th><th class="c">Model</th><th>Sunday rationale</th></tr></thead>
-      <tbody>${rows.map(([c, r]) => `<tr><td class="ccy">${c.ccy}</td><td class="c">${pill(r.sunday, 50)}</td>${r.days.map((v) => `<td class="c">${dcell(v)}</td>`).join("")}<td class="c b">${r.adjRaw !== r.sunday ? `${pill(r.adjRaw, 50)}` : pill(r.adjRaw, 50)}</td><td class="c">${isNum(r.macroPlan) && Math.abs(r.macro - r.macroPlan) > 1e-9 ? `${pill(r.macroPlan)} → ${pill(r.macro)}` : pill(r.macro)}</td><td class="wrap" style="white-space:normal">${esc(c.macroWhy || "")}</td></tr>`).join("")}</tbody></table></div>`;
+      <tr><th>CCY</th><th class="c">Score</th>${dn.map((d) => `<th class="c">${d}</th>`).join("")}<th class="c">Score</th><th class="c">Model</th><th>Rationale (Sunday + daily)</th></tr></thead>
+      <tbody>${rows.map(([c, r]) => `<tr><td class="ccy">${c.ccy}</td><td class="c">${pill(r.sunday, 50)}</td>${r.days.map((v) => `<td class="c">${dcell(v)}</td>`).join("")}<td class="c b">${r.adjRaw !== r.sunday ? `${pill(r.adjRaw, 50)}` : pill(r.adjRaw, 50)}</td><td class="c">${isNum(r.macroPlan) && Math.abs(r.macro - r.macroPlan) > 1e-9 ? `${pill(r.macroPlan)} → ${pill(r.macro)}` : pill(r.macro)}</td><td class="wrap" style="white-space:normal">${why(c)}</td></tr>`).join("")}</tbody></table></div>`;
     const ent = (M.entries || []).slice().sort((a, b) => String(b.utc).localeCompare(String(a.utc)));
     const et = ent.length ? `<div class="tw"><table><thead><tr><th>Posted (PKT)</th><th>Source</th><th>Counted</th><th>Drivers</th></tr></thead><tbody>${ent.map((e) => `<tr><td class="mut">${new Date(e.utc).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td><td><a href="${esc(e.url)}" target="_blank" rel="noopener">${e.kind === "recap" ? "Daily recap" : "News"}</a></td><td>${Object.entries(e.score || {}).map(([k, v]) => `<span class="tag ${v > 0 ? "up" : "dn"}">${k} ${v > 0 ? "+" : "−"}${Math.abs(v)}</span>`).join(" ") || '<span class="mut">none</span>'}</td><td class="wrap" style="white-space:normal">${esc(e.drivers || "")}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mut">No BabyPips updates yet this week.</p>`;
     return card("Macro overlay + BabyPips pulse", asof, tbl, `Sunday score = your macro commentary (−2…+2). Each free BabyPips daily recap adds +1 for the two strongest and −1 for the two weakest currencies of the day (move vs USD from its scoreboard, minus the 8-currency average, at least ${M.noise}%), and BabyPips news adds ±1 for a clear policy shift. ${w.weights && w.weights.macroCalc === "blend" ? "Model Macro = 50% Sunday score (÷2) + 50% BabyPips pulse (net ÷ 2, capped ±1), so a full ±100 needs both to agree. Score now shows that value on the −2…+2 scale." : `Score now = Sunday + ${M.step} × pulse, kept within −2…+2. Model = score ÷ 2.`} It flows into strength, pair scores and the MT5 monitor.`)
