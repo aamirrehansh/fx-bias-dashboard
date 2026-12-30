@@ -1927,7 +1927,7 @@
     const t = e.target.closest("[data-chart],[data-news],[data-tab],[data-pair],[data-pf],[data-factor],[data-cot],[data-week],[data-go],[data-close],#btnNotif,#btnRefresh,#btnOwnerSave,#btnOwnerLock,#btnCopyLink,#btnCopyTV,#btnShareLink,#drawer");
     if (!t) return;
     if (t.id === "btnOwnerSave") { const v = ($("#ownerKeyIn") || {}).value; if (v && v.trim()) { LS.set("fx_owner_key", v.trim()); LS.set("fx_nocount", 1); OWNER = true; state.ownerSrc = null; loadLive(); render(); } return; }
-    if (t.id === "btnOwnerLock") { try { localStorage.removeItem("fx_owner_key"); ["fx_live", "fx_live5", "fx_liveF", "fx_liveEW1", "fx_liveEW5"].forEach((k) => localStorage.removeItem(k)); Object.keys(localStorage).filter((k) => /^fx_tc_/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) { } location.reload(); return; }
+    if (t.id === "btnOwnerLock") { try { localStorage.removeItem("fx_owner_key"); ["fx_live", "fx_live5", "fx_liveF", "fx_liveEW1", "fx_liveEW5", "fx_liveEWF"].forEach((k) => localStorage.removeItem(k)); Object.keys(localStorage).filter((k) => /^fx_tc_/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) { } location.reload(); return; }
     if (t.id === "drawer" && e.target === t) return t.classList.remove("on");
     if (t.dataset.close !== undefined) return $("#drawer").classList.remove("on");
     if (t.id === "btnNotif") { if ("Notification" in window) Notification.requestPermission().then(render); return; }
@@ -2122,8 +2122,8 @@
     // 21-Dec (Aamir): paper tracker of the live risk-mood overlay (tools/paper_risk.py via the public-live job)
     if (OWNER) try { const r = await fetch(`https://raw.githubusercontent.com/${PUB_REPO}/live/data/paper_risk.json?t=${Date.now()}`, { cache: "no-store" }); if (r.ok) { state.paperRisk = await r.json(); LS.set("fx_paper_risk", state.paperRisk); } } catch (e) { }
     if (!state.nImpact) state.nImpact = LS.get("fx_nimpact", null);
-    // 23-Dec (Aamir): Elliott Wave 3 EA (OneRoyal + 5ers) publishes live_ew_oneroyal.json / live_ew_5ers.json (owner view)
-    if (OWNER) { const ew = []; for (const [f, k] of [["live_ew_oneroyal.json", "fx_liveEW1"], ["live_ew_5ers.json", "fx_liveEW5"]]) { const j = await fetchLiveFile(f); if (j && j.autoTrade) { LS.set(k, j); ew.push(j); } else { const o = LS.get(k, null); if (o) ew.push(o); } } state.liveEW = ew; } else state.liveEW = [];
+    // 23-Dec (Aamir): Elliott Wave 3 EA (OneRoyal + 5ers) publishes live_ew_oneroyal.json / live_ew_5ers.json (owner view); 30-Dec FTMO copy live_ew_ftmo.json
+    if (OWNER) { const ew = []; for (const [f, k] of [["live_ew_oneroyal.json", "fx_liveEW1"], ["live_ew_5ers.json", "fx_liveEW5"], ["live_ew_ftmo.json", "fx_liveEWF"]]) { const j = await fetchLiveFile(f); if (j && j.autoTrade) { LS.set(k, j); ew.push(j); } else { const o = LS.get(k, null); if (o) ew.push(o); } } state.liveEW = ew; } else state.liveEW = [];
     // 27-Dec (Aamir): mentor trade calls EA (PairPulse TradeCalls 1.01) publishes live_tc_oneroyal.json / live_tc_5ers.json (owner view, temporary)
     if (OWNER) { const tc = []; for (const [f, k] of [["live_tc_oneroyal.json", "fx_liveTC1"], ["live_tc_5ers.json", "fx_liveTC5"]]) { const j = await fetchLiveFile(f); if (j && Array.isArray(j.calls)) { LS.set(k, j); tc.push(j); } else { const o = LS.get(k, null); if (o) tc.push(o); } } state.liveTC = tc; } else state.liveTC = [];
     if (OWNER && SHOW_FTMO) { const jF = await fetchLiveFile("live_ftmo.json"); if (jF) { state.liveF = jF; LS.set("fx_liveF", jF); } else state.liveF = state.liveF || LS.get("fx_liveF", null); } else state.liveF = null;
