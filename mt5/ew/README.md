@@ -1,7 +1,7 @@
-# PairPulse Elliott Wave 3 EA (1.01, 23 Dec 2026)
+# PairPulse Elliott Wave 3 EA (1.02, 30 Dec 2026)
 
 Wave 3 trade of Aamir's "Elliott Wave Planner V4" TradingView indicator, ported 1:1 (Pine defaults), traded only on the Sunday
-weekly bias side when |pair score| > 25 (plan.csv). 1.01 live brake: a new entry also needs the monitor's live pair score > 25 on that side (public live.json; stale feed = Sunday score). Entry on an H1 close beyond the high (BUY) / low (SELL) of the 5 candles
+weekly bias side when |pair score| > 25 (plan.csv). 1.01 live brake: a new entry also needs the monitor's live pair score > 25 on that side (public live.json; stale feed = Sunday score). Entry on an H1 close beyond the high (BUY) / low (SELL) of the 5 candles 1.02: rollover SL lift (SL off 2h before server midnight Mon-Thu, back after day-open cooling; EURUSD/USDJPY/GBPUSD keep SL) and rollover-wick filter, same as the FX Bias Monitor.
 after wave 2, SL 5 pips beyond wave 0, TP 1.5R net of commission.
 
 | File | Account | Risk | Daily exposure cap | Magic | Dashboard file |
