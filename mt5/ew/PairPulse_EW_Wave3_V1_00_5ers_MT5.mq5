@@ -1,9 +1,15 @@
 //+------------------------------------------------------------------+
-//| PairPulse Elliott Wave 3 EA  5ers                    1.03 (31-Dec-2026) |
+//| PairPulse Elliott Wave 3 EA  5ers                    1.04 (31-Dec-2026) |
 //|                                                                  |
 //| Aamir 23-Dec-2026: trade only the wave 3 entry of his TradingView  |
 //| "Elliott Wave Planner V4" indicator, only on the Sunday weekly    |
 //| bias side when |pair score| > 25, TP 1.5R.                         |
+//| 1.04 (Aamir 31-Dec): two entry filters from the 8y backtest      |
+//| (results.md "Filters to raise the win rate"): no trigger candle in |
+//| Asian hours (server 00-07) and the Daily close 20 days ago -> last |
+//| close must have moved AGAINST the trade (wave 3 starting a fresh   |
+//| move). Bias weeks 51 -> 28 trades, win 45% -> 61%. Plus account    |
+//| max-loss guard (MaxTotalLossPct / InitialBalance, 0 = off).        |
 //| 1.03 (Aamir 31-Dec): currency cap - no entry when either currency |
 //| is already in MaxPerCurrency (2) open trades on the account (all  |
 //| EAs + manual). NO STOP LOSS alert after the rollover (no change). |
@@ -47,7 +53,7 @@
 //| https://api.github.com (Tools > Options > Expert Advisors).        |
 //+------------------------------------------------------------------+
 #property copyright "PairPulse"
-#property version   "1.03"
+#property version   "1.04"
 #include <Trade\Trade.mqh>
 #property strict
 
@@ -77,6 +83,13 @@ input double CommissionPerLot = 7.0;   // round-turn commission per lot in accou
 input int    TriggerMaxAgeBars = 3;    // enter up to N H1 candles after the trigger close (covers news / cooling waits)
 input int    MaxTradesPerPairWeek = 3; // entries per pair per plan week
 input int    MaxOpenTrades  = 4;       // open trades by this EA at once
+input bool   SkipAsianHours = true;    // 1.04: no entry when the trigger candle (or now) is in server hours AsianStartHour..AsianEndHour-1
+input int    AsianStartHour = 0;       // 1.04: server hour (OneRoyal/5ers/FTMO servers GMT+2 winter / +3 summer)
+input int    AsianEndHour   = 7;       // 1.04
+input bool   UseD20Filter   = true;    // 1.04: take a trade only if the last Daily close vs the close D20Days days earlier moved AGAINST the trade
+input int    D20Days        = 20;      // 1.04
+input double MaxTotalLossPct= 6.0;     // 1.04: account max-loss guard, 0 = off. No new entry if balance - open risk to SL - new risk < InitialBalance x (1 - this %)
+input double InitialBalance = 100000.0;     // 1.04: account starting balance for MaxTotalLossPct (0 = guard off)
 input int    MaxPerCurrency = 2;       // Ccy cap (Aamir 31-Dec): max open trades holding one currency, whole account (all EAs + manual, either direction). 0 = off
 input int    WeekOpenCoolMin= 180;     // no new entry in the first N minutes after week open
 input int    DayOpenCoolMin = 120;     // no new entry in the first N minutes after each day open (server)
@@ -595,6 +608,31 @@ void SaveEwTrade(const string j)
 string SrvIso(const datetime srv){ return IsoUtc(srv-ServerOffset()); }
 
 //------------------------------------------------------------------ entries
+// 1.04 filters
+bool InAsian(const datetime srv){ MqlDateTime m; TimeToStruct(srv,m); return AsianStartHour<AsianEndHour ? (m.hour>=AsianStartHour && m.hour<AsianEndHour) : (m.hour>=AsianStartHour || m.hour<AsianEndHour); }
+// +1 = last D1 close above the close D20Days earlier, -1 = below, 0 = no data
+int D20Dir(const string sym)
+{
+   double c1=iClose(sym,PERIOD_D1,1), cN=iClose(sym,PERIOD_D1,D20Days);
+   if(c1<=0 || cN<=0) return 0;
+   return c1>cN ? 1 : (c1<cN ? -1 : 0);
+}
+double OpenRisk()
+{
+   double risk=0;
+   for(int i=PositionsTotal()-1;i>=0;i--)
+   {
+      ulong tk=PositionGetTicket(i); if(tk==0) continue;
+      string sym=PositionGetString(POSITION_SYMBOL);
+      bool buy=(PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY);
+      double op=PositionGetDouble(POSITION_PRICE_OPEN), sl=PositionGetDouble(POSITION_SL), vol=PositionGetDouble(POSITION_VOLUME);
+      if(sl<=0){ string k="FXRS_"+IntegerToString((long)tk); if(GlobalVariableCheck(k)) sl=GlobalVariableGet(k); }
+      if(sl<=0){ risk+=MathMax(0.0,-(PositionGetDouble(POSITION_PROFIT)+PositionGetDouble(POSITION_SWAP))); continue; }
+      double adverse=(buy ? op-sl : sl-op);
+      if(adverse>0) risk+=LossPerLot(sym,adverse)*vol;
+   }
+   return risk;
+}
 void AutoTrade()
 {
    ArrayResize(gTradeStat,0);
@@ -638,6 +676,12 @@ void AutoTrade()
       if(StringLen(key)>63) key=StringSubstr(key,0,63);
       if(GlobalVariableCheck(key)) continue;                                // this count already traded
       string pre=StringFormat("%s TRIGGER (close %s beyond %s), ",side,DoubleToString(sg.close,Digs(e.sym)),DoubleToString(sg.trig,Digs(e.sym)));
+      if(SkipAsianHours && (InAsian(sg.barT) || InAsian(TimeTradeServer()))){ Note(e.pair,pre+StringFormat("skipped: Asian hours (server %02d-%02d)",AsianStartHour,AsianEndHour)); continue; }   // 1.04
+      if(UseD20Filter)   // 1.04
+      {
+         int dd=D20Dir(e.sym);
+         if(dd==bd){ Note(e.pair,pre+StringFormat("skipped: %d-day Daily move already in the trade direction (filter wants a fresh move)",D20Days)); GlobalVariableSet(key,1); continue; }
+      }
       if(!AutoTradeOn){ Note(e.pair,pre+"AutoTradeOn = false"); continue; }
       if(!weekOk){ Note(e.pair,pre+"outside the plan week"); continue; }
       if(g.day_of_week==5 && g.hour>=FridayCutoffUTC){ Note(e.pair,pre+"Friday cutoff"); continue; }
@@ -666,6 +710,11 @@ void AutoTrade()
          double ds=0; int ns=0; double ex=DayExposure(ds,ns), newR=lots*lossLot, lim=ds*MaxDailyExposurePct/100.0;
          gDayRisk=ex; gDayLimit=lim;
          if(ex+newR>lim){ Note(e.pair,pre+StringFormat("waiting: daily exposure %.2f + new %.2f > %.1f%% limit %.2f%s",ex,newR,MaxDailyExposurePct,lim,(ns>0 ? StringFormat(" (%d position(s) without SL counted at floating loss)",ns) : ""))); retry=true; continue; }
+      }
+      if(MaxTotalLossPct>0 && InitialBalance>0)   // 1.04 account max-loss guard
+      {
+         double floor=InitialBalance*(1.0-MaxTotalLossPct/100.0), worst=bal-OpenRisk()-lots*lossLot;
+         if(worst<floor){ Note(e.pair,pre+StringFormat("BLOCKED (max loss guard): balance %.2f - open risk - new risk = %.2f < floor %.2f",bal,worst,floor)); continue; }
       }
       if(HedgeBlocked(e.sym,buy,why)){ Note(e.pair,pre+"BLOCKED (no hedge): "+why); retry=true; continue; }
       if(CcyCapBlocked(e.sym,why)){ Note(e.pair,pre+"BLOCKED (currency cap "+IntegerToString(MaxPerCurrency)+"): "+why); retry=true; continue; }   // 1.03
@@ -914,7 +963,7 @@ string BuildJson()
 {
    string tr=""; int a=MathMax(0,ArraySize(gEwTrades)-60);
    for(int i=a;i<ArraySize(gEwTrades);i++) tr+=(i>a?",":"")+gEwTrades[i];
-   return "{\"week\":\""+gWeekId+"\",\"role\":\"EW\",\"account\":\""+JsonEsc(AccountLabel)+"\",\"at\":\""+IsoUtc(TimeGMT())+"\",\"source\":\"PairPulse EW Wave3 1.03\",\"autoTrade\":"+TradesJson()+
+   return "{\"week\":\""+gWeekId+"\",\"role\":\"EW\",\"account\":\""+JsonEsc(AccountLabel)+"\",\"at\":\""+IsoUtc(TimeGMT())+"\",\"source\":\"PairPulse EW Wave3 1.04\",\"autoTrade\":"+TradesJson()+
           ",\"ew\":{\"risk\":"+D2S(RiskPct,2)+",\"tpR\":"+D2S(TP_R,2)+",\"scoreMin\":"+D2S(ScoreMin,1)+",\"liveBrake\":"+(LiveFresh()?"true":"false")+",\"maxDayPct\":"+D2S(MaxDailyExposurePct,2)+",\"dayRisk\":"+D2S(gDayRisk,2)+",\"dayLimit\":"+D2S(gDayLimit,2)+
           ",\"trades\":["+tr+"],\"charts\":["+ChartsJson()+"]}}";
 }
@@ -980,7 +1029,7 @@ int OnInit()
    for(int j=0;j<28;j++){ gLive[j]=EMPTY_VALUE; string s=ResolveSymbol(PAIRS[j]); gEW[j].Init(PAIRS[j],s); if(s=="") PrintFormat("EW: symbol %s not found",PAIRS[j]); }
    LoadEwTrades();
    LoadPlan();
-   PrintFormat("PairPulse EW Wave3 1.03 %s: risk %.2f%%, TP %.1fR, |score| > %.0f, daily exposure cap %s, magic %I64d",AccountLabel,RiskPct,TP_R,ScoreMin,(MaxDailyExposurePct>0 ? DoubleToString(MaxDailyExposurePct,1)+"%" : "off"),TradeMagic);
+   PrintFormat("PairPulse EW Wave3 1.04 %s: risk %.2f%%, TP %.1fR, |score| > %.0f, daily exposure cap %s, magic %I64d",AccountLabel,RiskPct,TP_R,ScoreMin,(MaxDailyExposurePct>0 ? DoubleToString(MaxDailyExposurePct,1)+"%" : "off"),TradeMagic);
    EventSetTimer(30);
    OnTimer();
    return(INIT_SUCCEEDED);
@@ -1003,7 +1052,7 @@ void OnTimer()
    if(newBar || (gRetryAt>0 && TimeGMT()>=gRetryAt) || ArraySize(gTradeStat)==0) AutoTrade();
    if(MaxDailyExposurePct>0){ double ds=0; int ns=0; gDayRisk=DayExposure(ds,ns); gDayLimit=ds*MaxDailyExposurePct/100.0; }
    WriteLive();
-   string s=StringFormat("PairPulse EW Wave3 1.03 %s | risk %.2f%% TP %.1fR | %s",AccountLabel,RiskPct,TP_R,gWeekLabel);
+   string s=StringFormat("PairPulse EW Wave3 1.04 %s | risk %.2f%% TP %.1fR | %s",AccountLabel,RiskPct,TP_R,gWeekLabel);
    if(MaxDailyExposurePct>0) s+=StringFormat(" | day exposure %.2f / %.2f",gDayRisk,gDayLimit);
    for(int i=0;i<ArraySize(gTradeStat);i++) s+="\n"+gTradeStat[i];
    Comment(s);
