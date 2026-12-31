@@ -1125,6 +1125,51 @@
       `<div class="tw"><table><thead><tr><th>Type</th><th>Pair</th><th>Side</th><th>When (PKT)</th><th class="r">Live score</th><th class="r">With overlay</th><th class="r">Pips</th><th class="r">%</th></tr></thead><tbody>${rows}</tbody></table></div>`,
       `Not used by the live score or the EA. Risk mood = Nasdaq-100 move since the prior Friday close × each currency's 10-year sensitivity (AUD +0.99, NZD +0.74, GBP +0.46, CAD +0.05, EUR −0.18, CHF −0.29, JPY −0.76, USD −1.0), full ±${P.weight || 5} points at a ${P.scale || 2}% move. Each NY close Mon–Thu the tilt is checked against the rest of the week (50% = no edge; the 2023–26 backtest gave 47–50%). ADD = a pair the overlay would lift to ${P.line || 25}+; DROP = a pair it would pull under ${P.line || 25} (shows what the live-direction trade made). Held to the weekly close. Compare after 4–6 weeks.`);
   }
+  /* ---------- 31-Dec (Aamir): Reversal tab (owner view). Paper tracker of the weekly reversal model from the 31-Dec backtest:
+     FX weekly Stretch fade (top 3 pairs, D1 trend against), gold and Nasdaq weekly fades; 3 ATR stop, Monday open to Friday close.
+     Paper only: no EA, not in the live score. Data: live branch data/paper_reversal.json (tools/paper_reversal.py). ---------- */
+  function vReversal() {
+    const P = state.paperRev || LS.get("fx_paper_rev");
+    if (!P || !P.rules) return card("Reversal model (paper)", "", `<div class="empty">${navigator.onLine ? "No tracker data yet. It appears after the next live update." : "Offline: no tracker data stored on this device yet."}</div>`);
+    const R = P.rules, risk = (R.example * R.riskPct) / 100, CC = ["USD", "EUR", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF"];
+    const dp = (s) => (s === "USTEC" ? 1 : s === "XAUUSD" ? 2 : s.endsWith("JPY") ? 3 : 5), pf = (s, v) => (isNum(v) ? (+v).toFixed(dp(s)) : "–");
+    const tm = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "–");
+    const wl = (w) => new Date(w + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+    const ws = (w) => wl(w).replace(/ \d{4}$/, "");
+    const mk = { FX: "FX", XAUUSD: "Gold", USTEC: "Nasdaq" };
+    const T = (P.trades || []).slice().sort((a, b) => (a.entryAt || a.week).localeCompare(b.entryAt || b.week));
+    const closed = T.filter((t) => t.status === "closed" && t.why !== "NO PRICE"), open = T.filter((t) => t.status === "open");
+    let run = 0;
+    const runOf = {}; closed.forEach((t) => { run += t.R; runOf[t.id] = run; });
+    const totR = run, wins = closed.filter((t) => t.R > 0).length, openR = open.reduce((a, t) => a + (t.R || 0), 0);
+    const by = (m) => { const c = closed.filter((t) => t.mkt === m); return `${c.length} · ${sg(c.reduce((a, t) => a + t.R, 0), 2)}R`; };
+    let h = `<div class="grid g4">
+      <div class="kpi"><div class="l">Closed paper trades</div><div class="v">${closed.length}</div><div class="s">${closed.length ? Math.round((wins / closed.length) * 100) + "% in profit" : "tracking since " + wl(R.start)}${open.length ? ` · ${open.length} open` : ""}</div></div>
+      <div class="kpi"><div class="l">Total result</div><div class="v ${cls(totR, 0.001)}">${sg(totR, 2)}R</div><div class="s">FX ${by("FX")} · Gold ${by("XAUUSD")} · Nasdaq ${by("USTEC")}</div></div>
+      <div class="kpi"><div class="l">$${R.example.toLocaleString()} example at ${R.riskPct}% risk</div><div class="v ${cls(totR, 0.001)}">$${(R.example + totR * risk).toFixed(2)}</div><div class="s">$${risk.toFixed(0)} risked per trade${open.length ? ` · open trades ${sg(openR * risk, 2)}` : ""}</div></div>
+      <div class="kpi"><div class="l">Backtest reference</div><div class="s" style="margin-top:6px">FX ~25 trades/yr +0.07R · Gold ~3/yr +0.19R · Nasdaq ~8/yr +0.06R. About +2.8R a year in all; small samples.</div></div>
+    </div>`;
+    const zrow = (z) => CC.map((c) => { const v = z ? z[c] : null; return `<td class="r ${isNum(v) && Math.abs(v) > R.fxZ ? "b " + (v > 0 ? "up" : "dn") : "mut"}">${isNum(v) ? sg(v, 2) : "–"}</td>`; }).join("");
+    const picks = (pk) => (pk && pk.length ? pk.map((p) => `<span class="tag ${p.take ? (p.side === "BUY" ? "up" : "dn") : ""}">${p.side} ${esc(p.pair)}${p.take ? "" : " · skipped, D1 trend agrees"}</span>`).join(" ") : `<span class="mut">no currency past ±${R.fxZ}</span>`);
+    const sigRows = [];
+    if (P.next && P.next.z) sigRows.push(`<tr><td class="b">${ws(P.next.week)} <span class="latest">next</span></td>${zrow(P.next.z)}<td>${picks(P.next.picks)}</td></tr>`);
+    Object.keys(P.weeks || {}).sort().reverse().forEach((w) => { const f = (P.weeks[w] || {}).fx || {}; sigRows.push(`<tr><td class="b">${ws(w)}</td>${zrow(f.z)}<td>${picks(f.picks)}</td></tr>`); });
+    h += `<div style="height:16px"></div>` + card("FX signal by trade week", `Each currency's week move ÷ its usual (26-week) size, at the prior Friday close. Beyond ±${R.fxZ} it is faded; top ${R.top} pairs, traded only against the D1 trend.`,
+      `<div class="tw"><table><thead><tr><th>Trade week</th>${CC.map((c) => `<th class="r">${c}</th>`).join("")}<th>Pairs</th></tr></thead><tbody>${sigRows.join("") || `<tr><td colspan="10" class="mut">No week yet.</td></tr>`}</tbody></table></div>`);
+    const ix = P.idx || {};
+    const irow = Object.keys(R.idx || {}).map((k) => { const z = (ix[k] || {}).z || {}, wk = Object.keys(z).sort().reverse().slice(0, 6), th = R.idx[k].z;
+      const zt = wk.map((w) => { const on = Math.abs(z[w]) > th; return `<span class="tag ${on ? (z[w] > 0 ? "dn" : "up") : ""}">${ws(w)}: ${sg(z[w], 2)}${on ? (z[w] > 0 ? " SELL" : " BUY") : ""}</span>`; }).join(" ");
+      return `<tr><td class="b">${esc(R.idx[k].name)} <span class="mut">(${esc(R.idx[k].sym)}, ±${th})</span></td><td class="r">${ix[k] && ix[k].last ? pf(k, ix[k].last.px) : "–"}</td><td>${zt || '<span class="mut">waiting for prices</span>'}</td></tr>`; }).join("");
+    h += `<div style="height:16px"></div>` + card("Gold and Nasdaq signal by trade week", "Own week move ÷ its 26-week size at the prior Friday close; beyond the line it is faded the next week.",
+      `<div class="tw"><table><thead><tr><th>Market</th><th class="r">Last</th><th>Trade week: size of last week's move</th></tr></thead><tbody>${irow}</tbody></table></div>`);
+    const rows = T.slice().reverse().map((t) => { const isO = t.status === "open", isP = t.status === "pending", px = isO ? t.last : t.exit;
+      const why = isO ? ' <span class="latest">open</span>' : t.why ? ` <span class="tag ${t.why === "STOP" ? "dn" : ""}">${t.why === "FRIDAY" ? "Fri close" : t.why === "STOP" ? "stop" : esc(t.why)}</span>` : "";
+      return `<tr><td class="mut">${ws(t.week)}</td><td>${mk[t.mkt] || esc(t.mkt)}</td><td class="ccy">${esc(t.pair)}</td><td><span class="tag ${t.side === "BUY" ? "up" : "dn"}">${t.side}</span></td><td class="mut">${isP ? "waits for Monday open" : tm(t.entryAt)}</td><td class="r">${pf(t.pair, t.entry)}</td><td class="r dn">${pf(t.pair, t.stop)}</td><td class="r">${pf(t.pair, px)}${why}</td><td class="r b ${cls(t.R, 0.001)}">${isP ? "–" : sg(t.R, 2) + "R"}</td><td class="r ${cls(runOf[t.id], 0.001)}">${isNum(runOf[t.id]) ? sg(runOf[t.id], 2) + "R" : ""}</td><td class="r ${cls(t.R, 0.001)}">${isP ? "" : sg(t.R * risk, 2)}</td><td class="r">${isNum(runOf[t.id]) ? "$" + (R.example + runOf[t.id] * risk).toFixed(2) : ""}</td></tr>`; }).join("");
+    h += `<div style="height:16px"></div>` + card("Paper trades", `Since ${wl(R.start)} · result in R (risk = ${R.stopAtr} × D1 ATR14) after a ${R.costAtr} ATR cost, like the backtest · $ = R × $${risk.toFixed(0)}`,
+      rows ? `<div class="tw"><table><thead><tr><th>Week</th><th>Market</th><th>Pair</th><th>Side</th><th>Entry (PKT)</th><th class="r">Entry</th><th class="r">Stop</th><th class="r">Exit / last</th><th class="r">Result</th><th class="r">Running</th><th class="r">$</th><th class="r">$${R.example.toLocaleString()} example</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty">No paper trade yet. Signals are rare: most weeks no currency moves more than ${R.fxZ}× its usual week.</div>`,
+      `Paper only: no EA and not part of the live score. FX prices are the MT5 bids from the monitor EA (D1 bars on the MT5 server day; stops checked on prices logged every few minutes, the backtest used H1 highs/lows). Gold and Nasdaq come from Yahoo Finance daily bars of the front futures (GC=F, NQ=F), stops checked on daily highs/lows; the backtest used MT5 XAUUSD and USTEC. Entry = first price of the week (Monday open), exit = last price before the Friday close.${P.updated ? " Updated " + tm(P.updated) + " PKT." : ""}`);
+    return h;
+  }
   function vPerformance() {
     const ps = WEEKS.map(weekPerf).filter((p) => p && !p.none);
     const rec = tradeRecord() + `<div style="height:16px"></div>`;
@@ -1788,7 +1833,7 @@
   });
 
   /* ---------- shell ---------- */
-  const TABS = [["overview", "Overview"], ["keynews", "Key news"], ["currencies", "Currencies"], ["factors", "Factors"], ["pairs", "Pairs"], ["news", "News"], ["history", "History"], ["performance", "Performance"], ["reviews", "Reviews"], ["about", "About"]];
+  const TABS = [["overview", "Overview"], ["keynews", "Key news"], ["currencies", "Currencies"], ["factors", "Factors"], ["pairs", "Pairs"], ["news", "News"], ["history", "History"], ["performance", "Performance"], ["reversal", "Reversal"], ["reviews", "Reviews"], ["about", "About"]];
   // 9-Dec (Aamir): PairPulse look: icon per tab (sidebar on desktop, pills on phones)
   const TAB_IC = {
     overview: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -1799,6 +1844,7 @@
     news: '<path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/>',
     history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"/>',
     performance: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
+    reversal: '<path d="M4 7h13l-3-3M20 17H7l3 3"/>',
     reviews: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
     about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>'
   };
@@ -1954,11 +2000,11 @@
     if (new Date().getSeconds() === 0 || roll) { knBlink(); if (state.tab === "keynews" && !$("#drawer.on")) render(); }
   }, 1000);
   function render() {
-    if (state.tab === "trades") state.tab = "overview";
+    if (state.tab === "trades" || (state.tab === "reversal" && !OWNER)) state.tab = "overview";
     const w = week();
     $("#weekSel").innerHTML = WEEKS.slice().reverse().map((x) => `<option value="${x.id}" ${x.id === state.wk ? "selected" : ""}>${esc(x.label)}${x.id === currentWeekId() ? " · current" : ""}${x.missing ? " (no file)" : ""}</option>`).join("");
     const nAl = w ? alertsFor(w).filter((a) => a.lvl !== "ok").length : 0;
-    $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" class="${state.tab === k ? "on" : ""}">${tabIc(k)}<span class="tl">${l}</span>${k === "overview" && nAl ? `<span class="badge">${nAl}</span>` : ""}${k === "keynews" ? `<i class="kn-dot"></i>` : ""}</button>`).join("");
+    $("#tabs").innerHTML = TABS.filter(([k]) => k !== "reversal" || OWNER).map(([k, l]) => `<button data-tab="${k}" class="${state.tab === k ? "on" : ""}">${tabIc(k)}<span class="tl">${l}</span>${k === "overview" && nAl ? `<span class="badge">${nAl}</span>` : ""}${k === "keynews" ? `<i class="kn-dot"></i>` : ""}</button>`).join("");
     const live = $("#liveDot");
     live.className = "status-dot " + (state.live && Date.now() - new Date(state.live.at).getTime() < 3 * 3600e3 ? "on" : navigator.onLine ? "" : "off");
     live.querySelector("span").textContent = state.live && Date.now() - new Date(state.live.at).getTime() < 3 * 3600e3 ? "Live" : navigator.onLine ? "Online" : "Offline";
@@ -1972,6 +2018,7 @@
     else if (state.tab === "keynews") html = vKeyNews();
     else if (state.tab === "history") html = vHistory();
     else if (state.tab === "performance") html = vPerformance();
+    else if (state.tab === "reversal") html = vReversal();
     else if (state.tab === "reviews") html = vReviews();
     else html = vAbout();
     $("#main").innerHTML = html;
@@ -2197,6 +2244,8 @@
     if (OWNER) try { const r = await fetch(`https://raw.githubusercontent.com/${PUB_REPO}/live/data/paper_adds.json?t=${Date.now()}`, { cache: "no-store" }); if (r.ok) { state.paper = await r.json(); LS.set("fx_paper", state.paper); } } catch (e) { }
     // 21-Dec (Aamir): paper tracker of the live risk-mood overlay (tools/paper_risk.py via the public-live job)
     if (OWNER) try { const r = await fetch(`https://raw.githubusercontent.com/${PUB_REPO}/live/data/paper_risk.json?t=${Date.now()}`, { cache: "no-store" }); if (r.ok) { state.paperRisk = await r.json(); LS.set("fx_paper_risk", state.paperRisk); } } catch (e) { }
+    // 31-Dec (Aamir): paper tracker of the weekly reversal model (tools/paper_reversal.py via the public-live job), owner tab
+    if (OWNER) try { const r = await fetch(`https://raw.githubusercontent.com/${PUB_REPO}/live/data/paper_reversal.json?t=${Date.now()}`, { cache: "no-store" }); if (r.ok) { state.paperRev = await r.json(); LS.set("fx_paper_rev", state.paperRev); } } catch (e) { }
     if (!state.nImpact) state.nImpact = LS.get("fx_nimpact", null);
     // 23-Dec (Aamir): Elliott Wave 3 EA (OneRoyal + 5ers) publishes live_ew_oneroyal.json / live_ew_5ers.json (owner view); 30-Dec FTMO copy live_ew_ftmo.json
     if (OWNER) { const ew = []; for (const [f, k] of [["live_ew_oneroyal.json", "fx_liveEW1"], ["live_ew_5ers.json", "fx_liveEW5"], ["live_ew_ftmo.json", "fx_liveEWF"]]) { const j = await fetchLiveFile(f); if (j && j.autoTrade) { LS.set(k, j); ew.push(j); } else { const o = LS.get(k, null); if (o) ew.push(o); } } state.liveEW = ew; } else state.liveEW = [];
