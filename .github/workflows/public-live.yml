@@ -30,6 +30,8 @@ jobs:
             tools/paper_adds.py
             tools/paper_seed.json
             tools/paper_risk.py
+            tools/paper_reversal.py
+            tools/reversal_seed.json
             data/weeks.js
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@v4
@@ -63,6 +65,8 @@ jobs:
               python3 -I src/tools/paper_adds.py pub/data/live.json pub/data src/data/weeks.js src/tools/paper_seed.json || echo "paper adds step failed"
               # 21-Dec-2026 (Aamir): paper tracker of the live risk-mood overlay (Nasdaq x currency sensitivity, 5 pts), no real trades
               python3 -I src/tools/paper_risk.py pub/data/live.json pub/data src/data/weeks.js || echo "paper risk step failed"
+              # 31-Dec-2026 (Aamir): paper tracker of the weekly reversal model (FX Stretch fade + gold + Nasdaq), owner tab, no real trades
+              python3 -I src/tools/paper_reversal.py pub/data src/tools/reversal_seed.json || echo "paper reversal step failed"
               git -C pub add -A data
               if git -C pub diff --cached --quiet; then echo "no change"; else
                 git -C pub commit -q -m "public live $(date -u +%Y-%m-%dT%H:%M:%SZ)"
