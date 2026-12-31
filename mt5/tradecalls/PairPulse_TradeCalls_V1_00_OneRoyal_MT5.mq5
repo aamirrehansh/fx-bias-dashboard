@@ -1,5 +1,7 @@
 //+------------------------------------------------------------------+
-//| PairPulse_TradeCalls_V1_00_MT5.mq5 (file name kept, version 1.01)|
+//| PairPulse_TradeCalls_V1_00_MT5.mq5 (file name kept, version 1.02)|
+//| 1.02 (Aamir 31-Dec): currency cap - no entry when either currency|
+//| is already in MaxPerCurrency (2) open trades on the account.     |
 //| 1.01 (Aamir 27-Dec): uploads live_tc_*.json (calls, trades, H1   |
 //| bars) to the private repo for the owner dashboard "Mentor calls".|
 //| 1.00 (Aamir 27-Dec-2026): mentor trade calls. Each call waits     |
@@ -12,7 +14,7 @@
 //| chart (any symbol); it watches all calls.                        |
 //| Call format: PAIR,SIDE,entry,sl,arm,cancel ; next call ...       |
 //+------------------------------------------------------------------+
-#property version   "1.01"
+#property version   "1.02"
 #property strict
 #include <Trade\Trade.mqh>
 
@@ -29,6 +31,7 @@ input int    DayOpenCoolMin = 120;     // no entry in the first N minutes after 
 input double MaxSpreadPctSL = 15.0;    // wait while spread > this % of the SL distance
 input string SymbolSuffix   = "";      // broker symbol suffix, if any
 input long   Magic          = 20261228;
+input int    MaxPerCurrency = 2;       // Ccy cap (Aamir 31-Dec): max open trades holding one currency, whole account (all EAs + manual, either direction). 0 = off
 input int    SlippagePoints = 20;
 input string AccountLabel   = "OneRoyal";
 input string GitHubToken    = "";      // same token as the FX Bias Monitor (Contents read/write on fx-bias-private); blank = no upload
@@ -45,6 +48,42 @@ string gState[], gNote[]; string gLiveSha=""; datetime gLastPublish=0;
 datetime gAct=0, gStart=0, gExpiry=0, gLastBar=0;
 
 int ServerOffset(){ return (int)(TimeTradeServer()-TimeGMT()); }
+
+// Ccy cap (Aamir 31-Dec): no more than MaxPerCurrency open positions (plus pending orders) may hold
+// the same currency on the whole account - every EA and manual trades, either direction. Only the
+// 28 major FX pairs count (gold, indices etc. are ignored). 0 = off.
+bool CcyIsMajor(const string c){ return StringFind(",AUD,CAD,CHF,EUR,GBP,JPY,NZD,USD,",","+c+",")>=0; }
+bool CcySplit(const string sym,string &b,string &q)
+{
+   string s=sym; StringToUpper(s); if(StringLen(s)<6) return false;
+   b=StringSubstr(s,0,3); q=StringSubstr(s,3,3);
+   return CcyIsMajor(b) && CcyIsMajor(q) && b!=q;
+}
+bool CcyCapBlocked(const string sym,string &why)
+{
+   why=""; if(MaxPerCurrency<=0) return false;
+   string b,q; if(!CcySplit(sym,b,q)) return false;
+   int nb=0, nq=0; string lb="", lq="";
+   for(int i=PositionsTotal()-1;i>=0;i--)
+   {
+      ulong tk=PositionGetTicket(i); if(tk==0) continue;
+      string s=PositionGetString(POSITION_SYMBOL), pb, pq; if(!CcySplit(s,pb,pq)) continue;
+      string tag=StringSubstr(s,0,6)+(PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY?" buy":" sell");
+      if(pb==b || pq==b){ nb++; lb+=(lb==""?"":", ")+tag; }
+      if(pb==q || pq==q){ nq++; lq+=(lq==""?"":", ")+tag; }
+   }
+   for(int i=OrdersTotal()-1;i>=0;i--)
+   {
+      ulong tk=OrderGetTicket(i); if(tk==0) continue;
+      string s=OrderGetString(ORDER_SYMBOL), pb, pq; if(!CcySplit(s,pb,pq)) continue;
+      string tag=StringSubstr(s,0,6)+" pending";
+      if(pb==b || pq==b){ nb++; lb+=(lb==""?"":", ")+tag; }
+      if(pb==q || pq==q){ nq++; lq+=(lq==""?"":", ")+tag; }
+   }
+   if(nb>=MaxPerCurrency){ why=StringFormat("%s already in %d open trade(s): %s",b,nb,lb); return true; }
+   if(nq>=MaxPerCurrency){ why=StringFormat("%s already in %d open trade(s): %s",q,nq,lq); return true; }
+   return false;
+}
 
 int OnInit()
 {
@@ -143,6 +182,7 @@ void Run()
       if(lots<vmin){ panel+=head+"risk too small for min lot\n"; continue; }
       double tpDist=(TP_R*lossLot+CommissionPerLot)/(tvp/ts);
       double tp=NormalizeDouble(c.buy ? px+tpDist : px-tpDist,dg);
+      string cw=""; if(CcyCapBlocked(c.sym,cw)){ gNote[i]="TRIGGER, blocked: currency cap: "+cw; panel+=head+"TRIGGER, BLOCKED (currency cap): "+cw+"\n"; continue; }   // 1.02
       string cmt=StringFormat("FXTC %s LOW MC",c.pair);
       bool ok=(c.buy ? trade.Buy(lots,c.sym,0,sl,tp,cmt) : trade.Sell(lots,c.sym,0,sl,tp,cmt));
       if(ok && (trade.ResultRetcode()==TRADE_RETCODE_DONE || trade.ResultRetcode()==TRADE_RETCODE_PLACED))
@@ -207,7 +247,7 @@ string BuildJson(bool &anyOpen)
          (i?",":""),c.pair,(c.buy?"BUY":"SELL"),Px(c.entry,dg),Px(c.sl,dg),Px(c.arm,dg),Px(c.cancel,dg),gState[i],JsonEsc(gNote[i]),tj);
       if(StringFind(done,"|"+c.pair+"|")<0){ done+=c.pair+"|"; bj+=(bj!="" ? "," : "")+StringFormat("{\"pair\":\"%s\",\"bars\":%s}",c.pair,BarsJson(c.sym,dg)); }
    }
-   return "{\"account\":\""+JsonEsc(AccountLabel)+"\",\"at\":\""+IsoUtc(TimeGMT())+"\",\"source\":\"PairPulse TradeCalls 1.01\",\"risk\":"+DoubleToString(RiskPct,2)+",\"tpR\":"+DoubleToString(TP_R,2)+
+   return "{\"account\":\""+JsonEsc(AccountLabel)+"\",\"at\":\""+IsoUtc(TimeGMT())+"\",\"source\":\"PairPulse TradeCalls 1.02\",\"risk\":"+DoubleToString(RiskPct,2)+",\"tpR\":"+DoubleToString(TP_R,2)+
           ",\"expiry\":\""+IsoUtc(gExpiry)+"\",\"calls\":["+cj+"],\"charts\":["+bj+"]}";
 }
 string ShaFrom(const string resp)

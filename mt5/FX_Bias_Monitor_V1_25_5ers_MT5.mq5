@@ -1,6 +1,11 @@
 //+------------------------------------------------------------------+
 //| FX_Bias_Monitor_V1_25_5ers_MT5.mq5 (SOLO defaults, 0.5% / 0.25%)|
 //| File name V1_25 = EA version 1.30 (Aamir 8-Dec: new name to reattach).|
+//| V1.40 (31-Dec, Aamir): CURRENCY CAP - no new entry when either   |
+//| currency is already in MaxPerCurrency (2) open trades on the     |
+//| account (all EAs + manual, either direction, 28 FX pairs only).  |
+//| Plus a NO STOP LOSS alert when one of its trades has no SL after |
+//| the rollover window and no saved key (nothing is changed).       |
 //| V1.34 (21-Dec, Aamir): GOLDEN TRADE = mentor GBPUSD video rules|
 //| (replaces the 1.33 with-trend version). Any Daily HL / LH marked |
 //| in the D1 lookback, old trends too, swept for the FIRST time     |
@@ -157,7 +162,7 @@
 //| Attach to ONE chart (any symbol, any timeframe).                 |
 //+------------------------------------------------------------------+
 #property copyright "FX28 weekly model"
-#property version   "1.39"
+#property version   "1.40"
 #include "DowFibEngine_v14.mqh"
 #include <Trade\Trade.mqh>
 #property strict
@@ -244,6 +249,7 @@ input double TP_R           = 1.0;     // TP in R, net of commission (Aamir 1-De
 input double CommissionPerLot = 7.0;   // round-turn commission per lot in account currency (counted in risk and TP)
 input int    MaxTradesPerPairWeek = 3; // entries per pair per plan week (1.24b: 3, next one only after the previous closed)
 input int    MaxOpenTrades  = 4;       // open trades by this EA at once
+input int    MaxPerCurrency = 2;       // Ccy cap (Aamir 31-Dec): max open trades holding one currency, whole account (all EAs + manual, either direction). 0 = off
 input int    WeekOpenCoolMin= 180;     // no new entry in the first N minutes after week open
 input int    DayOpenCoolMin = 120;     // no new entry in the first N minutes after each day open (server)
 input int    NewsBlockMin   = 30;      // no new entry within N minutes of High news for either currency (0 = off). No pre-news exit.
@@ -1316,6 +1322,42 @@ bool HedgeBlocked(const string sym,const bool buy,string &why)
    return false;
 }
 
+// Ccy cap (Aamir 31-Dec): no more than MaxPerCurrency open positions (plus pending orders) may hold
+// the same currency on the whole account - every EA and manual trades, either direction. Only the
+// 28 major FX pairs count (gold, indices etc. are ignored). 0 = off.
+bool CcyIsMajor(const string c){ return StringFind(",AUD,CAD,CHF,EUR,GBP,JPY,NZD,USD,",","+c+",")>=0; }
+bool CcySplit(const string sym,string &b,string &q)
+{
+   string s=sym; StringToUpper(s); if(StringLen(s)<6) return false;
+   b=StringSubstr(s,0,3); q=StringSubstr(s,3,3);
+   return CcyIsMajor(b) && CcyIsMajor(q) && b!=q;
+}
+bool CcyCapBlocked(const string sym,string &why)
+{
+   why=""; if(MaxPerCurrency<=0) return false;
+   string b,q; if(!CcySplit(sym,b,q)) return false;
+   int nb=0, nq=0; string lb="", lq="";
+   for(int i=PositionsTotal()-1;i>=0;i--)
+   {
+      ulong tk=PositionGetTicket(i); if(tk==0) continue;
+      string s=PositionGetString(POSITION_SYMBOL), pb, pq; if(!CcySplit(s,pb,pq)) continue;
+      string tag=StringSubstr(s,0,6)+(PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY?" buy":" sell");
+      if(pb==b || pq==b){ nb++; lb+=(lb==""?"":", ")+tag; }
+      if(pb==q || pq==q){ nq++; lq+=(lq==""?"":", ")+tag; }
+   }
+   for(int i=OrdersTotal()-1;i>=0;i--)
+   {
+      ulong tk=OrderGetTicket(i); if(tk==0) continue;
+      string s=OrderGetString(ORDER_SYMBOL), pb, pq; if(!CcySplit(s,pb,pq)) continue;
+      string tag=StringSubstr(s,0,6)+" pending";
+      if(pb==b || pq==b){ nb++; lb+=(lb==""?"":", ")+tag; }
+      if(pb==q || pq==q){ nq++; lq+=(lq==""?"":", ")+tag; }
+   }
+   if(nb>=MaxPerCurrency){ why=StringFormat("%s already in %d open trade(s): %s",b,nb,lb); return true; }
+   if(nq>=MaxPerCurrency){ why=StringFormat("%s already in %d open trade(s): %s",q,nq,lq); return true; }
+   return false;
+}
+
 int OpenOurs(const string sym,int &total)
 {
    int n=0; total=0;
@@ -1340,6 +1382,26 @@ int OpenOurs(const string sym,int &total)
 //| trade is closed at market. Tight pairs (RollSLSkipPairs) keep SL. |
 //| No SL protection in the window if the terminal is offline.       |
 //+------------------------------------------------------------------+
+
+// 1.40 (31-Dec): a trade of this EA with NO SL outside the rollover window and no saved
+// rollover key (e.g. the terminal Global Variables were lost on a VPS move / restart, or the SL was
+// cleared by hand) is NOT changed - it only raises one alert per ticket per day, with the SL the
+// trade was opened with, so it can be set by hand.
+void NoSLWarn(const ulong tk,const string pair,const int dg)
+{
+   static string done="";
+   MqlDateTime m; TimeToStruct(TimeTradeServer(),m);
+   string id=StringFormat("|%I64u_%d%02d%02d|",tk,m.year,m.mon,m.day);
+   if(StringFind(done,id)>=0) return;
+   done+=id; if(StringLen(done)>4000) done=id;
+   double open_sl=0;
+   if(HistorySelectByPosition(tk))
+      for(int d=0;d<HistoryDealsTotal();d++){ ulong dl=HistoryDealGetTicket(d); if(dl>0 && HistoryDealGetInteger(dl,DEAL_ENTRY)==DEAL_ENTRY_IN){ open_sl=HistoryDealGetDouble(dl,DEAL_SL); break; } }
+   if(!PositionSelectByTicket(tk)) return;
+   string msg=StringFormat("%s %s #%I64u has NO STOP LOSS after the rollover window (no saved SL found; SL at entry was %s). Please set it by hand.",AccountLabel,pair,tk,(open_sl>0 ? DoubleToString(open_sl,dg) : "unknown"));
+   Print(msg); TradeAlert(pair,msg);
+}
+
 bool RollWindow()
 {
    MqlDateTime m; TimeToStruct(TimeTradeServer(),m);
@@ -1406,6 +1468,7 @@ void RollSLGuard()
          }
          else PrintFormat("RollSL %s: SL restore failed %u %s, retrying",pair,gTrade.ResultRetcode(),gTrade.ResultRetcodeDescription());
       }
+      else if(sl<=0) NoSLWarn(tk,pair,dg);   // 1.40: no SL, no rollover key -> alert only
    }
    if(TimeGMT()-lastClean>3600)   // drop keys of trades that have closed
    {
@@ -1913,6 +1976,12 @@ void AutoTrade()
       string cmt=StringFormat("FXBM %s %s %s %s",p.pair,bandTx,(ct?"CT":(kind=="FIBBREAK"?"FB":(kind=="FLIP"?"FL":(kind=="GOLDEN"?"GT":(kind=="D1FIB"?"DF":"EG"))))),StringSubstr(gWeekId,5));
       if(live!="") cmt+=(live=="ADD" ? " AD" : " SW");                            // 1.31 live pick tag (after the week, parsers unchanged)
       string hw="";
+      if(CcyCapBlocked(p.sym,hw))                                                 // 1.40 currency cap (any magic / manual)
+      {
+         TradeNote(p.pair,"TRIGGER, BLOCKED (currency cap "+IntegerToString(MaxPerCurrency)+"): "+hw);
+         static string lastCc=""; if(lastCc!=p.pair+hw){ PrintFormat("AutoTrade %s %s blocked, currency cap: %s",(buy?"BUY":"SELL"),p.pair,hw); lastCc=p.pair+hw; }
+         retry=true; continue;
+      }
       if(HedgeBlocked(p.sym,buy,hw))                                              // 1.24b no-hedge guard (any magic / manual)
       {
          TradeNote(p.pair,"TRIGGER, BLOCKED (no hedge): "+hw);
@@ -2002,6 +2071,7 @@ void FollowMaster()
       if(lots<vmin){ GlobalVariableSet(key,-1); TradeNote(pair,StringFormat("risk %.2f%% too small for min lot",riskPct)); continue; }
       string hw="";
       if(HedgeBlocked(sym,buy,hw)){ TradeNote(pair,"copy BLOCKED (no hedge): "+hw); continue; }   // 1.24b
+      if(CcyCapBlocked(sym,hw)){ TradeNote(pair,"copy BLOCKED (currency cap): "+hw); continue; }   // 1.40
       gTrade.SetExpertMagicNumber((ulong)TradeMagic);
       gTrade.SetDeviationInPoints(SlippagePoints);
       gTrade.SetTypeFillingBySymbol(sym);
@@ -2027,7 +2097,7 @@ void FollowMaster()
 void FollowerPanel()
 {
    int tot=0; OpenOurs("",tot);
-   string s=StringFormat("FX Bias Monitor 1.39 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
+   string s=StringFormat("FX Bias Monitor 1.40 | %s FOLLOWER | copy %s | FULL %.2f%% / LOW %.2f%% | open %d\n",AccountLabel,(AutoTradeOn?"ON":"OFF"),RiskFullPct,RiskLowPct,tot);
    for(int i=0;i<ArraySize(gTradeStat);i++) s+="  "+gTradeStat[i]+"\n";
    Comment(s);
 }
@@ -2220,7 +2290,7 @@ void CheckPrices()
 void Queue(const string msg,const bool key=false)
 {
    Print(msg);
-   bool trd=(StringFind(msg,"TRADE OPENED")>=0 || StringFind(msg,"TRADE CLOSED")>=0 || StringFind(msg,"closed at market")>=0);
+   bool trd=(StringFind(msg,"NO STOP LOSS")>=0 || StringFind(msg,"TRADE OPENED")>=0 || StringFind(msg,"TRADE CLOSED")>=0 || StringFind(msg,"closed at market")>=0);
    if(TradeAlertsOnly && !trd) return;      // 1.34: only trade open / close notifications
    if(IsSolo() && !trd) return;   // 1.16 SOLO: no signals / alerts, only its own trades
    if(PushKeyOnly && !key) return;          // log + app only
@@ -2385,7 +2455,7 @@ void PublishGitHub(const string json)
 //+------------------------------------------------------------------+
 void Panel()
 {
-   string s="FX Bias Monitor 1.39 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
+   string s="FX Bias Monitor 1.40 "+AccountLabel+" | AutoTrade "+(AutoTradeOn?StringFormat("ON %.2f%%/%.2f%%",RiskFullPct,RiskLowPct):"OFF")+" | "+gWeekLabel+" | news released: ";
    int rel=0, mat=0; for(int i=0;i<ArraySize(gNews);i++){ if(gNews[i].released) rel++; if(gNews[i].matched) mat++; }
    s+=IntegerToString(rel)+"/"+IntegerToString(ArraySize(gNews))+" (matched "+IntegerToString(mat)+")\n";
    s+="Strength: ";
