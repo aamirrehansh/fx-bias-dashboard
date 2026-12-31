@@ -9,7 +9,7 @@ Rules are the 31-Dec backtest's (project files backtests/new-model/results.md). 
           the trade direction. Enter at the Monday open, stop 3 x D1 ATR(14), exit at the Friday close.
   XAUUSD  Gold's own weekly log return z (26-week std), |z| > 2, fade it next week. Same stop and exit.
   USTEC   Nasdaq-100 the same with |z| > 1.5.
-  Result in R (risk = 3 ATR) after the backtest's cost of 0.03 ATR (= 0.01 R). $ = R x 1% of a $1,000 example.
+  Result in R (risk = 3 ATR) after the backtest's cost of 0.03 ATR (= 0.01 R). $ = R x 1% of a $3,000 example.
 
 Prices
   FX      MT5 broker bids of all 28 pairs from the EA's live.json, through the price log news_impact.py keeps
@@ -43,7 +43,7 @@ STOP_ATR, COST_ATR = 3.0, 0.03
 STD_N = 26
 IDX = {"XAUUSD": {"sym": "GC=F", "z": 2.0, "name": "Gold"}, "USTEC": {"sym": "NQ=F", "z": 1.5, "name": "Nasdaq-100"}}
 FETCH_EVERY = 900
-RISK_PCT, EXAMPLE = 1.0, 1000.0
+RISK_PCT, EXAMPLE = 1.0, 3000.0
 KEEP_WEEKS = 40
 
 
